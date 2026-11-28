@@ -9,7 +9,7 @@
 - [x] Implementation
 - [x] Testing
 - [x] Review
-- [ ] Done
+- [x] Done
 
 ## 1. Result contract and checker (wp-contract)
 

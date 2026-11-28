@@ -36,6 +36,8 @@ CI verifies the index is fresh by re-running `make decisions` and failing on any
 - [coordinator-kanban-viz](./coordinator-kanban-viz.md)
 - [coordinator-task-status-renderer](./coordinator-task-status-renderer.md)
 - [evaluation-framework](./evaluation-framework.md)
+- [evidence-ledger](./evidence-ledger.md)
+- [expedite](./expedite.md)
 - [fitness-functions](./fitness-functions.md)
 - [gen-eval-framework](./gen-eval-framework.md)
 - [merge-infrastructure](./merge-infrastructure.md)

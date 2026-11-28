@@ -290,3 +290,26 @@ Fixed the undeclared documentation surface, listed the two additional CLI tests 
 
 ### Context
 #701 merged a plan iteration of this change while this branch carried its own implementation; the rebase reconciles the two.
+
+---
+
+## Phase: Cleanup (2026-11-28)
+
+**Agent**: claude_code | **Session**: N/A
+
+### Decisions
+1. **Rebase merge** — Agent-authored conventional commits; rebase preserves the interface-implementation-test history for blame and bisect.
+2. **No task migration** — Every work task was checked; only the lifecycle Review/Done status boxes were open, and both are satisfied by the merge and this archive.
+
+### Completed Work
+- post-merge-verify
+- archive
+- spec-sync
+- decision-index
+
+### Next Steps
+- Vendor review of the code added during the rebase is recommended (see docs/merge-logs/2026-11-27.md).
+
+### Context
+PR #702 was rebase-merged by /merge-pull-requests as f8a7da64. Rebased onto main after #701 merged; the rebase also implemented the planned exists() probe fix with tests. Archived post-merge in --defer-commit mode; the main-context convergence commit carries the archive.
+

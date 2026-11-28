@@ -1,0 +1,39 @@
+{
+  "schema_version": 1,
+  "written_at": "2026-11-28T17:30:45.166411+00:00",
+  "coordinator_error": {
+    "error_type": "rpc_failed",
+    "message": "skipped, capability_unavailable",
+    "http_status": null
+  },
+  "payload": {
+    "agent_name": "claude_code",
+    "session_id": null,
+    "summary": "PR #705 was rebase-merged by /merge-pull-requests as ba81a040. Rebased onto main after #701 merged; no conflicts beyond patch-id-identical commits dropped by git. Archived post-merge in --defer-commit mode; the main-context convergence commit carries the archive.",
+    "completed_work": [
+      "post-merge-verify",
+      "archive",
+      "spec-sync",
+      "decision-index"
+    ],
+    "in_progress": [],
+    "decisions": [
+      {
+        "title": "Rebase merge",
+        "rationale": "Agent-authored conventional commits; rebase preserves the interface-implementation-test history for blame and bisect.",
+        "capability": null,
+        "supersedes": null
+      },
+      {
+        "title": "No task migration",
+        "rationale": "Every work task was checked; only the lifecycle Review/Done status boxes were open, and both are satisfied by the merge and this archive.",
+        "capability": null,
+        "supersedes": null
+      }
+    ],
+    "next_steps": [
+      "None for this change."
+    ],
+    "relevant_files": []
+  }
+}

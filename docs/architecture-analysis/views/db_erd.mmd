@@ -323,6 +323,35 @@ erDiagram
         TEXT pattern
         TEXT severity
     }
+    public__review_jobs {
+        TEXT base_sha
+        TIMESTAMPTZ created_at
+        TIMESTAMPTZ deadline
+        TEXT head_sha
+        UUID id
+        INTEGER lanes_required
+        INTEGER passes
+        INTEGER pr
+        TEXT publish_error
+        TIMESTAMPTZ published_at
+        TEXT repo
+        BIGINT review_id
+        TEXT risk
+        INTEGER round
+        TEXT status
+        TEXT submitted_by
+        UUID task_id
+        TIMESTAMPTZ updated_at
+    }
+    public__review_lane_results {
+        TIMESTAMPTZ created_at
+        TEXT error
+        JSONB findings
+        UUID job_id
+        TEXT model
+        TEXT vendor
+        TEXT verdict
+    }
     public__routing_decisions {
         JSONB alternatives
         JSONB budget_state

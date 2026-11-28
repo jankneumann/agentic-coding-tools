@@ -2606,6 +2606,176 @@
       ],
       "file": "041_vendor_registry.sql",
       "line": 16
+    },
+    {
+      "name": "public.review_jobs",
+      "schema": "public",
+      "columns": [
+        {
+          "name": "id",
+          "type": "UUID",
+          "nullable": false,
+          "default": "gen_random_uuid()"
+        },
+        {
+          "name": "repo",
+          "type": "TEXT",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "pr",
+          "type": "INTEGER",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "head_sha",
+          "type": "TEXT",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "base_sha",
+          "type": "TEXT",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "round",
+          "type": "INTEGER",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "lanes_required",
+          "type": "INTEGER",
+          "nullable": false,
+          "default": "2"
+        },
+        {
+          "name": "risk",
+          "type": "TEXT",
+          "nullable": false,
+          "default": "'medium'"
+        },
+        {
+          "name": "deadline",
+          "type": "TIMESTAMPTZ",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "submitted_by",
+          "type": "TEXT",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "task_id",
+          "type": "UUID",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "passes",
+          "type": "INTEGER",
+          "nullable": false,
+          "default": "1"
+        },
+        {
+          "name": "status",
+          "type": "TEXT",
+          "nullable": false,
+          "default": "'active'"
+        },
+        {
+          "name": "published_at",
+          "type": "TIMESTAMPTZ",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "review_id",
+          "type": "BIGINT",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "publish_error",
+          "type": "TEXT",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "created_at",
+          "type": "TIMESTAMPTZ",
+          "nullable": false,
+          "default": "NOW()"
+        },
+        {
+          "name": "updated_at",
+          "type": "TIMESTAMPTZ",
+          "nullable": false,
+          "default": "NOW()"
+        }
+      ],
+      "primary_key": [
+        "id"
+      ],
+      "file": "046_review_queue.sql",
+      "line": 23
+    },
+    {
+      "name": "public.review_lane_results",
+      "schema": "public",
+      "columns": [
+        {
+          "name": "job_id",
+          "type": "UUID",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "vendor",
+          "type": "TEXT",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "verdict",
+          "type": "TEXT",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "model",
+          "type": "TEXT",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "findings",
+          "type": "JSONB",
+          "nullable": false,
+          "default": "'[]'::jsonb"
+        },
+        {
+          "name": "error",
+          "type": "TEXT",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "created_at",
+          "type": "TIMESTAMPTZ",
+          "nullable": false,
+          "default": "NOW()"
+        }
+      ],
+      "primary_key": [],
+      "file": "046_review_queue.sql",
+      "line": 50
     }
   ],
   "foreign_keys": [
@@ -2776,6 +2946,30 @@
       ],
       "constraint_name": "",
       "on_delete": "NO ACTION"
+    },
+    {
+      "from_table": "public.review_jobs",
+      "from_columns": [
+        "task_id"
+      ],
+      "to_table": "public.work_queue",
+      "to_columns": [
+        "id"
+      ],
+      "constraint_name": "",
+      "on_delete": "NO ACTION"
+    },
+    {
+      "from_table": "public.review_lane_results",
+      "from_columns": [
+        "job_id"
+      ],
+      "to_table": "public.review_jobs",
+      "to_columns": [
+        "id"
+      ],
+      "constraint_name": "",
+      "on_delete": "CASCADE"
     }
   ],
   "indexes": [
@@ -3406,6 +3600,24 @@
       "columns": [
         "agent_id",
         "reset_at"
+      ],
+      "unique": false
+    },
+    {
+      "name": "idx_review_jobs_pr",
+      "table": "public.review_jobs",
+      "columns": [
+        "repo",
+        "pr",
+        "status"
+      ],
+      "unique": false
+    },
+    {
+      "name": "idx_review_jobs_task",
+      "table": "public.review_jobs",
+      "columns": [
+        "task_id"
       ],
       "unique": false
     }
@@ -4533,6 +4745,203 @@
         "public.upserted",
         "public.vendor_probe_state"
       ]
+    },
+    {
+      "name": "public.review_job_json",
+      "file": "046_review_queue.sql",
+      "line": 65,
+      "language": "sql",
+      "parameters": [
+        {
+          "name": "",
+          "type": "P_JOB REVIEW_JOBS"
+        }
+      ],
+      "return_type": "jsonb",
+      "referenced_tables": [
+        "public.review_lane_results"
+      ]
+    },
+    {
+      "name": "public.review_enqueue_pass",
+      "file": "046_review_queue.sql",
+      "line": 107,
+      "language": "plpgsql",
+      "parameters": [
+        {
+          "name": "",
+          "type": "P_JOB REVIEW_JOBS"
+        },
+        {
+          "name": "",
+          "type": "P_EXCLUDE_VENDORS TEXT[]"
+        }
+      ],
+      "return_type": "uuid",
+      "referenced_tables": [
+        "public.v_task_id",
+        "public.work_queue"
+      ]
+    },
+    {
+      "name": "public.submit_review_job",
+      "file": "046_review_queue.sql",
+      "line": 151,
+      "language": "plpgsql",
+      "parameters": [
+        {
+          "name": "",
+          "type": "P_REPO TEXT"
+        },
+        {
+          "name": "",
+          "type": "P_PR INTEGER"
+        },
+        {
+          "name": "",
+          "type": "P_HEAD_SHA TEXT"
+        },
+        {
+          "name": "",
+          "type": "P_BASE_SHA TEXT"
+        },
+        {
+          "name": "",
+          "type": "P_SUBMITTED_BY TEXT"
+        },
+        {
+          "name": "",
+          "type": "P_ROUND INTEGER DEFAULT NULL"
+        },
+        {
+          "name": "",
+          "type": "P_LANES_REQUIRED INTEGER DEFAULT 2"
+        },
+        {
+          "name": "",
+          "type": "P_RISK TEXT DEFAULT 'MEDIUM'"
+        },
+        {
+          "name": "",
+          "type": "P_DEADLINE TIMESTAMPTZ DEFAULT NULL"
+        }
+      ],
+      "return_type": "jsonb",
+      "referenced_tables": [
+        "public.cancelled",
+        "public.review_jobs",
+        "public.stale",
+        "public.v_job",
+        "public.v_superseded",
+        "public.work_queue"
+      ]
+    },
+    {
+      "name": "public.record_review_lanes",
+      "file": "046_review_queue.sql",
+      "line": 251,
+      "language": "plpgsql",
+      "parameters": [
+        {
+          "name": "",
+          "type": "P_TASK_ID UUID"
+        },
+        {
+          "name": "",
+          "type": "P_AGENT_ID TEXT"
+        },
+        {
+          "name": "",
+          "type": "P_LANES JSONB"
+        },
+        {
+          "name": "",
+          "type": "P_MAX_PASSES INTEGER DEFAULT 3"
+        }
+      ],
+      "return_type": "jsonb",
+      "referenced_tables": [
+        "public.jsonb_array_elements",
+        "public.p_agent_id",
+        "public.p_task_id",
+        "public.review_jobs",
+        "public.review_lane_results",
+        "public.set",
+        "public.v_job",
+        "public.v_task",
+        "public.v_verified",
+        "public.work_queue"
+      ]
+    },
+    {
+      "name": "public.get_review_round",
+      "file": "046_review_queue.sql",
+      "line": 362,
+      "language": "plpgsql",
+      "parameters": [
+        {
+          "name": "",
+          "type": "P_REPO TEXT"
+        },
+        {
+          "name": "",
+          "type": "P_PR INTEGER"
+        },
+        {
+          "name": "",
+          "type": "P_HEAD_SHA TEXT"
+        },
+        {
+          "name": "",
+          "type": "P_ROUND INTEGER DEFAULT NULL"
+        }
+      ],
+      "return_type": "jsonb",
+      "referenced_tables": [
+        "public.review_jobs",
+        "public.v_job"
+      ]
+    },
+    {
+      "name": "public.claim_review_publication",
+      "file": "046_review_queue.sql",
+      "line": 393,
+      "language": "plpgsql",
+      "parameters": [
+        {
+          "name": "",
+          "type": "P_JOB_ID UUID"
+        }
+      ],
+      "return_type": "jsonb",
+      "referenced_tables": [
+        "public.review_jobs",
+        "public.v_job"
+      ]
+    },
+    {
+      "name": "public.finish_review_publication",
+      "file": "046_review_queue.sql",
+      "line": 418,
+      "language": "plpgsql",
+      "parameters": [
+        {
+          "name": "",
+          "type": "P_JOB_ID UUID"
+        },
+        {
+          "name": "",
+          "type": "P_REVIEW_ID BIGINT DEFAULT NULL"
+        },
+        {
+          "name": "",
+          "type": "P_ERROR TEXT DEFAULT NULL"
+        }
+      ],
+      "return_type": "jsonb",
+      "referenced_tables": [
+        "public.review_jobs"
+      ]
     }
   ],
   "triggers": [
@@ -4712,17 +5121,31 @@
       "columns": [
         "decision_id"
       ]
+    },
+    {
+      "from": "public.review_jobs",
+      "to": "public.work_queue",
+      "columns": [
+        "task_id"
+      ]
+    },
+    {
+      "from": "public.review_lane_results",
+      "to": "public.review_jobs",
+      "columns": [
+        "job_id"
+      ]
     }
   ],
   "summary": {
-    "total_tables": 35,
-    "total_columns": 371,
-    "total_foreign_keys": 14,
-    "total_indexes": 75,
+    "total_tables": 37,
+    "total_columns": 396,
+    "total_foreign_keys": 16,
+    "total_indexes": 77,
     "most_referenced_tables": [
       {
         "table": "public.work_queue",
-        "references": 3
+        "references": 4
       },
       {
         "table": "public.code_search_indexes",
@@ -4755,12 +5178,20 @@
       {
         "table": "public.routing_decisions",
         "references": 1
+      },
+      {
+        "table": "public.review_jobs",
+        "references": 1
       }
     ],
     "widest_tables": [
       {
         "table": "public.code_search_indexes",
         "column_count": 24
+      },
+      {
+        "table": "public.review_jobs",
+        "column_count": 18
       },
       {
         "table": "public.agent_profiles",
@@ -4792,10 +5223,6 @@
       },
       {
         "table": "public.guardrail_violations",
-        "column_count": 12
-      },
-      {
-        "table": "public.handoff_documents",
         "column_count": 12
       }
     ]

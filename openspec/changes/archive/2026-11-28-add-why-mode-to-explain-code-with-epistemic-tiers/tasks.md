@@ -8,8 +8,8 @@
 - [x] Planning
 - [x] Implementation
 - [x] Testing
-- [ ] Review
-- [ ] Done
+- [x] Review
+- [x] Done
 
 ## 1. why_trace script (wp-why-mode)
 

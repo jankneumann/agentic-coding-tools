@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-11-02T22:58:10+00:00",
+  "generated_at": "2026-11-28T17:30:05+00:00",
   "python_patterns": {
     "assertions": {
       "count": 8,
@@ -16,7 +16,7 @@
       "files": {}
     },
     "broad_except": {
-      "count": 141,
+      "count": 142,
       "files": {
         "coordination_api.py": 33,
         "work_queue.py": 17,
@@ -30,9 +30,9 @@
         "notifications/gmail.py": 5,
         "code_search.py": 4,
         "discovery.py": 4,
+        "agents_config.py": 3,
         "github_openspec_fetcher.py": 3,
         "merge_queue.py": 3,
-        "agents_config.py": 2,
         "audit_triage.py": 2,
         "feature_registry.py": 2,
         "handoffs.py": 2,
@@ -41,7 +41,7 @@
       }
     },
     "context_managers": {
-      "count": 50,
+      "count": 51,
       "files": {
         "feature_flags.py": 7,
         "db_postgres.py": 5,
@@ -66,12 +66,12 @@
       }
     },
     "type_hints": {
-      "count": 2489,
+      "count": 2544,
       "files": {
         "coordination_api.py": 216,
         "coordination_mcp.py": 139,
         "http_proxy.py": 132,
-        "agents_config.py": 122,
+        "agents_config.py": 126,
         "vendor_registry.py": 77,
         "policy_engine.py": 71,
         "model_routing/api.py": 70,
@@ -124,26 +124,26 @@
     }
   },
   "type_hint_coverage": {
-    "functions_with_return_type": 1203,
-    "typed_parameters": 1206
+    "functions_with_return_type": 1226,
+    "typed_parameters": 1237
   },
   "exception_handling": {
     "bare_except": 0,
-    "broad_except": 141,
-    "total_except_issues": 141
+    "broad_except": 142,
+    "total_except_issues": 142
   },
   "security": {
-    "total": 11,
+    "total": 13,
     "by_severity": {
-      "medium": 6,
+      "medium": 8,
       "high": 5
     },
     "by_category": {
       "hardcoded_secret": {
-        "count": 6,
+        "count": 8,
         "severity": "medium",
         "files": {
-          "config.py": 3,
+          "config.py": 5,
           "agents_config.py": 2,
           "model_routing/api.py": 1
         }

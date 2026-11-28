@@ -280,3 +280,25 @@ Validation passed for the branch's scope. The affected suites, ruff and openspec
 ### Context
 Addressed PR #704 review threads and CI failures. Acceptance now checks files_modified against the package definition's own scope (the result's scope is a worker echo), a malformed failing step without a name is refused instead of raising KeyError, and result_validator resolves its sibling package_acceptance module when loaded by file path, which fixes the installed-consumer smoke import in test-infra-skills.
 
+---
+
+## Phase: Cleanup (2026-11-28)
+
+**Agent**: claude_code | **Session**: N/A
+
+### Decisions
+1. **Rebase merge** — Agent-authored conventional commits; rebase preserves the interface-implementation-test history for blame and bisect.
+2. **No task migration** — Every work task was checked; only the lifecycle Review/Done status boxes were open, and both are satisfied by the merge and this archive.
+
+### Completed Work
+- post-merge-verify
+- archive
+- spec-sync
+- decision-index
+
+### Next Steps
+- None for this change.
+
+### Context
+PR #704 was rebase-merged by /merge-pull-requests as 7283dc54. Rebased onto main after #701 merged; no conflicts beyond patch-id-identical commits dropped by git. Archived post-merge in --defer-commit mode; the main-context convergence commit carries the archive.
+

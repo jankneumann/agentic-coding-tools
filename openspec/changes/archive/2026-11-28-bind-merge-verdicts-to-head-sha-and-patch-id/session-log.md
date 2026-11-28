@@ -110,3 +110,25 @@ Addressed two P1 PR #703 review threads: malformed verdict bindings now fail clo
 ### Context
 Vendor-review remediation. Codex (single vendor, adjudicated valid by the orchestrator) found that validate_binding still accepted an empty reviewers list or reviewers without identity; the binding shape check now requires named reviewers with an agent_id key that match a successful lane, and a same-vendor reviewer with an unknown agent id fails independence. antigravity returned no findings; grok timed out and pi returned unparseable output.
 
+---
+
+## Phase: Cleanup (2026-11-28)
+
+**Agent**: claude_code | **Session**: N/A
+
+### Decisions
+1. **Rebase merge** — Agent-authored conventional commits; rebase preserves the interface-implementation-test history for blame and bisect.
+2. **No task migration** — Every work task was checked; only the lifecycle Review/Done status boxes were open, and both are satisfied by the merge and this archive.
+
+### Completed Work
+- post-merge-verify
+- archive
+- spec-sync
+- decision-index
+
+### Next Steps
+- Vendor review of the code added during the rebase is recommended (see docs/merge-logs/2026-11-27.md).
+
+### Context
+PR #703 was rebase-merged by /merge-pull-requests as cdfd385d. Rebased onto main after #701 merged; the rebase implemented the four spec scenarios added in #701's plan iteration, test-first. Archived post-merge in --defer-commit mode; the main-context convergence commit carries the archive.
+

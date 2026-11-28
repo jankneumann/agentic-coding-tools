@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "written_at": "2026-11-27T18:01:03.549449+00:00",
+  "coordinator_error": {
+    "error_type": "rpc_failed",
+    "message": "skipped, capability_unavailable",
+    "http_status": null
+  },
+  "payload": {
+    "agent_name": "claude_code",
+    "session_id": null,
+    "summary": "PR #690 was merged by /merge-pull-requests (2026-11-08 pass) after the operator accepted the proposal; this post-merge cleanup archives the change and syncs its spec delta in deferred-commit mode so the main-context convergence commit carries it. All tasks were already checked, so no migration was needed.",
+    "completed_work": [
+      "archive",
+      "spec-sync",
+      "decision-index-regen"
+    ],
+    "in_progress": [],
+    "decisions": [
+      {
+        "title": "Post-merge, deferred-commit cleanup",
+        "rationale": "The merge pass owns the single convergence commit; cleanup stages the archive, spec sync and regenerated decision index only.",
+        "capability": null,
+        "supersedes": null
+      },
+      {
+        "title": "Dropped the overlap edge to stacked #705",
+        "rationale": "The only shared file was the generated skills/install-manifest.json and #705 targets a non-main base, so it could not land first.",
+        "capability": null,
+        "supersedes": null
+      }
+    ],
+    "next_steps": [
+      "main-context convergence (merge-pull-requests Step 11.6)"
+    ],
+    "relevant_files": []
+  }
+}

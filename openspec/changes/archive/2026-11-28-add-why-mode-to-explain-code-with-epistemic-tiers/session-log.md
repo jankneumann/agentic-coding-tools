@@ -177,3 +177,25 @@ Single-vendor (claude_code) implementation review converged in 2 rounds. Round 1
 ### Context
 Validation passed for the change's scope. The affected suites (588 passed, 2 skipped), the guard suites (68 passed, 15 skipped), ruff and openspec validate --strict are all green. Both schema copies differ from base only by the evidence_level property and are byte-identical.
 
+---
+
+## Phase: Cleanup (2026-11-28)
+
+**Agent**: claude_code | **Session**: N/A
+
+### Decisions
+1. **Rebase merge** — Agent-authored conventional commits; rebase preserves the interface-implementation-test history for blame and bisect.
+2. **No task migration** — Every work task was checked; only the lifecycle Review/Done status boxes were open, and both are satisfied by the merge and this archive.
+
+### Completed Work
+- post-merge-verify
+- archive
+- spec-sync
+- decision-index
+
+### Next Steps
+- None for this change.
+
+### Context
+PR #705 was rebase-merged by /merge-pull-requests as ba81a040. Rebased onto main after #701 merged; no conflicts beyond patch-id-identical commits dropped by git. Archived post-merge in --defer-commit mode; the main-context convergence commit carries the archive.
+

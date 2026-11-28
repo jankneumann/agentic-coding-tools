@@ -209,3 +209,24 @@ Inline validation (no sub-agent adapter). openspec strict validation, the eviden
 ### Context
 pr_creation auto-approved by posture; branch pushed and PR #690 opened. The SUBMIT_PR created->DONE transition was refused by the goal gate because validation-report.md lacked the required '## Spec Compliance' section with a Status line, so the loop entered ESCALATE (previous_phase SUBMIT_PR). escalate_resume posture is block, so the run is parked for an operator. The report now carries a passing Spec Compliance section mapping all 22 scenarios to tests; an operator resume should use revalidate so a fresh VALIDATE record binds the updated report. A merge gate-check issued after the escalation recorded a pending merge gate (posture block) in ESCALATE.
 
+---
+
+## Phase: Cleanup (2026-11-27)
+
+**Agent**: claude_code | **Session**: N/A
+
+### Decisions
+1. **Post-merge, deferred-commit cleanup** — The merge pass owns the single convergence commit; cleanup stages the archive, spec sync and regenerated decision index only.
+2. **Dropped the overlap edge to stacked #705** — The only shared file was the generated skills/install-manifest.json and #705 targets a non-main base, so it could not land first.
+
+### Completed Work
+- archive
+- spec-sync
+- decision-index-regen
+
+### Next Steps
+- main-context convergence (merge-pull-requests Step 11.6)
+
+### Context
+PR #690 was merged by /merge-pull-requests (2026-11-08 pass) after the operator accepted the proposal; this post-merge cleanup archives the change and syncs its spec delta in deferred-commit mode so the main-context convergence commit carries it. All tasks were already checked, so no migration was needed.
+
