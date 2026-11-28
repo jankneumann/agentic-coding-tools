@@ -51,11 +51,16 @@ class TestNoHarnessInvokesADeadCli:
         )
 
     def test_local_cli_roster_is_the_new_harnesses(self) -> None:
-        """The local CLI harnesses are exactly antigravity/grok/pi (+ claude/codex)."""
+        """The new local CLI harnesses are grok and pi; agy is not dispatchable.
+
+        antigravity keeps its roster entry, but its terms of service forbid
+        invocation from another harness, so agents.yaml gives it no ``cli``.
+        """
         entries = load_agents_config()
         cli_commands = {e.cli.command for e in entries if e.cli is not None}
-        # The three new harnesses are present...
-        assert {"agy", "grok", "pi"} <= cli_commands
+        # The dispatchable new harnesses are present...
+        assert {"grok", "pi"} <= cli_commands
+        assert "agy" not in cli_commands
         # ...and neither retired binary is.
         assert not (RETIRED_HARNESS_COMMANDS & cli_commands)
 
