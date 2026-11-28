@@ -73,3 +73,20 @@
 {"event_type": "merge", "pr_number": 468, "backend": "direct", "success": true, "timestamp": "2026-09-30T11:45:29.701276+00:00", "strategy": "merge", "duration_seconds": 7.812}
 {"event_type": "merge", "pr_number": 651, "backend": "direct", "success": true, "timestamp": "2026-10-01T04:42:30.637776+00:00", "origin": "openspec", "strategy": "rebase", "duration_seconds": 4.721}
 {"event_type": "merge", "pr_number": 645, "backend": "direct", "success": true, "timestamp": "2026-10-05T04:42:05.720565+00:00", "origin": "other", "strategy": "squash", "duration_seconds": 4.838}
+{"event_type": "merge", "pr_number": 722, "backend": "direct", "success": true, "timestamp": "2026-11-09T00:29:30.177017+00:00", "strategy": "squash", "duration_seconds": 5.563}
+{"event_type": "merge", "pr_number": 694, "backend": "direct", "success": true, "timestamp": "2026-11-09T00:31:30.407164+00:00", "strategy": "squash", "duration_seconds": 4.397}
+{"event_type": "merge", "pr_number": 731, "backend": "direct", "success": true, "timestamp": "2026-11-13T23:43:01.137895+00:00", "origin": "dependabot", "strategy": "squash", "duration_seconds": 4.768}
+{"event_type": "merge", "pr_number": 727, "backend": "direct", "success": true, "timestamp": "2026-11-13T23:49:20.814307+00:00", "strategy": "squash", "duration_seconds": 4.772}
+{"event_type": "merge", "pr_number": 728, "backend": "direct", "success": true, "timestamp": "2026-11-13T23:50:11.194833+00:00", "origin": "dependabot", "strategy": "squash"}
+{"event_type": "merge", "pr_number": 684, "backend": "direct", "success": true, "timestamp": "2026-11-15T15:38:11.050666+00:00", "strategy": "rebase", "duration_seconds": 5.692}
+{"event_type": "merge", "pr_number": 733, "backend": "direct", "success": true, "timestamp": "2026-11-15T15:50:32.076714+00:00", "strategy": "squash", "duration_seconds": 5.541}
+{"event_type": "merge", "pr_number": 687, "backend": "direct", "success": true, "timestamp": "2026-11-15T16:39:26.447023+00:00", "strategy": "rebase", "duration_seconds": 5.94}
+{"event_type": "merge", "pr_number": 761, "backend": "direct", "success": true, "timestamp": "2026-11-15T17:14:00.377335+00:00", "strategy": "rebase", "duration_seconds": 4.564}
+{"event_type": "merge", "pr_number": 706, "backend": "direct", "success": true, "timestamp": "2026-11-16T02:08:57.091090+00:00", "strategy": "rebase", "duration_seconds": 7.009}
+{"event_type": "merge", "pr_number": 762, "backend": "direct", "success": true, "timestamp": "2026-11-16T02:23:50.843598+00:00", "strategy": "rebase", "duration_seconds": 5.414}
+{"event_type": "merge", "pr_number": 695, "backend": "direct", "success": true, "timestamp": "2026-11-16T02:44:18.462985+00:00", "strategy": "rebase", "duration_seconds": 7.212}
+{"event_type": "merge", "pr_number": 701, "backend": "direct", "success": true, "timestamp": "2026-11-16T02:44:30.382627+00:00", "strategy": "rebase", "duration_seconds": 5.817}
+{"event_type": "merge", "pr_number": 704, "backend": "direct", "success": true, "timestamp": "2026-11-16T03:27:51.146739+00:00", "strategy": "rebase", "duration_seconds": 5.652}
+{"event_type": "merge", "pr_number": 705, "backend": "direct", "success": true, "timestamp": "2026-11-16T03:28:13.147019+00:00", "strategy": "rebase", "duration_seconds": 5.607}
+{"event_type": "merge", "pr_number": 702, "backend": "direct", "success": true, "timestamp": "2026-11-16T03:43:32.295302+00:00", "strategy": "rebase", "duration_seconds": 7.249}
+{"event_type": "merge", "pr_number": 703, "backend": "direct", "success": true, "timestamp": "2026-11-27T17:49:47.629442+00:00", "strategy": "rebase", "duration_seconds": 6.056}
