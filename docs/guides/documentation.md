@@ -5,6 +5,7 @@
 Read these before contributing infrastructure changes:
 - [Multiplayer Collaboration](multiplayer-collaboration.md) — Principles P1-P10, solo vs team mode, and the single-principal assumptions later capabilities cite.
 - [Durable State Artifacts](state-artifacts.md) — Canonical holders, writers, authority boundaries, failure behavior, and fresh-session rehydration order.
+- [Effects Journal](effects-journal.md) — Recording external effects (push, PR, deploy, comment) so a resumed session neither repeats nor loses them: API, replay policies, and the quarantine procedure.
 - [Parallel Agentic Development](../parallel-agentic-development.md) — Worktree isolation, scope discipline, parallel DAG execution (the canonical multi-agent safety reference)
 - [Mental Models](../mental-models.md) — Conceptual framework: orchestrators/workers/validators, scope isolation, structured handoffs
 - [Skills Workflow](../skills-workflow.md) — Stage-by-stage workflow guide and design principles

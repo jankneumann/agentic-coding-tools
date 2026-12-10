@@ -271,20 +271,20 @@ Packages: `wp-contracts` (1), `wp-journal-core` (2–8), `wp-park-hook` (9), `wp
 
 ## 10. Documentation and merge rule (wp-docs)
 
-- [ ] 10.1 Write the state-artifacts row tests (S)
+- [x] 10.1 Write the state-artifacts row tests (S)
   **Spec scenarios**: effects-journal / "Inventory row is complete", "Authority is scoped",
   "Rehydration order is unchanged", "Application journal documented as an instance"
   **Design decisions**: D13
   **Dependencies**: None
   **Files**: `skills/tests/state-artifacts/test_effects_journal_row.py`
 
-- [ ] 10.2 Add the effects-journal row with an "Effect resolution" section to `docs/guides/state-artifacts.md` (S)
+- [x] 10.2 Add the effects-journal row with an "Effect resolution" section to `docs/guides/state-artifacts.md` (S)
   **Dependencies**: 10.1
   **Files**: `docs/guides/state-artifacts.md`
   - One inventory row; one new section after "Writer ordering". The eight numbered
     rehydration steps stay as they are.
 
-- [ ] 10.3 Write `docs/guides/effects-journal.md` (M)
+- [x] 10.3 Write `docs/guides/effects-journal.md` (M)
   **Dependencies**: 10.1
   **Files**: `docs/guides/effects-journal.md`, `docs/guides/documentation.md`
   - API overview, policy table, key derivation with the payload-discriminator note, operator
