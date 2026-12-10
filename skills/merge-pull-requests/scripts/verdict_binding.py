@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import re
 import subprocess
+import sys
 from collections.abc import Mapping
 from datetime import datetime, timezone
 from pathlib import Path
@@ -34,24 +35,15 @@ POLICY_WAIVABLE_REASONS: frozenset[str] = frozenset({
     "automation_cheap_path",
 })
 
-# Model prefix decides first: a vendor CLI may run another family's model.
-_MODEL_FAMILY_PREFIXES: tuple[tuple[str, str], ...] = (
-    ("claude-", "anthropic"),
-    ("gpt-", "openai"),
-    ("o1", "openai"),
-    ("o3", "openai"),
-    ("o4", "openai"),
-    ("gemini-", "google"),
-    ("grok-", "xai"),
-)
+# The family table lives in ``skills/shared/model_independence.py`` so that
+# every author/checker independence check (this one, audit-choices) shares one
+# rule. The skills root is put on sys.path lazily, the same way
+# execution_safety reaches ``shared.active_agents``.
+_SKILLS_ROOT = Path(__file__).resolve().parents[2]
+if str(_SKILLS_ROOT) not in sys.path:
+    sys.path.insert(0, str(_SKILLS_ROOT))
 
-_VENDOR_FAMILY: dict[str, str] = {
-    "claude_code": "anthropic",
-    "codex": "openai",
-    "gemini": "google",
-    "antigravity": "google",
-    "grok": "xai",
-}
+from shared.model_independence import model_family as _model_family  # noqa: E402
 
 # Lower-cased trailer prefix ("<Vendor>-Session:") to the vendor name used by
 # the review dispatcher.
@@ -72,15 +64,11 @@ _AUTHOR_KEYS = ("login", "vendor", "session_id")
 
 
 def family_of(*, vendor: str | None, model: str | None) -> str | None:
-    """Return the model family for a reviewer, or None when it is unknown."""
-    if model:
-        lowered = model.lower()
-        for prefix, family in _MODEL_FAMILY_PREFIXES:
-            if lowered.startswith(prefix):
-                return family
-    if vendor:
-        return _VENDOR_FAMILY.get(vendor)
-    return None
+    """Return the model family for a reviewer, or None when it is unknown.
+
+    Delegates to :func:`shared.model_independence.model_family`.
+    """
+    return _model_family(vendor=vendor, model=model)
 
 
 def _normalize_author(author: Mapping[str, Any] | None) -> dict[str, Any]:
