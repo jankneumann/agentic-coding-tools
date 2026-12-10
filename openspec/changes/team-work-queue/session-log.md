@@ -137,3 +137,45 @@ Plan revision 2. The operator (Jan) answered open question Q1 at Gate 1: "Abstra
 
 ### Context
 Plan revision 3. Two automated review findings on the pull request were checked against the plan and both hold. No approved decision or open-question default was changed; D5, D10, D11 and D14 were corrected where they described the faulty behavior.
+
+---
+
+## Phase: Plan Review (2026-12-10)
+
+**Agent**: claude_code | **Session**: N/A
+
+### Decisions
+1. **A publication is refused only when it would undo state the published queue records; publishers are no longer ordered by git ancestry** `architectural: roadmap-orchestration` — Operator's choice at plan review (revision 4). Revision 3 required the publisher's commit to descend from the published head's commit, with an operator-only --supersede-head after an amend, rebase, squash- or rebase-merge. Almost every merge in this repository is a squash or rebase merge, so that flag would have been routine. The projector now compares its projection with the head's published entry states and refuses with projection_regresses_published_queue, naming the entries, when a completed or failed entry would be reopened, a completion would become a failure, or an entry would be dropped by a checkout that does not account for it. Design D15; requirement Publication Regression Check.
+2. **A removal is not a regression when the publisher's commit accounts for it** `architectural: roadmap-orchestration` — The shipped failure path parks a failed item's dependents as blocked or replan_required, which removes their entries in normal operation, and archiving a roadmap removes its terminal entries. Both are recognized from git state (an excluded disposition on the item; an archived checkpoint with the matching terminal record), so neither needs a flag. An entry whose roadmap or item the checkout does not have, or shows as candidate, is refused.
+3. **A deliberate reopen or removal takes --allow-regression <entry_key>, one entry per use, operator-only** `architectural: roadmap-orchestration` — No blanket switch: it would be passed whenever a publication is refused. An allowance that names a non-regressing entry is refused, the flag never changes the document, no skill passes it, and the reconcile that follows is authorized and audited like any other.
+4. **TrackerHead carries the published state of every entry instead of the head's source commit** `architectural: roadmap-orchestration` — The regression check needs what the base recorded; nothing on the client reads a source commit any more. The check stays in the projector, once for every tracker, and a tracker still never judges a state transition (R1). TRACKER_PORT_VERSION stays 1 because nothing was implemented.
+5. **The coordinator gains a head-snapshot read, GET /work/team-queue/head, on all four transports** `architectural: agent-coordinator` — Head and entry states must come from one consistent, unlimited read; the listing is capped at 500 entries and a truncated base would hide a regression. Reconcile itself refuses no regression.
+
+### Alternatives Considered
+- Keep the git-ancestry rule of revision 3: rejected because Squash and rebase merges are the norm here, so the published commit never becomes an ancestor and the operator-only override would be needed after nearly every merged branch.
+- Have the coordinator refuse regressions inside reconcile: rejected because The rule would exist in every tracker instead of once in the projector, a tracker would start judging state transitions, and the coordinator cannot see the git evidence that accounts for a removal.
+- A blanket allow-regressions switch: rejected because It would be passed exactly when a publication is refused, which is when it should not be.
+- Refuse every removal of a published entry: rejected because The failure path and roadmap archival remove entries in normal operation.
+
+### Trade-offs
+- Accepted A check that refuses only undone terminal state and unaccounted removals over A commit order between publishers that also refused stale non-terminal state because The ancestry rule is unusable with squash and rebase merges. A stale checkout can still publish ready over another publisher's in_flight entry; a queue-originated claim survives that, the claimant re-derives before it runs anything, and the next publication from the up-to-date checkout converges it. Design D15 lists what the check does not catch.
+- Accepted One more coordinator read on four transports and a head payload that grows with the number of entries over Carrying only a digest and a commit in the head because The publisher has to see what the base recorded to know whether it would undo it.
+- Accepted Reopening or withdrawing an item is a two-step operator action over The next supervisor publishing the edit silently because A reopen is indistinguishable in git from a stale checkout, and reactivating finished work is the fault the check exists for.
+
+### Open Questions
+- [ ] Q2 to Q6: unchanged, still the assumed defaults.
+- [ ] The allowance is not sent to the coordinator; the audit trail shows the reconcile and the entries it cancelled or updated, not that the operator allowed them. Whether reconcile should record the allowed entry keys is left to implementation review.
+
+### Next Steps
+- Implementation order is unchanged; the new tasks are 2.18, 2.19 and 3.23 to 3.26, and 2.16, 2.17 and 7.6 are rewritten.
+
+### Relevant Files
+- `openspec/changes/team-work-queue/design.md` — D15 rewritten; D4, D5, D8, D9, D11, D14 amended
+- `openspec/changes/team-work-queue/contracts/interfaces/work_tracker.pyi` — TrackerHead.entry_states replaces source_commit; R9 extended
+- `openspec/changes/team-work-queue/contracts/openapi/work-queue.team-queue.yaml` — GET /work/team-queue/head, TeamQueueHeadSnapshot
+- `openspec/changes/team-work-queue/contracts/fixtures/team-queue-conformance.json` — two read_head cases
+- `openspec/changes/team-work-queue/specs/` — Publication Regression Check replaces Publication Source Ordering; Team Queue Head Snapshot added; port, adapter, parity and supervise scenarios
+- `openspec/changes/team-work-queue/tasks.md` — 89 tasks in 8 phases
+
+### Context
+Plan revision 4. The operator (Jan) chose to loosen design D15: the git-ancestry requirement between publishers is replaced by a content check against the last published queue, so squash and rebase merges need no flag. The head read before derivation, the conditional publish (R9), the single retry on stale_base and byte-identical projections are unchanged.

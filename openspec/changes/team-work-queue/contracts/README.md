@@ -25,7 +25,11 @@ Contract sub-types evaluated for this change (design decision ids refer to `../d
   R1 to R9 every implementation must meet. Revision 3 added `head`, the `base` parameter
   of `publish` and R9 (the caller reads the publication base before it derives the
   document, design D15) and tightened R6 (`ready` lists what successive claims would
-  return, design D16). It is the seam Jan asked for in his answer to Q1: the
+  return, design D16). Revision 4 (Jan's choice, design D15) replaced
+  `TrackerHead.source_commit` with `TrackerHead.entry_states`, the published state of
+  every entry at the head: the projector compares a derived projection with it and
+  refuses one that would undo recorded state, in place of revision 3's git-ancestry
+  check. It is the seam Jan asked for in his answer to Q1: the
   queue depends on this interface, this change ships one adapter for it
   (`CoordinatorQueueTracker`), and the always-on roadmap's tracker adapter (`ri-07`) and
   dispatcher daemon (`ri-08`) plug in through it. It is hand-written, not generated, and
@@ -35,9 +39,11 @@ Contract sub-types evaluated for this change (design decision ids refer to `../d
   `wp-contracts` registers in `openspec/contracts/README.md`. A test pins the runtime
   module to the promoted stub by comparing names and signatures. D14.
 - **OpenAPI, applicable.** `openapi/work-queue.team-queue.yaml` adds
-  `POST /work/team-queue/reconcile`, `POST /work/team-queue/release` and
+  `POST /work/team-queue/reconcile`, `POST /work/team-queue/release`,
   `GET /work/team-queue`, whose `claimable` parameter (revision 3, design D16) returns
-  the entries successive claims would return, by the claim predicate. `wp-contracts`
+  the entries successive claims would return, by the claim predicate, and
+  `GET /work/team-queue/head` (revision 4, design D5 and D15), which returns the stored
+  head with the state of every entry in one unlimited read. `wp-contracts`
   merges it into
   `openspec/contracts/agent-coordinator/openapi/work-queue.yaml`. `POST /work/claim` and
   `POST /work/complete` keep their shapes; their behavior for `roadmap_item` rows is in
@@ -46,12 +52,12 @@ Contract sub-types evaluated for this change (design decision ids refer to `../d
   table of reconcile and claim cases (given rows and head, operation, expected rows and
   response lists). It is executed against the coordinator's SQL and against the
   simulation harness's in-memory reference, which is what keeps the two from drifting.
-  Every document in it validates against the projection schema. The ten cases here are
-  the seed (two `list_claimable` cases were added in revision 3 for design D16); `wp-contracts` adds the cases named in its `description` before promotion to
+  Every document in it validates against the projection schema. The twelve cases here are
+  the seed (two `list_claimable` cases were added in revision 3 for design D16; revision 4 added two `read_head` cases for design D15); `wp-contracts` adds the cases named in its `description` before promotion to
   `openspec/contracts/agent-coordinator/fixtures/`. D12.
 - **Database, described but not contracted as a file.** One migration adds
   `team_queue_entries`, `team_queue_head`, `team_queue_head_history`, the
-  `reconcile_team_queue` and `release_team_queue_claim` functions, a `claim_task`
+  `reconcile_team_queue`, `release_team_queue_claim` and head-snapshot functions, a `claim_task`
   revision and a reserved-surface trigger. The DDL sketch is in design D8. No
   `contracts/db/schema.sql` is written: the migration number and final DDL are owned by
   `wp-coordinator` under the `db:migration-slot` lock, and the tables are private to the
@@ -66,7 +72,10 @@ Contract sub-types evaluated for this change (design decision ids refer to `../d
   coordinator's convergence table row by row; the port cases pin only what queue code
   may rely on from any tracker. D14.
 - **CLI, not contracted.** `team_queue.py` and `check_queue_policy.py` are internal skill
-  scripts whose stable output is the projection document itself;
+  scripts whose stable output is the projection document itself. The projector's
+  publication options (`--base-states`, `--no-base`, `--allow-regression`) and its
+  refusal `projection_regresses_published_queue` with the `regressions` list are
+  specified in design D15 and the `Publication Regression Check` requirement;
   `coordination-cli work team-queue ...` is covered by the transport-parity requirement.
 - **Generated type stubs, not applicable.** Single-language (Python) surface; both sides
   validate against the JSON Schema at runtime. (The interface stub above is authored, not

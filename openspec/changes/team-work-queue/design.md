@@ -9,6 +9,13 @@
 > before the projection is derived and requires the publisher's commit to contain the
 > published head's commit (D15); `ready()` reads a claimable listing that uses the claim
 > predicate (D16). D5, D10, D11 and D14 are amended where they said otherwise.
+> Revision 4 (2026-12-10): Jan's choice at plan review. The ancestry half of D15 is
+> replaced: a publisher no longer has to descend from the published head's commit,
+> because squash and rebase merges are the norm here and the override flag would have
+> been routine. The projector now refuses only a projection that would undo state the
+> published queue already records (`projection_regresses_published_queue`), with a
+> per-entry operator flag `--allow-regression` for a deliberate reopen or removal. D4,
+> D5, D8, D9, D11 and D14 are amended to match; the head read and R9 of revision 3 stay.
 
 ## Context
 
@@ -60,9 +67,9 @@ component that enforces them:
 
 | Capability | Requirements added |
 |---|---|
-| `roadmap-orchestration` | Team Queue Projection, Team Queue Entry State, Owned Queue Priority Policy, Policy Rank Computation, Queue Claim Binding, Work Tracker Port, Publication Source Ordering |
+| `roadmap-orchestration` | Team Queue Projection, Team Queue Entry State, Owned Queue Priority Policy, Policy Rank Computation, Queue Claim Binding, Work Tracker Port, Publication Regression Check (named Publication Source Ordering in revision 3) |
 | `coordination-bridge` | Coordinator Work Tracker Adapter |
-| `agent-coordinator` | Team Queue Reconciliation, Team Queue Claim Ordering, Team Queue Claim Lifecycle, Team Queue Listing, Team Queue Transport Parity |
+| `agent-coordinator` | Team Queue Reconciliation, Team Queue Claim Ordering, Team Queue Claim Lifecycle, Team Queue Listing, Team Queue Head Snapshot, Team Queue Transport Parity |
 | `supervise` | Queue-Drawn Roadmap Execution |
 | `multiplayer-simulation` | Shared Queue Scenario |
 
@@ -162,8 +169,9 @@ it may not be behind or diverged.
 
 Containing the canonical tip orders a publisher against the canonical ref only. Two
 publishers that are each ahead of it on different branches are not ordered against each
-other by this rule; D15 adds the rule that orders them (the publisher's commit must
-contain the commit of the published head).
+other by this rule, and since revision 4 nothing orders them by commit. D15 compares
+what they publish instead: a projection that would undo state the published queue
+already records is refused, whichever branch it comes from.
 
 Consequence for the outbox rule: in queue mode "persist first, enqueue second" becomes
 "persist, commit, then publish". The supervisor already commits checkpoint state so that
@@ -193,17 +201,33 @@ A replay always converges rows, so deleting rows and replaying the same document
 them. On `stale_projection_base` the publisher fetches, reads the head again, re-derives
 against it and retries once (D15).
 
+`source_commit` and the history check are the coordinator's own bookkeeping. They are
+not a rule about git ancestry: `stale_source_commit` fires only for a document whose
+base is already stale and whose commit was a head before, and it only gives that
+refusal a more specific name. Nothing on the client reads the head's source commit
+since revision 4.
+
 `expected_head_digest` is the head the publisher read **before** it derived the document
 (D15), never a head read at publish time. A head read inside the publish call always
 equals the stored head, so the compare-and-swap would refuse nothing; revision 2 had the
 adapter do exactly that and is corrected in D14 and D15.
 
-The coordinator cannot check git ancestry. Three client-side rules and the history check
-together stop an out-of-date or diverged checkout from publishing over a newer state: D4
-(the publisher contains the canonical tip), D15 (the publisher contains the source commit
-of the head it publishes against) and this compare-and-swap (that head is still the
-stored one). A publisher that deliberately bypasses D4 or D15 can still regress the head;
-publishing is restricted to trust level 3 (D9) and every reconcile is audited.
+The coordinator cannot check git ancestry and does not judge state transitions. Two
+client-side rules and this compare-and-swap together stop an out-of-date or diverged
+checkout from undoing published state: D4 (in team mode the publisher contains the
+canonical tip), D15 (the projection does not regress the entry states of the head it
+publishes against, unless the operator allowed that entry) and the compare-and-swap
+(that head is still the stored one, so the states D15 compared are the states reconcile
+converges from). A publisher that deliberately bypasses D4 or D15 can still regress the
+queue; publishing is restricted to trust level 3 (D9) and every reconcile is audited.
+
+**The head snapshot.** D15 needs the state of every stored entry together with the head
+they belong to. `GET /work/team-queue/head` returns `{head, entry_states}`: the stored
+head (null when there is none) and a map from entry key to the entry's stored `state`,
+read in one statement so the two cannot disagree. It is not the listing: it has no
+limit (the listing is capped at 500 entries, and a truncated base would hide a
+regression), no filter and no claim or attribution fields. The same read exists on the
+MCP tool, the proxy mapping and the CLI (`coordination-cli work team-queue head`).
 
 ### D6. Policy ownership
 
@@ -332,7 +356,16 @@ one transaction under `pg_advisory_xact_lock(hashtextextended('team-queue', 0))`
 | `completed` / `failed` | any non-terminal | set status `completed` / `failed`, clear the claim |
 | `completed` / `failed` | same terminal | no-op |
 | absent from the document | any non-terminal | set status `cancelled`, delete the entry row; list under `cancelled` |
-| `ready` / `blocked` / `held` | `completed` / `failed` / `cancelled` | reactivate to `pending` (canonical state says the item is open again, for example after `refine-roadmap` reopened it) |
+| `completed` / `failed` | the other terminal status | set the status the document gives |
+| `ready` / `blocked` / `held` / `in_flight` | `completed` / `failed` / `cancelled` | reactivate to `pending` (canonical state says the item is open again, for example after `refine-roadmap` reopened it) |
+| absent from the document | `completed` / `failed` | delete the entry row; the `work_queue` row keeps its terminal status |
+
+The coordinator applies every row of this table to whatever document passes the
+compare-and-swap. Whether a reactivation, a completion turned into a failure or a
+removal may be published at all is decided before the document exists, by the
+projector's regression check (D15): a reactivation reaches this table only when the
+operator allowed that entry, and a removal only when the publisher's commit accounts
+for it or the operator allowed it.
 
 Row status mapping on insert: `ready`, `blocked`, `held`, `in_flight` → `pending`;
 `completed` → `completed`; `failed` → `failed`.
@@ -360,6 +393,7 @@ mark an item done in the queue that git does not say is done.
 | `POST /work/team-queue/reconcile` | `publish_work_projection` (existing, trust 3) | `team-queue` |
 | `POST /work/team-queue/release` | `publish_work_projection`, or none when the caller is the claimant releasing its own claim | `team-queue` |
 | `GET /work/team-queue` | `get_work` read path (existing) | none |
+| `GET /work/team-queue/head` | `get_work` read path (existing) | none |
 | `POST /work/claim` with `roadmap_item` | `get_work` (existing) | none |
 
 No new policy operation, Cedar action or profile field. Native and Cedar modes are covered
@@ -426,14 +460,14 @@ bridge team-queue helper and no route.
 
 1. Rehydrate as today. Step 8 ("rebuild projections") now includes the **publication
    routine** (D15), in this order: `base = tracker.head()`; run `team_queue.py project
-   --for-publish` with `--base-commit <base.source_commit>` (or `--no-base` when the
-   tracker has no head); `tracker.publish(document, base=base)`. On an outcome with
-   reason `stale_base`, or a projector refusal with `queue_head_commit_unknown`, fetch
-   and run the whole routine once more, starting from a new `tracker.head()`. The
-   routine never merges or rebases.
-2. If the tracker raises `TrackerUnavailable`, the projector refuses the base
-   (`publisher_behind_queue_head`, `queue_head_commit_unknown`), or a publish is not
-   accepted, report `Degraded: team-queue` with the reason and stop. Queue mode does not fall back to
+   --for-publish` with `--base-states` holding `base.entry_states` (or `--no-base` when
+   the tracker has no head); `tracker.publish(document, base=base)`. On an outcome with
+   reason `stale_base`, fetch and run the whole routine once more, starting from a new
+   `tracker.head()`. The routine never merges or rebases and never passes
+   `--allow-regression`.
+2. If the tracker raises `TrackerUnavailable`, the projector refuses the projection
+   (`projection_regresses_published_queue`, reported with the entries it names), or a
+   publish is not accepted, report `Degraded: team-queue` with the reason and stop. Queue mode does not fall back to
    direct per-roadmap dispatch: two supervisors doing that at once is the duplicate
    dispatch the queue exists to prevent.
 3. Resume own claims: for each claim from `tracker.claims_of(claimant=self)` that has
@@ -539,7 +573,7 @@ in `skills/roadmap-runtime/scripts/work_tracker.py` (standard library only):
 
 | Member | Purpose | Used today by |
 |---|---|---|
-| `head() -> TrackerHead \| None` | what was last published: an opaque base token plus its source commit | D11 steps 1, 7, 8 (D15) |
+| `head() -> TrackerHead \| None` | what was last published: an opaque base token plus the state of every entry held | D11 steps 1, 7, 8 (D15) |
 | `publish(document, *, base) -> PublishOutcome` | converge the tracker to one projection document, only if its head is still `base` | D11 steps 1, 7, 8 |
 | `ready(*, limit) -> Sequence[ReadyEntry]` | the entries successive claims would return, in that order; claims nothing (D16) | the conformance cases; `ri-08` later |
 | `claim(*, claimant) -> ClaimedEntry \| None` | claim the next entry | D11 step 4 |
@@ -548,14 +582,15 @@ in `skills/roadmap-runtime/scripts/work_tracker.py` (standard library only):
 | `resolve(tracker_id=None) -> WorkTracker` | build a tracker from the tracker table | the queue-mode entry point |
 
 Value types are frozen dataclasses of locators (`ReadyEntry`, `ClaimedEntry`) plus
-`TrackerHead(token, source_commit)` and `PublishOutcome(accepted, reason, report)`.
+`TrackerHead(token, entry_states)` and `PublishOutcome(accepted, reason, report)`.
 `ClaimedEntry.claim_ref` and `TrackerHead.token` are opaque and tracker-scoped. The one
 error is `TrackerUnavailable(reason)`. Nine semantic rules (R1 to R9 in the stub) say
 what queue code may rely on: the tracker stores what was published and never computes
 state or rank (R1); `claim` returns the lowest-ranked claimable entry (R2); a claim is
 exclusive and never ends by elapsed time (R3); results are locators only (R4); `ready`
 lists what successive claims would return (R6); a publish is conditional on the base the
-caller read earlier (R9); and so on.
+caller read earlier, and `head` reports the published state of every entry held (R9);
+and so on.
 
 `ready()` has no caller among the skills this change ships. It is on the port now
 because the daemon is the one consumer already known and adding it later would be the
@@ -569,14 +604,18 @@ serial-group peer of claimed or in-flight work as ready; D16 replaces that.
 business: for the coordinator it is the head digest and the compare-and-swap of D5,
 carried as `TrackerHead.token`. What **is** on the port since revision 3 is the base
 itself, because only the caller can read it at the right moment, before it derives the
-document (D15). Authorization (D9) is the transport's. Suspect-claim lists, released and
+document (D15), and since revision 4 the published entry states that come with it,
+because the regression check needs what the base recorded. Whether a publication
+regresses the base is not on the port: the projector decides it once, for every
+tracker. Authorization (D9) is the transport's. Suspect-claim lists, released and
 cancelled keys are in `PublishOutcome.report`, which queue code logs and never branches
 on. The convergence table (D8) and the claim SQL (D10) are how the shipped tracker
 meets R1 to R3, not part of what a tracker must look like.
 
 **The adapter shipped now.** `skills/coordination-bridge/scripts/team_queue_tracker.py`
-defines `CoordinatorQueueTracker` (tracker id `coordinator-work-queue`) over the four
-bridge helpers: `head` reads the stored head from the listing (`limit=1`); `publish`
+defines `CoordinatorQueueTracker` (tracker id `coordinator-work-queue`) over the five
+bridge helpers: `head` reads the head snapshot (D5) and returns the stored digest as the
+token with the snapshot's entry states, unchanged; `publish`
 reconciles with the caller's `base.token` as the expected head (null when `base` is
 `None`) and reads no head of its own, mapping `stale_projection_base` to the port's
 reserved `stale_base`; `claim` is `get_work` with `task_types=["roadmap_item"]`;
@@ -637,20 +676,24 @@ real claim cycle is run with it injected and must prepare the same attempts.
 | hand out work that is not a roadmap item (plain issues) | a port version bump: `ReadyEntry` and `ClaimedEntry` are roadmap-item locators today. Out of scope here; `ri-07`'s issue-shaped work would be a second kind added then | the six method names |
 | push instead of being polled | one optional method added to the port; no existing method changes and the version stays | |
 | have no head it can compare (no conditional write at all) | the adapter serializes publishers itself and synthesizes the token; rule R9 fails conformance until it does | the port |
+| cannot report the state it stores per entry | the adapter keeps the states of the last document it published beside the token; rule R9 fails conformance until it does | the port |
 
 Every row but the three that name a port version bump or a new port method is contained
 in an adapter. Those three are the cases
 where "adapt quickly" stops being true, and they are named so they are decisions, not
 surprises.
 
-`TrackerHead.source_commit` is the one git fact a tracker hands back. It is not read as
-execution state: the only consumer is the projector's containment check (D15), which
-compares it with the publisher's own history and derives nothing from it.
+`TrackerHead.entry_states` is the one place a tracker hands state back. It is not read
+as execution state: the only consumer is the projector's regression check (D15), which
+can refuse a publication and derives nothing from it. The locator rule (R4) is
+unchanged: no state is readable from a `ReadyEntry` or a `ClaimedEntry`. Revision 3
+carried the head's source commit here for its ancestry check; revision 4 removed both.
 
 **Port stability.** `TRACKER_PORT_VERSION` is 1. It changes only when an existing
 method's parameters, result type or one of R1 to R9 changes. Revision 3 of this plan
-added `head`, the `base` parameter of `publish` and R9, and tightened R6, before any
-implementation existed; the version the port first ships with is still 1. A test compares the
+added `head`, the `base` parameter of `publish` and R9, and tightened R6, and revision 4
+replaced `TrackerHead.source_commit` with `entry_states`, all before any implementation
+existed; the version the port first ships with is still 1. A test compares the
 runtime module's names and signatures with the promoted stub, so the port cannot drift
 from its contract silently.
 
@@ -660,7 +703,7 @@ revision, so the readiness resolver no longer withholds the item. Nothing is add
 the always-on side: a roadmap item cannot express "implements this interface", so the
 relationship is recorded in this item's rationale and in this decision.
 
-### D15. Publication base and source ordering (review finding, revision 3)
+### D15. Publication base and the regression check (review finding, revision 3; rule replaced in revision 4, Jan's choice)
 
 **The fault in revision 2.** The adapter read the stored head inside `publish()` and
 passed it as the expected head. The compare-and-swap therefore always matched. Take two
@@ -673,77 +716,188 @@ again. D5's history check does not see it, because A's source commit was never a
 
 Reading the head before deriving is necessary and not sufficient. If A reads B's head
 first and then derives from a checkout that still lacks B's commit, the document is as
-stale as before. What is missing is an order between the document's source commit and
-the stored head's source commit. Git ancestry is the only such order both sides can
-verify, and only the publisher can evaluate it, as with D4.
+stale as before. Something has to compare A's document with what B published.
+
+**What revision 3 did, and why Jan replaced it.** Revision 3 compared commits: the
+publisher's `HEAD` had to be, or descend from, the published head's source commit
+(`publisher_behind_queue_head`, `queue_head_commit_unknown`), with an operator-only
+`--supersede-head <sha>` for a head commit that was amended, rebased, squash- or
+rebase-merged, or lost. In this repository almost every merge is a squash or a rebase
+merge. The commit a head was published from then never becomes an ancestor of anything,
+so the operator-only flag would have been needed after nearly every merged branch. An
+escape hatch used that often is not an escape hatch, and a flag people pass routinely
+stops meaning anything when it matters. Jan's decision at plan review: loosen the rule.
+Compare what the documents say, not where their commits sit, and refuse only a
+publication that would undo state the published queue already records.
 
 **The rule.** One publication is three steps in a fixed order, the publication routine
 of D11:
 
 1. `base = tracker.head()`. `None` when nothing was published (first publication, or a
-   rebuilt tracker).
-2. `team_queue.py project --for-publish` takes the base explicitly: `--base-commit
-   <base.source_commit>`, or `--no-base` when `base` is `None`. `--for-publish` with
-   neither fails with `publication_base_required`, so a caller cannot skip step 1 by
-   omission. With a base commit `S` the projector requires that `S` is `HEAD` or an
-   ancestor of it (`git merge-base --is-ancestor S HEAD`). It fails with
-   `queue_head_commit_unknown` when the local object database does not have `S`, and
-   with `publisher_behind_queue_head` when it has `S` and `HEAD` does not descend from
-   it. The check runs in both ownership modes; D4's canonical-tip check stays
-   team-only.
+   rebuilt tracker). Otherwise it carries the opaque base token and `entry_states`, the
+   state of every entry the tracker holds from the last accepted document.
+2. `team_queue.py project --for-publish` takes the base explicitly: `--base-states
+   <file>` (a JSON object whose `entry_states` member maps entry key to state; the
+   routine writes `base.entry_states` there) or `--no-base` when `base` is `None`.
+   `--for-publish` with neither fails with `publication_base_required`, so a caller
+   cannot skip step 1 by omission; a file that is not such an object fails with
+   `publication_base_invalid`. The projector derives the document as before and then
+   runs the **regression check** below against the base states. If the check finds
+   anything, it fails with `projection_regresses_published_queue`, lists the offending
+   entries and emits no document. The check runs in both ownership modes; D4's
+   canonical-tip check stays team-only.
 3. `tracker.publish(document, base=base)`. The tracker accepts only if its head is still
    `base` (port rule R9); for the coordinator that is D5's compare-and-swap with
    `base.token` as `expected_head_digest`. The adapter never reads a head inside
    `publish`.
 
-On `stale_base`, or on `queue_head_commit_unknown` (the commit may simply not be fetched
-yet), the caller fetches and runs all three steps once more. It does not merge or
-rebase: integrating another publisher's commits is the operator's or the owning
-skill's decision, not a side effect of publishing.
+On `stale_base` the caller fetches and runs all three steps once more, starting from a
+new `tracker.head()`. It does not merge or rebase: integrating another publisher's
+commits is the operator's or the owning skill's decision, not a side effect of
+publishing. A `projection_regresses_published_queue` refusal is not retried, because
+neither a fetch nor a new head changes what the checkout says; the routine stops with
+`Degraded: team-queue` and the listed entries.
 
-**Why this closes it.** An accepted, non-replay publication now implies two things: the
-stored head was `base` at the instant of reconcile (step 3, under the queue lock), and
-the document's source commit descends from `base.source_commit` (step 2). By induction
-the source commits of successive heads form one chain of descendants, so every accepted
-document was derived from a tree that contains the checkpoint evidence of every earlier
-head. In the scenario above A fails at step 2 with `queue_head_commit_unknown` or
-`publisher_behind_queue_head`; if B published between A's steps 1 and 3, A gets
-`stale_base`, re-reads B's head and then fails at step 2. X stays `completed`. A replay
-(the document's digest equals the head, D5) changes nothing and stays accepted whatever
-`base` is, which keeps the rebuild path.
+**The regression check.** `team_queue.regressions(base_states, document, repo)` is a
+pure function of the base states, the derived document and the commit the document was
+derived from. It is the only place a regression is decided. For every entry key in the
+base:
 
-**The base is not in the document.** `--base-commit` gates derivation and is not written
-anywhere: the projection for a commit is byte-identical with any base that passes. D2's
-rule that the document holds no coordinator-derived value is unchanged, and so is the
-rebuild guarantee.
+| Base state | In the derived document | Verdict |
+|---|---|---|
+| `completed` or `failed` | `ready`, `blocked`, `held` or `in_flight` | regression, kind `reactivated` |
+| `completed` | `failed` | regression, kind `completion_reverted` |
+| `failed` | `completed` | allowed (a later attempt finished the item) |
+| any | absent, and the checkout accounts for the removal (below) | allowed |
+| any | absent, and the checkout does not account for it | regression, kind `removed` |
+| any non-terminal | any state | allowed |
+| same terminal state | same terminal state | allowed |
 
-**Rewritten or lost head commits.** Ancestry breaks when the commit a head was published
-from is amended, rebased, squash- or rebase-merged, or never pushed and lost. Every
-later publisher would then be refused. `--supersede-head <sha>` on `project
---for-publish` skips the ancestry check for exactly that commit (it must equal
-`--base-commit`). It is an operator flag: no skill passes it, both SKILL.md files say
-so, and a test asserts `execution.py` never names it. The reconcile that follows is
-audited like any other (D9).
+An entry the base does not have is never a regression. Rank, owners, serial group,
+dependencies and policy are not compared.
 
-**What this costs.** Publishers must share one line of history for the commits they
-publish from. A publisher may still be ahead of the canonical ref (D4), but the next
-publisher has to have that commit and descend from it, so in team mode a supervisor
-pushes its checkpoint commit before or right after it publishes, and a second supervisor
-merges it before its own next publication. Revision 2 let two diverged supervisors
-publish alternately and described the effect as suspect claims; that alternation is what
-reactivated completed work, and it is now refused. A publisher that publishes an
-unpushed commit stalls the others with `queue_head_commit_unknown` until it pushes;
-`team_queue_head.updated_by` names who to ask. This is the same trade as D4: a refusal
-in place of a queue that reflects whichever checkout published last.
+*A removal is accounted for* when the commit itself records why the entry is gone:
 
-**Alternatives rejected.** *Record the base in the document:* breaks byte-identical
-output and the rebuild replay, and puts a coordinator value in a git-derived artifact.
-*Have the coordinator refuse only reactivations unless the client attests ancestry:* the
-attestation is as client-trusted as this rule, the coordinator would have to define
-which transitions count as a regression (a stale document can also cancel, release and
-reorder), and the head would still flap between branches. *Keep the head read inside
-`publish` and add the ancestry check to the adapter:* puts a git rule in every tracker
-adapter instead of once in the projector, beside D4's.
+- the item is still an item of an active roadmap in the checkout and carries a
+  disposition that D2 excludes from the entries: status `blocked`, `replan_required`,
+  `skipped` or `superseded`, or a non-empty `superseded_by`. This is what the shipped
+  failure path produces (recording a failure parks the failed item's dependents as
+  `blocked` or `replan_required`), so a routine failure never needs a flag;
+- the base state is terminal and the checkout has the roadmap under
+  `openspec/roadmaps/archive/` with a checkpoint that records the item in the same
+  terminal state, or as completed when the base says failed. This is D2's "terminal
+  entries leave the queue when their roadmap is archived". The archived files are read
+  from `HEAD` with `git show`, never from the working tree.
+
+Everything else is `removed`: the checkout has no such roadmap or item, or shows the
+item as `candidate`. Those are exactly what a checkout looks like that predates the
+item's approval, so git state alone cannot tell "the operator withdrew this" from "this
+checkout never had it".
+
+The refusal carries `regressions`, a list sorted by entry key of `{entry_key, kind,
+base_state, projected_state}` (`projected_state` is null for `removed`). That is the
+list the operator needs: which entries, and what the published queue says about them.
+
+**Deliberate reopens and removals.** Reopening a completed or failed item (for example
+after `refine-roadmap`), turning a completion into a failure, withdrawing an approved
+item to `candidate` or deleting it are legitimate and rare. Each needs
+`--allow-regression <entry_key>` on `project --for-publish`, once per entry. There is no
+blanket switch. An allowance that names an entry the check did not flag fails with
+`regression_allowance_unused`, so an allowance cannot sit in a script waiting for
+something to permit. The flag changes whether the document is emitted, never the
+document. It is an operator flag: no skill passes it, the SKILL.md files of `supervise`,
+`autopilot-roadmap` and `roadmap-runtime` say so, and a test asserts `execution.py`
+never names it. The operator publishes the emitted document with `coordination-cli work
+team-queue reconcile` against the head they read; that reconcile is authorized and
+audited like any other (D9), and its response lists the entries it cancelled or
+reactivated under `cancelled` and `updated`.
+
+**Why this closes the fault.** An accepted, non-replay publication implies two things:
+the stored head was `base` at the instant of reconcile (step 3, under the queue lock),
+so the states the check compared against are the states the reconcile converged from;
+and the document passed the check against those states (step 2). In the scenario above
+A's projection has X `ready` where the base has X `completed`, so A fails at step 2 with
+`projection_regresses_published_queue` naming X. If B published between A's steps 1 and
+3, A gets `stale_base`, reads B's head and then fails at step 2. X stays `completed`. A
+replay (the document's digest equals the head, D5) has the base's own states, passes the
+check trivially and stays accepted whatever `base` is, which keeps the rebuild path.
+
+**Why squash and rebase merges pass.** The check never looks at a commit id. B
+publishes from its branch; the branch is squash-merged; C checks out the canonical ref.
+C's commit is unrelated to B's by ancestry, and its files are the same, so C's
+projection has X `completed` and passes with no flag. The same holds after an amend, a
+rebase, or the loss of the commit a head was published from.
+
+**The base is not in the document.** `--base-states` and `--allow-regression` gate
+emission and are written nowhere: the projection for a commit is byte-identical with any
+base that passes, and with or without an allowance. D2's rule that the document holds
+no coordinator-derived value is unchanged, and so is the rebuild guarantee.
+`entry_states` is not read as execution state either: its one consumer is this check,
+which can only refuse a publication and derives nothing from it.
+
+**What the check does not catch.** It compares states the base recorded, so it is
+blind to everything else a stale checkout can get wrong:
+
+- *Stale non-terminal state.* The base has X `in_flight` (B dispatched it) and A's
+  checkout has X `ready`. A's publication is accepted. For an attempt that came from the
+  queue the row stays claimed (D8 keeps a live claim when the desired state is `ready`),
+  so X is not handed out again and shows up as a suspect claim; B's next publication
+  puts it back to `in_flight`. For an attempt dispatched outside the queue, or one whose
+  row was rebuilt, the row is `pending` and X is claimable until then. Revision 3
+  refused this case; revision 4 does not.
+- *Results the base never recorded.* B committed a completion and has not published
+  it. A's projection, without it, is no regression of anything published. The queue is
+  as wrong as it was before A published, and B's next publication corrects it.
+- *A stale disposition.* A's checkout still shows X `blocked` after the operator
+  unblocked it and a newer publisher published it `ready`. The removal is "accounted
+  for" by A's own commit and X's row is cancelled until the next publication from a
+  current checkout reinserts it.
+- *No base.* A first publication, or one after a tracker rebuild, has nothing to
+  compare with. A rebuild should be published from the canonical tip.
+- *Order and attribution.* A stale checkout can publish an older rank, owner or
+  dependency edge.
+- *A publisher that does not run the projector.* The check is client-side, like D4.
+  Publishing needs trust level 3 and every reconcile is audited (D9).
+
+These are acceptable for three reasons. The fault the review found, and the one that
+loses work, is finished work becoming claimable again; that one is refused, together
+with removal by a checkout that never knew the item. In team mode D4 still requires the
+canonical tip, so a publisher can be stale only about commits that other publishers have
+not merged yet, and those publishers publish again at their next checkpoint transition
+(D11 steps 7 and 8), which converges the non-terminal state. And a claimant never
+trusts the queue for what it is about to run: it re-derives the entry locally and
+releases a claim that is not `ready` in git (D11 step 5). The remaining window, a
+duplicate dispatch of work that was dispatched outside the queue, is the one revision 2
+already described under suspect claims.
+
+**What this costs.** One more read on the tracker (the head with its entry states: a new
+coordinator read operation on four transports, and a payload that grows with the number
+of entries) on every publication. A regression rule that has to be kept right: the table
+above is the contract, pinned by the projector's tests. Two diverged supervisors can
+publish alternately again as long as neither undoes the other's recorded results, so the
+head can flap in non-terminal state between their publications; revision 3 refused that
+and revision 4 accepts it. A supervisor whose checkout lacks a result another publisher
+already published is still refused until it has that result (by merging the branch, or
+after the branch is merged in any way), and the refusal now names the entries instead
+of a commit. Reopening or withdrawing an item is a two-step operator action instead of
+an edit that the next supervisor publishes silently.
+
+**Alternatives rejected.** *Require git ancestry between publishers (revision 3):*
+rejected by Jan because squash and rebase merges are the norm here, so its override
+flag would be routine. *Record the base in the document:* breaks byte-identical output
+and the rebuild replay, and puts a coordinator value in a git-derived artifact. *Have
+the coordinator refuse regressions inside reconcile:* it holds the states and could do
+it atomically, but the rule would then exist in every tracker (SQL, the simulation
+reference, `ReferenceTracker`, any later adapter) instead of once beside D4; a tracker
+would start judging state transitions, which R1 says it never does; and it cannot see
+the git evidence that accounts for a removal, so a routine failure or an archived
+roadmap would need a flag. Revision 3 rejected a coordinator-side variant for a related
+reason, that the coordinator would have to define which transitions are regressions;
+that definition now exists, in the projector. *A blanket `--allow-regressions` switch:*
+it would be passed whenever a publication is refused, which is when it should not be.
+*Refuse every removal:* the shipped failure path removes entries in normal operation.
+*Keep the head read inside `publish` and add the check to the adapter:* the fault of
+revision 2.
 
 ### D16. The claimable read (review finding, revision 3)
 
@@ -786,7 +940,7 @@ sets and asserts the claimable listing equals the drained claim sequence.
 
 | Package | Owns | Depends on |
 |---|---|---|
-| `wp-contracts` | the three schemas, the work tracker stub, the OpenAPI delta, the conformance fixture | none |
+| `wp-contracts` | the three schemas, the work tracker stub, the OpenAPI delta (four paths since revision 4), the conformance fixture | none |
 | `wp-projector` | `team_queue.py`, `queue_policy.py`, `check_queue_policy.py`, `only_item_ids` and `queue_claim` in the orchestrator | `wp-contracts` |
 | `wp-coordinator` | migration, `work_queue.py`, HTTP, MCP, proxy, CLI | `wp-contracts` |
 | `wp-tracker-port` | `work_tracker.py`, `work_tracker_conformance.py` with `ReferenceTracker` | `wp-contracts` |
@@ -825,6 +979,14 @@ scenarios; none of them grew past M. 8.2 and 8.4 already build the six-method pr
 and a `ReferenceTracker` that satisfies it; 8.6 adds the cases that check the two new
 rules.
 
+Revision 4 (Jan's choice, D15) also moved no id. 2.16 and 2.17 now cover the publication
+base with the terminal-state half of the regression check, and 2.18 and 2.19 add the
+removal rule with `--allow-regression`; 3.23 to 3.26 add the head snapshot on the
+service and the four transports, in the shape 3.19 to 3.22 used for the claimable
+listing. The existing tasks whose subject changed (1.6, 1.8, 3.5, 3.12, 4.1, 4.2, 4.4,
+4.5, 4.6, 4.8, 4.13, 4.14, 5.2, 6.1, 7.6, 8.1, 8.5, 8.6) kept their sizes; 2.16 grew
+from S to M and 7.6 stays M. None is L.
+
 The port is small on purpose: 8.2 (the module) is S and 8.4 (the conformance cases with
 the reference tracker) is M. The reference tracker is kept inside the conformance
 module instead of getting its own task because the cases cannot be written or run
@@ -837,24 +999,28 @@ task) the task names the single artifact.
 ## Risks and trade-offs
 
 - **Publishers must commit before publishing and must contain the canonical tip.** This
-  is extra discipline for a supervisor on a long-lived branch: it has to merge the
-  canonical ref before it can publish again (a rebase rewrites the commit it last
-  published from, which D15 then refuses). Accepted, because the alternative is a queue
-  that reflects whichever checkout published last.
-- **Publishers must contain the commit of the head they publish against (D15).** Two
-  supervisors on diverged branches can no longer publish alternately; the second is
-  refused until it has merged the first one's published commit. A supervisor that
-  publishes a commit it has not pushed stalls every other publisher until it pushes.
-  This is a real tightening of team-mode operation compared with revision 2, accepted
-  because alternating publication is what let a stale checkout reactivate completed
-  work. Repositories that rebase-merge or squash-merge the branch a head was published
-  from will need `--supersede-head` after such a merge unless supervisors publish from
-  a branch that is merged without rewriting.
+  is extra discipline for a supervisor on a long-lived branch: it has to bring in the
+  canonical ref (by merge or by rebase; since revision 4 either works) before it can
+  publish again. Accepted, because the alternative is a queue that reflects whichever
+  checkout published last.
+- **A publication may not undo what the published queue records (D15).** A supervisor
+  whose checkout lacks a result another publisher already published is refused until it
+  has that result. Revision 4 deliberately refuses less than revision 3 did: two
+  diverged supervisors can publish alternately while neither undoes a recorded terminal
+  state or removes an entry its checkout cannot account for, so non-terminal state can
+  flap between their publications. D15 lists what the check does not catch. Accepted by
+  Jan because the ancestry rule needed an operator flag after every squash or rebase
+  merge, which is how this repository merges.
+- **The regression rule can be wrong in either direction.** Too strict and a routine
+  flow stops with `Degraded: team-queue` (the reason removals accounted for by a
+  disposition or an archived roadmap are allowed); too loose and a stale checkout slips
+  through. The table in D15 is the contract and 2.16 and 2.18 test it row by row.
 - **Unpushed attempts are invisible to claimers on other checkouts.** A publisher that
-  lacks the commit can no longer publish over it (D15), so the published state keeps the
-  entry `in_flight`. A crash between claim and persist still leaves a `ready` entry with
-  a live claim, reported as a suspect claim after the grace period. `ri-13`'s draft-PR
-  claim mirror removes most of this.
+  lacks the commit can publish `ready` over an `in_flight` entry (D15, "what the check
+  does not catch"). A claim that came from the queue survives that (D8), and the entry
+  is reported as a suspect claim after the grace period; so is a `ready` entry with a
+  live claim left by a crash between claim and persist. `ri-13`'s draft-PR claim mirror
+  removes most of this.
 - **A second implementation in the simulation harness.** Mitigated by the shared
   conformance fixture (D12).
 - **`claim_task` is hot and shared.** The revision is covered by a property test against

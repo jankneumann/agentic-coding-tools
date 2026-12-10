@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "description": "Seed conformance cases for team-queue reconcile, claim and the claimable listing (design D8, D10, D12, D16). Executed against both the coordinator's reconcile_team_queue/claim_task and the simulation harness's in-memory reference. Row objects are normalized: no row ids or timestamps. wp-contracts extends this set (reactivation of a terminal row, in_flight with a pending row, own-claim release, reserved task type, a list_claimable case whose serial group has an in_flight member) before promoting it.",
+  "description": "Seed conformance cases for team-queue reconcile, claim, the claimable listing and the head snapshot (design D5, D8, D10, D12, D15, D16). Executed against both the coordinator's reconcile_team_queue/claim_task and the simulation harness's in-memory reference. Row objects are normalized: no row ids or timestamps. wp-contracts extends this set (reactivation of a terminal row, a completed row whose document state is failed, a terminal row absent from the document followed by a read_head that no longer lists it, in_flight with a pending row, own-claim release, reserved task type, a list_claimable case whose serial group has an in_flight member) before promoting it.",
   "cases": [
     {
       "id": "first-publication",
@@ -1556,6 +1556,86 @@
             "rank": 3
           }
         ]
+      }
+    },
+    {
+      "id": "head-snapshot-lists-every-entry-state",
+      "design": "D5, D15",
+      "given": {
+        "head": {
+          "projection_digest": "8f409dd46ad61583249de84c52987c60a4a1bf17b09bce7719de5965f037d91e",
+          "source_commit": "2222222222222222222222222222222222222222"
+        },
+        "rows": [
+          {
+            "entry_key": "alpha:ri-01",
+            "status": "completed",
+            "claimed_by": null,
+            "state": "completed",
+            "rank": null
+          },
+          {
+            "entry_key": "alpha:ri-02",
+            "status": "claimed",
+            "claimed_by": "worker-1",
+            "state": "in_flight",
+            "rank": 0
+          },
+          {
+            "entry_key": "beta:ri-01",
+            "status": "claimed",
+            "claimed_by": "worker-2",
+            "state": "ready",
+            "rank": 1
+          },
+          {
+            "entry_key": "beta:ri-02",
+            "status": "pending",
+            "claimed_by": null,
+            "state": "held",
+            "rank": 2
+          },
+          {
+            "entry_key": "beta:ri-03",
+            "status": "failed",
+            "claimed_by": null,
+            "state": "failed",
+            "rank": null
+          }
+        ]
+      },
+      "when": {
+        "operation": "read_head"
+      },
+      "then": {
+        "head": {
+          "projection_digest": "8f409dd46ad61583249de84c52987c60a4a1bf17b09bce7719de5965f037d91e",
+          "source_commit": "2222222222222222222222222222222222222222"
+        },
+        "entry_states": {
+          "alpha:ri-01": "completed",
+          "alpha:ri-02": "in_flight",
+          "beta:ri-01": "ready",
+          "beta:ri-02": "held",
+          "beta:ri-03": "failed"
+        },
+        "note": "The stored state of every entry, terminal ones included, with the head it belongs to. The state is the published one: beta:ri-01 is claimed and still reads ready. No limit, no filter; the read changes no row."
+      }
+    },
+    {
+      "id": "head-snapshot-of-an-empty-queue",
+      "design": "D5, D15",
+      "given": {
+        "head": null,
+        "rows": []
+      },
+      "when": {
+        "operation": "read_head"
+      },
+      "then": {
+        "head": null,
+        "entry_states": {},
+        "note": "Nothing was published: no head and no entry states. The publisher then derives with the explicit no-base declaration."
       }
     }
   ]

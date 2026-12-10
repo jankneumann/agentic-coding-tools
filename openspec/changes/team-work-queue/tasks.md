@@ -19,6 +19,12 @@ dependencies, not their position, say when they run. It also changed the text of
 1.8, 3.7, 4.1, 4.4, 4.6, 4.8, 4.13, 5.2, 6.1, 6.4, 7.1, 7.4, 8.1 and 8.2. Tests locate this change's files with `change_dir()`, never a literal
 `openspec/changes/team-work-queue/` path.
 
+Revision 4 (Jan's choice, design D15: refuse only regressions of the published queue,
+no git ancestry) added tasks 2.18, 2.19 and 3.23 to 3.26 at the end of their phases, so
+no existing id moved. It rewrote 2.16, 2.17 and 7.6 and changed the text of 1.6, 1.8,
+3.5, 3.12, 4.1, 4.2, 4.4, 4.5, 4.6, 4.8, 4.13, 4.14, 5.2, 6.1, 8.1, 8.5 and 8.6, plus
+the dependencies of 4.8 and 7.1.
+
 ## Status
 
 - [x] Planning
@@ -59,11 +65,13 @@ dependencies, not their position, say when they run. It also changed the text of
       mirroring it to the installed copy (S)
       **Dependencies**: 1.4
 - [ ] 1.6 Extend the conformance fixture with the cases its `description` names
-      (terminal-row reactivation, `in_flight` over a pending row, own-claim release,
-      reserved task type, a `list_claimable` case whose serial group has an `in_flight`
-      member), then promote it to `openspec/contracts/agent-coordinator/fixtures/` (M)
+      (terminal-row reactivation, a completed row whose document state is failed, a
+      terminal row absent from the document followed by a `read_head` that no longer
+      lists it, `in_flight` over a pending row, own-claim release, reserved task type, a
+      `list_claimable` case whose serial group has an `in_flight` member), then promote
+      it to `openspec/contracts/agent-coordinator/fixtures/` (M)
       **Contracts**: contracts/fixtures/team-queue-conformance.json
-      **Design decisions**: D8, D12, D16
+      **Design decisions**: D5, D8, D12, D15, D16
       **Dependencies**: 1.1
 - [ ] 1.7 Merge `contracts/openapi/work-queue.team-queue.yaml` into
       `openspec/contracts/agent-coordinator/openapi/work-queue.yaml` (version 2.2.0), each
@@ -74,8 +82,9 @@ dependencies, not their position, say when they run. It also changed the text of
 - [ ] 1.8 Write `skills/tests/roadmap-runtime/test_work_tracker_contract.py`: the promoted
       stub is byte-identical to the draft under this change's `contracts/interfaces/`, it
       parses, `WorkTracker` declares exactly `tracker_id`, `head`, `publish`, `ready`,
-      `claim`, `claims_of`, `release`, `publish` takes a keyword-only `base`, the
-      docstring lists rules R1 to R9 (S)
+      `claim`, `claims_of`, `release`, `publish` takes a keyword-only `base`,
+      `TrackerHead` declares exactly `token` plus `entry_states`, the docstring lists
+      rules R1 to R9 (S)
       **Spec scenarios**: roadmap-orchestration / "A claim carries locators only" (declared fields half)
       **Contracts**: contracts/interfaces/work_tracker.pyi
       **Design decisions**: D14
@@ -165,19 +174,44 @@ dependencies, not their position, say when they run. It also changed the text of
       **Dependencies**: 2.10, 2.12
 - [ ] Checkpoint: run tests, review diff, verify scope
 - [ ] 2.16 Write `skills/tests/roadmap-runtime/test_team_queue_publication_base.py` over a
-      fixture repository with two branches that both contain the canonical tip: a base
-      that is an ancestor of `HEAD` projects, a base on the other branch fails with
-      `publisher_behind_queue_head`, a base absent from the object database fails with
-      `queue_head_commit_unknown`, `--for-publish` with no base option fails with
-      `publication_base_required`, output is byte-identical with `--no-base` versus an
-      ancestor base, `--supersede-head` lifts the refusal only for the commit it names (S)
-      **Spec scenarios**: roadmap-orchestration / "A publisher that contains the published head may publish", "A publisher that diverged from the published head is refused", "A published commit the publisher does not have is refused", "Publication without a declared base is refused", "The publication base does not change the document", "An operator supersedes a rewritten head explicitly"
+      fixture repository with two branches that both contain the canonical tip:
+      `--for-publish` with no base option fails with `publication_base_required`, a
+      malformed base file fails with `publication_base_invalid`, base states the
+      projection does not undo project, a terminal base entry that is non-terminal in
+      the projection is refused as `reactivated`, a completed base entry that is failed
+      in the projection is refused as `completion_reverted`, the refusal is
+      `projection_regresses_published_queue` with the sorted `regressions` list, no
+      document is emitted on refusal, failed to completed passes, the tip of a
+      squash-merged branch passes against states published from the unmerged branch
+      commit (the same after a rebase merge, the same with that commit pruned), output
+      is byte-identical with `--no-base` versus passing base states, an AST check
+      finds no `merge-base` or other ancestry call in the check (M)
+      **Spec scenarios**: roadmap-orchestration / "A projection that undoes nothing may be published", "A squash-merged publisher's successor publishes without a flag", "A regression is refused and names the items", "Publication without a declared base is refused", "The publication base does not change the document"
       **Design decisions**: D4, D15
       **Dependencies**: 1.2
 - [ ] 2.17 Implement the publication base options of `team_queue.py project`
-      (`--base-commit`, `--no-base`, `--supersede-head`) with the ancestry check,
-      listing their failure codes in `skills/roadmap-runtime/SKILL.md` (S)
+      (`--base-states`, `--no-base`) with `team_queue.regressions()` for the two
+      terminal-state kinds, listing their failure codes in
+      `skills/roadmap-runtime/SKILL.md` (S)
       **Dependencies**: 2.16, 2.10, 2.15
+- [ ] Checkpoint: run tests, review diff, verify scope
+- [ ] 2.18 Write `skills/tests/roadmap-runtime/test_team_queue_regression_allowance.py`:
+      a base entry whose roadmap or item the commit lacks is refused as `removed`, so is
+      one the commit shows as `candidate`, an entry whose item carries `blocked`,
+      `replan_required`, `skipped`, `superseded` or a supersession edge is removed
+      without refusal, so are terminal entries of a roadmap archived at `HEAD` with a
+      matching checkpoint record (a mismatching record is refused), the archive is read
+      from `HEAD` when the working tree differs, `--allow-regression <entry_key>` lifts
+      the refusal for the entry it names only, an allowance naming a non-regressing
+      entry fails with `regression_allowance_unused`, the document is byte-identical
+      with or without an allowance (M)
+      **Spec scenarios**: roadmap-orchestration / "An entry the checkout does not know cannot be removed", "A removal the commit accounts for is not a regression", "An allowance covers only the entry it names", "The publication base does not change the document" (allowance half)
+      **Design decisions**: D2, D15
+      **Dependencies**: 2.17
+- [ ] 2.19 Implement the `removed` kind with its two accounting rules plus the
+      `--allow-regression` option in `team_queue.py`, documenting the option as
+      operator-only in `skills/roadmap-runtime/SKILL.md` (S)
+      **Dependencies**: 2.18
 - [ ] Checkpoint: run tests, review diff, verify scope
 
 ## Phase 3: Coordinator (`wp-coordinator`)
@@ -210,7 +244,7 @@ dependencies, not their position, say when they run. It also changed the text of
 - [ ] 3.5 Write the table-driven reconcile conformance test executing every `reconcile`
       case of the promoted fixture against PostgreSQL, plus the rebuild-equivalence case
       over the listing (M)
-      **Spec scenarios**: agent-coordinator / "First publication creates attributed entries", "Deleting rows and replaying rebuilds the same entries", "A stale base is rejected", "A regressed source commit is rejected", "Removed items are cancelled", "Terminal state comes from the document", "A held entry releases its claim", "A live claim is not released by time"
+      **Spec scenarios**: agent-coordinator / "First publication creates attributed entries", "Deleting rows and replaying rebuilds the same entries", "A stale base is rejected", "A regressed source commit is rejected" (with the case that the same commit is accepted when the expected head matches), "Removed items are cancelled", "Terminal state comes from the document", "A held entry releases its claim", "A live claim is not released by time"
       **Contracts**: contracts/fixtures/team-queue-conformance.json, contracts/schemas/team-queue-projection.schema.json
       **Design decisions**: D5, D8
       **Dependencies**: 3.2, 1.6
@@ -240,8 +274,8 @@ dependencies, not their position, say when they run. It also changed the text of
       `release_team_queue_claim()` in `agent-coordinator/src/work_queue.py` (M)
       **Dependencies**: 3.9, 3.10
 - [ ] Checkpoint: run tests, review diff, verify scope
-- [ ] 3.12 Write HTTP tests for the three routes: success schemas, 401/403/404/422, the
-      409 conflict Problem carrying the stored head (M)
+- [ ] 3.12 Write HTTP tests for the reconcile, list, release routes: success schemas,
+      401/403/404/422, the 409 conflict Problem carrying the stored head (M)
       **Spec scenarios**: agent-coordinator / "A compare-and-swap failure is a Problem over HTTP"
       **Contracts**: contracts/openapi/work-queue.team-queue.yaml
       **Dependencies**: 3.11, 1.7
@@ -292,17 +326,46 @@ dependencies, not their position, say when they run. It also changed the text of
       **Dependencies**: 3.21
 - [ ] Checkpoint: run tests, review diff, verify scope
 
+- [ ] 3.23 Write `agent-coordinator/tests/integration/test_team_queue_head_snapshot.py`:
+      the promoted fixture's `read_head` cases, the snapshot returns the stored head
+      with one state per entry (terminal entries included, a claimed `ready` entry reads
+      `ready`), 600 entries come back untruncated, no head gives a null head with empty
+      states, an entry a later reconcile removed is gone, a completed row whose document
+      state is failed converges to failed, the read changes no row, head plus states come
+      from one statement (M)
+      **Spec scenarios**: agent-coordinator / "The snapshot lists every entry state with its head", "The snapshot is not truncated", "An empty queue has no head and no states", "A removed entry leaves the snapshot"
+      **Contracts**: contracts/fixtures/team-queue-conformance.json (read_head cases), contracts/openapi/work-queue.team-queue.yaml
+      **Design decisions**: D5, D8, D15
+      **Dependencies**: 3.6, 3.11, 1.6
+- [ ] 3.24 Implement the head-snapshot SQL function in the migration with
+      `WorkQueueService.read_team_queue_head()` in `agent-coordinator/src/work_queue.py` (S)
+      **Dependencies**: 3.23
+- [ ] 3.25 Write `agent-coordinator/tests/test_team_queue_head_transports.py`: HTTP,
+      direct MCP, HTTP-proxy MCP, `coordination-cli` return the same head digest with
+      the same entry states for one queue; the HTTP success matches
+      `TeamQueueHeadSnapshot`; a missing key is a 401 Problem (S)
+      **Spec scenarios**: agent-coordinator / "The head snapshot agrees across transports"
+      **Contracts**: contracts/openapi/work-queue.team-queue.yaml
+      **Design decisions**: D5, D9
+      **Dependencies**: 3.24, 3.13, 3.15, 3.17
+- [ ] 3.26 Add the `GET /work/team-queue/head` route, the MCP tool with its proxy
+      mapping, the CLI `head` subcommand (S)
+      **Dependencies**: 3.25
+- [ ] Checkpoint: run tests, review diff, verify scope
+
 ## Phase 4: Skills (`wp-skills`)
 
 - [ ] 4.1 Write `skills/tests/coordination-bridge/test_team_queue_helpers.py`: each helper
       maps to its route, never raises on transport failure, returns the bounded reason,
       refuses a document with a null source commit before any call,
-      `try_list_team_queue` passes `claimable` through as the query parameter (S)
+      `try_list_team_queue` passes `claimable` through as the query parameter,
+      `try_read_team_queue_head` returns the head with its entry states (S)
       **Contracts**: contracts/openapi/work-queue.team-queue.yaml
       **Design decisions**: D11
       **Dependencies**: 1.7
 - [ ] 4.2 Implement `try_reconcile_team_queue`, `try_list_team_queue`,
-      `try_claim_team_queue_entry`, `try_release_team_queue_claim` in
+      `try_read_team_queue_head`, `try_claim_team_queue_entry`,
+      `try_release_team_queue_claim` in
       `skills/coordination-bridge/scripts/coordination_bridge.py` (M)
       **Dependencies**: 4.1
 - [ ] 4.3 Extend `test_work_queue_projection_invariant.py`: `entry_key`, `roadmap_id`,
@@ -313,32 +376,34 @@ dependencies, not their position, say when they run. It also changed the text of
       **Dependencies**: none
 - [ ] Checkpoint: run tests, review diff, verify scope
 - [ ] 4.4 Write `skills/tests/coordination-bridge/test_team_queue_tracker.py` over stubbed
-      bridge helpers: `resolve()` returns the adapter by default, `head` returns the
-      listing's head as token plus source commit (nothing when there is none), `publish`
-      sends the passed base's token as the expected head while making no listing call,
+      bridge helpers: `resolve()` returns the adapter by default, `head` makes one
+      head-snapshot call, returning the stored digest as token plus the snapshot's entry
+      states unchanged (nothing when there is no head), `publish` sends the passed
+      base's token as the expected head while making no listing or head-snapshot call,
       a base that is no longer the head is sent unchanged, `stale_projection_base`
       becomes `stale_base` with no retry, a helper transport failure raises
       `TrackerUnavailable` from each of the six methods, `claim_ref` is the row id,
       `ready` requests the claimable listing with only a limit, returning its entries
       in the order received (M)
-      **Spec scenarios**: coordination-bridge / "The coordinator adapter is the default tracker", "Publication sends the caller's base", "A base that is no longer the head is not replaced", "A refused base is reported for one retry", "A transport failure is raised as tracker unavailable", "Readiness lookahead uses the coordinator's claimable listing"
+      **Spec scenarios**: coordination-bridge / "The coordinator adapter is the default tracker", "The head carries the coordinator's entry states", "Publication sends the caller's base", "A base that is no longer the head is not replaced", "A refused base is reported for one retry", "A transport failure is raised as tracker unavailable", "Readiness lookahead uses the coordinator's claimable listing"
       **Contracts**: contracts/interfaces/work_tracker.pyi, contracts/openapi/work-queue.team-queue.yaml
       **Design decisions**: D14, D15, D16
       **Dependencies**: 4.2, 8.2
 - [ ] 4.5 Implement `CoordinatorQueueTracker` in
-      `skills/coordination-bridge/scripts/team_queue_tracker.py` over the four bridge
+      `skills/coordination-bridge/scripts/team_queue_tracker.py` over the five bridge
       helpers (S)
       **Dependencies**: 4.4
 - [ ] Checkpoint: run tests, review diff, verify scope
 - [ ] 4.6 Write queue-mode tests for publication in
       `skills/tests/supervise/test_execution_queue_mode.py`, against an injected tracker:
       publish precedes claiming, publication follows a commit, each publication calls
-      `head` before the projector then passes that head's source commit to the projector
+      `head` before the projector then passes that head's entry states to the projector
       plus the same head to `publish`, `stale_base` leads to one fetch, a new `head`
       read, one re-derive plus republish with no third try, a projector refusal
-      (`publisher_behind_queue_head`, `queue_head_commit_unknown`) reports
-      `Degraded: team-queue` leaving a completed entry completed, `execution.py` never
-      names `--supersede-head`, `TrackerUnavailable` reports `Degraded: team-queue` with
+      (`projection_regresses_published_queue`) reports `Degraded: team-queue` with the
+      refused entries, with no `publish` call or retry, leaving a completed entry
+      completed, `execution.py` never names `--allow-regression`, `TrackerUnavailable`
+      reports `Degraded: team-queue` with
       no fallback, solo mode imports neither port nor adapter, `--from-queue` opts in (M)
       **Spec scenarios**: supervise / "Canonical transitions are published after commit", "The publication base is read before the projection is derived", "A stale projection cannot overwrite a newer publisher's head", "A head that moved during derivation is re-read once", "An unreachable coordinator stops queue mode", "Solo mode is unchanged", "Solo mode opts in explicitly"
       **Design decisions**: D4, D11, D13, D14, D15
@@ -355,9 +420,10 @@ dependencies, not their position, say when they run. It also changed the text of
       **Dependencies**: 4.5, 8.4, 8.6
 - [ ] 4.8 Implement queue-mode detection plus the commit-then-publish step in
       `skills/supervise/scripts/execution.py` as the publication routine of design D15
-      (`head`, project against that base, `publish` with it, one retry), taking the
+      (`head`, project against that head's entry states, `publish` with it, one retry
+      on `stale_base` only), taking the
       tracker by injection with `work_tracker.resolve()` as the fallback (M)
-      **Dependencies**: 4.6, 4.7, 2.10, 2.17
+      **Dependencies**: 4.6, 4.7, 2.10, 2.19
 - [ ] Checkpoint: run tests, review diff, verify scope
 - [ ] 4.9 Write queue-mode tests for claiming, against an injected tracker: the prepared
       item is the claimed entry's, a not-ready entry is released, an unapproved roadmap is
@@ -378,12 +444,14 @@ dependencies, not their position, say when they run. It also changed the text of
       **Dependencies**: 4.11
 - [ ] Checkpoint: run tests, review diff, verify scope
 - [ ] 4.13 Update the `execute` verb in `skills/supervise/SKILL.md` for queue mode
-      (activation, steps, the publication routine with its two refusal codes, degraded
-      behavior, `--from-queue`, the tracker it uses, `--supersede-head` as an operator-only
-      projector option) (S)
+      (activation, steps, the publication routine with its refusal
+      `projection_regresses_published_queue`, degraded behavior, `--from-queue`, the
+      tracker it uses, `--allow-regression` as an operator-only projector option the
+      skill never passes, the operator's reopen procedure) (S)
       **Dependencies**: 4.12
 - [ ] 4.14 Update `skills/autopilot-roadmap/SKILL.md`: team-mode publication, the claim
-      loop, the note that another roadmap's item may be claimed first (S)
+      loop, the note that another roadmap's item may be claimed first, the note that
+      the skill never passes `--allow-regression` (S)
       **Dependencies**: 4.12
 - [ ] Checkpoint: run tests, review diff, verify scope
 
@@ -396,7 +464,7 @@ dependencies, not their position, say when they run. It also changed the text of
       **Design decisions**: D12
       **Dependencies**: 1.6
 - [ ] 5.2 Implement the in-memory reconcile/claim reference, with the fixture's
-      `list_claimable` operation, under `skills/tests/multiplayer-simulation/mpsim/` (M)
+      `list_claimable` plus `read_head` operations, under `skills/tests/multiplayer-simulation/mpsim/` (M)
       **Dependencies**: 5.1
 - [ ] Checkpoint: run tests, review diff, verify scope
 - [ ] 5.3 Write `test_shared_queue_scenarios.py`: attribution, claim order under two
@@ -414,8 +482,9 @@ dependencies, not their position, say when they run. It also changed the text of
 
 - [ ] 6.1 Add the team-queue projection to `docs/guides/work-queue-truth-projection.md`:
       artifacts, direction of truth, commit-then-publish, the publication base with the
-      rule that a publisher contains the published head's commit, claim lifecycle,
-      rebuild (S)
+      regression check (what counts as a regression, why squash or rebase merges pass,
+      what the check does not catch, the operator's `--allow-regression` procedure),
+      claim lifecycle, rebuild (S)
       **Design decisions**: D4, D5, D8, D15
       **Dependencies**: none
 - [ ] 6.2 Register `openspec/queue-policy.yaml` in `docs/guides/state-artifacts.md` with
@@ -438,7 +507,7 @@ dependencies, not their position, say when they run. It also changed the text of
 
 - [ ] 7.1 Merge the package worktrees into the feature branch, resolving nothing by hand
       that a package owns (S)
-      **Dependencies**: 1.10, 2.17, 3.22, 4.14, 5.4, 6.4, 8.6
+      **Dependencies**: 1.10, 2.19, 3.26, 4.14, 5.4, 6.4, 8.6
 - [ ] 7.2 Write the end-to-end rebuild test: real projector output from a two-principal
       fixture repository reconciled into PostgreSQL, rows deleted, reconciled again,
       listings equal; then claim order equals projected rank (M)
@@ -456,13 +525,15 @@ dependencies, not their position, say when they run. It also changed the text of
 - [ ] 7.6 Write `agent-coordinator/tests/e2e/test_team_queue_two_publishers.py`: a fixture
       repository with two branches that both contain the canonical tip, the first
       publishes an item completed through `CoordinatorQueueTracker`, the second runs the
-      real publication routine from a checkout where the item is ready; its publication
-      is refused, the listing still shows the item completed, a `roadmap_item` claim
-      does not return it; after the second branch merges the first, its publication is
-      accepted (M)
-      **Spec scenarios**: supervise / "A stale projection cannot overwrite a newer publisher's head"; roadmap-orchestration / "A publisher that diverged from the published head is refused", "Publication is conditional on the base read before derivation"
+      real publication routine from a checkout where the item is ready; it is refused
+      with `projection_regresses_published_queue` naming the item, the listing still
+      shows the item completed, a `roadmap_item` claim does not return it; after the
+      first branch is squash-merged, a publication from the canonical tip is accepted
+      with no option; an operator reopen published with `--allow-regression` through
+      the CLI makes the item claimable again, leaving an audit record (M)
+      **Spec scenarios**: supervise / "A stale projection cannot overwrite a newer publisher's head", "A supervisor on the merged result publishes whatever the merge method"; roadmap-orchestration / "A regression is refused and names the items", "A squash-merged publisher's successor publishes without a flag", "An operator-allowed reopen is accepted and audited", "Publication is conditional on the base read before derivation"
       **Contracts**: contracts/interfaces/work_tracker.pyi, contracts/openapi/work-queue.team-queue.yaml
-      **Design decisions**: D5, D15
+      **Design decisions**: D5, D8, D9, D15
       **Dependencies**: 7.1
 - [ ] Checkpoint: run tests, review diff, verify scope
 - [ ] 7.4 Run the unmodified pre-existing suites named in design D13, the full
@@ -480,7 +551,7 @@ Runs beside Phases 2 and 3; Phase 4 depends on it.
 - [ ] 8.1 Write `skills/tests/roadmap-runtime/test_work_tracker_port.py`: the module's
       names plus signatures equal the promoted stub's (`head`, the keyword-only `base` of
       `publish` included), `ReadyEntry` / `ClaimedEntry` are frozen with only the declared
-      locator fields, `TrackerHead` is frozen with `token` plus `source_commit`, `queue_claim()` validates against the
+      locator fields, `TrackerHead` is frozen with `token` plus `entry_states`, `queue_claim()` validates against the
       attempt schema with a non-UUID reference, `resolve()` builds a table row lazily,
       an unknown id raises `unknown_work_tracker` with no fallback, a fresh interpreter
       that imports the module has loaded no bridge or adapter module (S)
@@ -509,17 +580,18 @@ Runs beside Phases 2 and 3; Phase 4 depends on it.
 - [ ] 8.5 Extend `skills/tests/roadmap-runtime/test_work_tracker_conformance.py` for R9
       plus the tightened R6: a publish against a base that is no longer the head is
       refused with `stale_base` leaving the entries unchanged, `head` is empty before the
-      first publish then names the accepted document's source commit, `ready` omits a
+      first publish then maps every entry of the accepted document to its published
+      state, `ready` omits a
       `ready` peer of a claimed entry plus a `ready` peer of an `in_flight` entry,
       `ready(limit=n)` equals the next n claims with one entry per serial group; broken
       trackers (`publish` that compares a head it reads itself, `ready` that returns
       every `ready` entry) fail the case naming R9 or R6 (M)
-      **Spec scenarios**: roadmap-orchestration / "Publication is conditional on the base read before derivation", "The published head names its source commit", "Readiness lookahead omits a serial-group peer of live work", "Readiness lookahead equals the claim sequence", "A tracker that ignores the caller's base fails conformance"
+      **Spec scenarios**: roadmap-orchestration / "Publication is conditional on the base read before derivation", "The published head lists the published entry states", "Readiness lookahead omits a serial-group peer of live work", "Readiness lookahead equals the claim sequence", "A tracker that ignores the caller's base fails conformance"
       **Contracts**: contracts/interfaces/work_tracker.pyi
       **Design decisions**: D14, D15, D16
       **Dependencies**: 8.4
 - [ ] 8.6 Implement the conformance cases for R9 plus the tightened R6 in
-      `work_tracker_conformance.py`, with base comparison / claim-sequence lookahead in
-      `ReferenceTracker` (S)
+      `work_tracker_conformance.py`, with base comparison, head entry states,
+      claim-sequence lookahead in `ReferenceTracker` (S)
       **Dependencies**: 8.5
 - [ ] Checkpoint: run tests, review diff, verify scope

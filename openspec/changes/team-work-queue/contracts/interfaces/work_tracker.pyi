@@ -6,7 +6,10 @@ that publishes the team-queue projection or draws work from it (`/supervise exec
 through these six methods.
 
 Plan revision 3 (design D15, D16) added head(), the `base` parameter of publish() and
-rule R9, and tightened R6. No implementation existed, so TRACKER_PORT_VERSION is still 1.
+rule R9, and tightened R6. Plan revision 4 (design D15, Jan's choice) replaced
+TrackerHead.source_commit with TrackerHead.entry_states: the projector no longer checks
+git ancestry against the head, it refuses a projection that would undo a state the head
+records. No implementation existed, so TRACKER_PORT_VERSION is still 1.
 
 Implemented in this change by:
     skills/roadmap-runtime/scripts/work_tracker.py          the port (this surface)
@@ -50,13 +53,18 @@ Semantic rules. Every implementation MUST pass the conformance cases, which chec
     R8  publish() of a document already published converges to the same entries,
         whatever `base` is.
     R9  publish() is conditional on its base. head() returns what the last accepted
-        publish() stored (None before the first), with the source commit of that
-        document. publish(document, base=b) is accepted only when the tracker's head
+        publish() stored (None before the first): a token, and the published state of
+        every entry the tracker holds, exactly as the accepted document gave them (R1),
+        complete and never truncated. Token and states are read as one snapshot.
+        publish(document, base=b) is accepted only when the tracker's head
         is still b at the moment it converges, or the call is a replay (R8); otherwise
         the outcome is not accepted with reason "stale_base" and nothing changes (R1).
         A tracker MUST compare the base the caller passed. It MUST NOT substitute a
         head it reads while publishing: the caller reads head() before it derives the
         document, and a head read later cannot show that the document is stale.
+        A tracker does not judge whether a document regresses its head. That check is
+        the projector's (design D15) and runs before publish() is called; publish()
+        converges to whatever document passes the base comparison (R1).
 
 Compatibility. TRACKER_PORT_VERSION changes only when a method listed here changes its
 parameters, its result type or one of R1 to R9. A new method is added as optional and
@@ -104,17 +112,22 @@ class ClaimedEntry:
 class TrackerHead:
     """What a tracker last accepted, as read by head() (R9).
 
-    token          Opaque and tracker-scoped; 1 to 128 chars of [A-Za-z0-9._:-]. Passed
-                   back unchanged as publish(base=...). For the shipped adapter it is
-                   the stored projection digest.
-    source_commit  The `source.commit` of the document that produced this head. Its one
-                   consumer is the projector's containment check (design D15): a
-                   publisher derives a document for publication only from a commit that
-                   is, or descends from, this one. It is not execution state.
+    token         Opaque and tracker-scoped; 1 to 128 chars of [A-Za-z0-9._:-]. Passed
+                  back unchanged as publish(base=...). For the shipped adapter it is
+                  the stored projection digest.
+    entry_states  Entry key to published state ("ready", "blocked", "held",
+                  "in_flight", "completed", "failed") for every entry the tracker
+                  holds at this head. Its one consumer is the projector's regression
+                  check (design D15): a projection that would reactivate a terminal
+                  entry, turn a completion into a failure, or drop an entry its commit
+                  does not account for is refused before publish() is called. It is not
+                  execution state, and it is the only place the port exposes a state
+                  (R4 is unchanged for ReadyEntry and ClaimedEntry). Equality of two
+                  heads is equality of their tokens.
     """
 
     token: str
-    source_commit: str
+    entry_states: Mapping[str, str]
 
 @dataclass(frozen=True)
 class PublishOutcome:
@@ -158,7 +171,7 @@ class WorkTracker(Protocol):
     def head(self) -> TrackerHead | None:
         """What was last published, or None when nothing was (R9).
 
-        Called before the projection is derived. The caller gives `source_commit` to
+        Called before the projection is derived. The caller gives `entry_states` to
         the projector and passes the whole value back as publish(base=...).
         """
         ...

@@ -16,6 +16,12 @@
 > reads the publication base before deriving and must contain the published head's commit
 > (design D15); the port's `ready` reads a claimable listing that uses the claim predicate
 > (design D16). No decision or open-question default changed; the port has six methods.
+> Plan revision 4 (2026-12-10): Jan's choice at plan review. The requirement that a
+> publisher's commit contain the published head's commit is dropped, because squash and
+> rebase merges are the norm in this repository and the rule's override flag would have
+> been needed routinely. A publication is now refused only when it would undo state the
+> published queue already records (`projection_regresses_published_queue`); a deliberate
+> reopen or removal takes the operator-only, per-entry `--allow-regression` (design D15).
 
 ## Why
 
@@ -61,7 +67,9 @@ behind scope-safe batches, and the dispatch contract's attempt ledger.
    (`POST /work/team-queue/reconcile`, with MCP and CLI parity) atomically converges the
    coordinator's `task_type = 'roadmap_item'` rows to a published projection under a
    compare-and-swap on the projection head. Deleting every row and reconciling again
-   reproduces the same entries.
+   reproduces the same entries. A read beside it (`GET /work/team-queue/head`, revision
+   4) returns the head with the state of every entry, which is what a publisher checks
+   its next projection against (design D15).
 4. **Policy-ranked, owner-independent claiming.** `claim_task` orders roadmap-item
    entries by the published rank, never by owner or creation time, and withholds entries
    that are not `ready` or whose serial group already has a live claim. Ordinary rows keep
@@ -75,8 +83,10 @@ behind scope-safe batches, and the dispatch contract's attempt ledger.
    A six-method interface, `WorkTracker` (`head`, `publish`, `ready`, `claim`,
    `claims_of`, `release`), in `skills/roadmap-runtime/scripts/work_tracker.py`. The
    projector's document goes in through `publish`, against the base the caller read with
-   `head` before deriving it, and only from a checkout that contains the published head's
-   commit, so a stale checkout cannot publish over a newer one (design D15); `/supervise execute` and `/autopilot-roadmap`
+   `head` before deriving it, and only when the projection does not undo a state that head
+   records (a completed or failed entry reopened, a completion turned into a failure, an
+   entry dropped by a checkout that does not account for it), so a stale checkout cannot
+   reactivate finished work whatever way branches are merged (design D15); `/supervise execute` and `/autopilot-roadmap`
    draw work through `claim`. They hold a `WorkTracker` and name no coordinator route.
    This change ships one adapter, `CoordinatorQueueTracker`, over the coordinator
    operations of items 3 and 4, plus the port's conformance cases with an in-memory
@@ -193,10 +203,13 @@ order is the published rank.
   - Order changes only when someone publishes; a policy edit takes effect at the next
     reconcile, not instantly.
   - Publishers on different checkouts can disagree, which needs a canonical-ref rule, a
-    compare-and-swap on the head, and (since revision 3) the rule that a publisher's
-    commit contains the published head's commit, so two publishers ahead of the canonical
-    ref on different branches cannot publish alternately.
-  - A new table, a new operation on four transports, and a `claim_task` revision.
+    compare-and-swap on the head, and (since revision 4) a check that a publication does
+    not undo state the published queue records. That check is deliberately narrower than
+    revision 3's commit-ancestry rule: two publishers ahead of the canonical ref on
+    different branches can publish alternately in non-terminal state (design D15 lists
+    what it does not catch).
+  - A new table, new operations on four transports (reconcile, release, list, head
+    snapshot), and a `claim_task` revision.
   - Since revision 2, one more layer: skills reach the coordinator's queue through the
     work tracker port instead of calling bridge helpers directly.
 - **Effort**: L
@@ -286,9 +299,10 @@ changes the artifacts named.
   `canonical_ref` in `openspec/queue-policy.yaml`). A publisher whose `HEAD` does not
   contain that ref's tip refuses to publish. *Why:* two principals publishing from
   different branches would otherwise flap the queue. *Affects:* design D4, D5. Revision
-  3 keeps this default and adds its counterpart for two publishers that both contain the
-  tip but have diverged from each other: a publisher whose `HEAD` does not contain the
-  published head's source commit also refuses (design D15).
+  3 kept this default and added a commit-ancestry rule for two publishers that both
+  contain the tip but have diverged from each other. Revision 4 (Jan's choice) replaced
+  that rule: such a publisher is refused only when its projection would undo state the
+  published queue already records (design D15).
 - **Q3. What counts as "accepted from the policy's owner" in git?**
   *Assumed default:* a revision of `openspec/queue-policy.yaml` on the canonical ref
   counts when its commit's author or committer identity maps to the declared owner in the
@@ -318,7 +332,8 @@ changes the artifacts named.
 ## Impact
 
 - **Specs (deltas in this change):** `roadmap-orchestration` (projection, policy, claim
-  binding, work tracker port), `agent-coordinator` (reconcile, claim order, listing),
+  binding, work tracker port, publication regression check), `agent-coordinator`
+  (reconcile, claim order, listing, head snapshot),
   `coordination-bridge` (coordinator work tracker adapter), `supervise` (queue-drawn
   execution), `multiplayer-simulation` (shared-queue scenario). The
   scaffolded `multiplayer-collaboration` delta is removed: these are behaviors of the

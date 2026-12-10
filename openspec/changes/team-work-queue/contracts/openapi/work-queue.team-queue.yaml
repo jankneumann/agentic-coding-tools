@@ -15,10 +15,12 @@ info:
   title: "agent-coordinator: Work queue, team-queue operations"
   version: 2.2.0
   description: >-
-    Set reconciliation, listing and claim release for the team work queue.
+    Set reconciliation, listing, the head snapshot and claim release for the
+    team work queue.
     Requirements agent-coordinator.team-queue-reconciliation,
     .team-queue-claim-ordering, .team-queue-claim-lifecycle,
-    .team-queue-listing, .team-queue-transport-parity.
+    .team-queue-listing, .team-queue-head-snapshot,
+    .team-queue-transport-parity.
 paths:
   /work/team-queue/reconcile:
     post:
@@ -168,6 +170,42 @@ paths:
           $ref: "#/components/responses/Problem403"
         "404":
           $ref: "#/components/responses/Problem404"
+  /work/team-queue/head:
+    get:
+      operationId: readTeamQueueHead
+      summary: Read the stored projection head with the state of every entry
+      description: >-
+        Read-only. Returns the stored projection head (null when nothing was
+        published) and entry_states, the stored state of every team-queue
+        entry keyed by entry key, read in one statement so head and states
+        belong together. The result is complete: it has no limit and no
+        filter. Its one consumer is the publisher's regression check (design
+        D15), which compares a derived projection with these states before it
+        publishes; callers MUST NOT treat a state read here as execution
+        state. The read takes no lock and changes nothing.
+      security:
+        - coordinatorApiKey: []
+      x-traceability:
+        requirements:
+          - agent-coordinator.team-queue-head-snapshot
+          - agent-coordinator.team-queue-transport-parity
+      responses:
+        "200":
+          description: The stored head and the state of every entry
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TeamQueueHeadSnapshot"
+              example:
+                head:
+                  projection_digest: "0f3c1f6a8a8c2f6d6a2b6c0c8f9e7d1a2b3c4d5e6f708192a3b4c5d6e7f80910"
+                  source_commit: "1111111111111111111111111111111111111111"
+                entry_states:
+                  "alpha:ri-01": completed
+                  "alpha:ri-02": ready
+                  "beta:ri-01": in_flight
+        "401":
+          $ref: "#/components/responses/Problem401"
   /work/team-queue:
     get:
       operationId: listTeamQueue
@@ -266,6 +304,22 @@ components:
       properties:
         projection_digest: {$ref: "#/components/schemas/Sha256"}
         source_commit: {type: string, pattern: "^[0-9a-f]{40}([0-9a-f]{24})?$"}
+    TeamQueueHeadSnapshot:
+      type: object
+      additionalProperties: false
+      required: [head, entry_states]
+      properties:
+        head:
+          oneOf:
+            - {$ref: "#/components/schemas/TeamQueueHead"}
+            - {type: "null"}
+        entry_states:
+          type: object
+          description: >-
+            Every stored entry, entry key to stored state. Empty when there is
+            no head.
+          propertyNames: {$ref: "#/components/schemas/EntryKey"}
+          additionalProperties: {$ref: "#/components/schemas/EntryState"}
     TeamQueueReconcileRequest:
       type: object
       additionalProperties: false
@@ -281,9 +335,10 @@ components:
           description: >-
             The projection digest of the head the publisher read BEFORE it
             derived the document (null when it saw no head). The publisher has
-            also verified that the document's source commit is, or descends
-            from, that head's source_commit. A publisher MUST NOT fill this
-            from a head read at publish time. Design D5, D15.
+            also checked the document against that head's entry_states
+            (GET /work/team-queue/head) and found no regression it was not
+            allowed. A publisher MUST NOT fill this from a head read at publish
+            time. Design D5, D15.
           oneOf:
             - {$ref: "#/components/schemas/Sha256"}
             - {type: "null"}

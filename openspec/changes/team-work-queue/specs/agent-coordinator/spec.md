@@ -2,7 +2,7 @@
 
 ### Requirement: Team Queue Reconciliation
 
-The coordinator SHALL provide an operation that atomically converges its `roadmap_item` work-queue rows and their entry records to one published team-queue projection document, serialized by a queue-wide transaction lock. The operation MUST validate the document against the team-queue projection schema, MUST refuse a document with a null source commit, and MUST apply a compare-and-swap on the stored projection head. It SHALL insert missing entries, update changed entries, mark entries terminal when the document says `completed` or `failed`, cancel non-terminal rows absent from the document, and reactivate a terminal row whose entry is non-terminal in the document. It MUST NOT return queue fields as authoritative execution state, and a replay of the head's own document SHALL converge rows again.
+The coordinator SHALL provide an operation that atomically converges its `roadmap_item` work-queue rows and their entry records to one published team-queue projection document, serialized by a queue-wide transaction lock. The operation MUST validate the document against the team-queue projection schema, MUST refuse a document with a null source commit, and MUST apply a compare-and-swap on the stored projection head. It SHALL insert missing entries, update changed entries, mark entries terminal when the document says `completed` or `failed`, cancel non-terminal rows absent from the document, remove the entry record of a terminal row absent from the document while leaving that row's status, and reactivate a terminal row whose entry is non-terminal in the document. It MUST NOT itself refuse a document for regressing stored state: that check is the publisher's and runs before the document is reconciled. It MUST NOT return queue fields as authoritative execution state, and a replay of the head's own document SHALL converge rows again.
 
 #### Scenario: First publication creates attributed entries
 
@@ -25,7 +25,7 @@ The coordinator SHALL provide an operation that atomically converges its `roadma
 
 #### Scenario: A regressed source commit is rejected
 
-- **WHEN** a document's source commit equals an earlier head's source commit recorded in head history and is not the current head's
+- **WHEN** a document is reconciled with an expected head that is not the stored head, and its source commit equals an earlier head's source commit recorded in head history and is not the current head's
 - **THEN** the operation SHALL fail with `stale_source_commit`
 
 #### Scenario: Removed items are cancelled
@@ -165,9 +165,38 @@ The coordinator SHALL provide a read operation that lists team-queue entries wit
 - **WHEN** the listing is requested with the claimable filter together with a state, owner or claimant filter
 - **THEN** the request SHALL be rejected as a validation failure and no entries SHALL be returned
 
+### Requirement: Team Queue Head Snapshot
+
+The coordinator SHALL provide a read operation that returns the stored projection head, or nothing when no document was reconciled, together with the stored state of every team-queue entry keyed by entry key. Head and states MUST come from one consistent read, so that the states are those the head's document produced. The result MUST be complete: it MUST NOT be limited, paged or filtered, and it MUST include terminal entries. An entry whose record a reconcile removed MUST NOT appear. The operation MUST NOT claim, lock or change any row, and the states it returns MUST NOT be offered as execution state; they exist so that a publisher can check a derived projection against what was last published.
+
+#### Scenario: The snapshot lists every entry state with its head
+
+- **GIVEN** a reconciled document with ready, held, in-flight, completed and failed entries, one of the ready entries claimed
+- **WHEN** the head snapshot is read
+- **THEN** it SHALL return the stored head and one state per entry key, equal to the state the document gave that entry
+- **AND** the claimed entry SHALL read `ready`
+
+#### Scenario: The snapshot is not truncated
+
+- **GIVEN** a reconciled document with more entries than the listing's maximum page
+- **WHEN** the head snapshot is read
+- **THEN** it SHALL return a state for every entry
+
+#### Scenario: An empty queue has no head and no states
+
+- **GIVEN** no projection head exists
+- **WHEN** the head snapshot is read
+- **THEN** the head SHALL be null and the entry states SHALL be empty
+
+#### Scenario: A removed entry leaves the snapshot
+
+- **GIVEN** a reconciled document, after which a second document that omits one completed entry and one ready entry is reconciled
+- **WHEN** the head snapshot is read
+- **THEN** it SHALL return the second document's head and SHALL list neither omitted entry
+
 ### Requirement: Team Queue Transport Parity
 
-HTTP, direct MCP, HTTP-proxy MCP, and `coordination-cli` SHALL map team-queue reconcile, release and list to the same service contract. HTTP successes SHALL match the contracted response schemas, and authentication, policy, validation and compare-and-swap failures SHALL be 4xx RFC 7807 Problems. MCP and CLI failures SHALL use the discriminated `{success: false, reason}` envelope without success-only fields.
+HTTP, direct MCP, HTTP-proxy MCP, and `coordination-cli` SHALL map team-queue reconcile, release, list and head snapshot to the same service contract. HTTP successes SHALL match the contracted response schemas, and authentication, policy, validation and compare-and-swap failures SHALL be 4xx RFC 7807 Problems. MCP and CLI failures SHALL use the discriminated `{success: false, reason}` envelope without success-only fields.
 
 #### Scenario: Direct and proxy MCP agree
 
@@ -186,6 +215,12 @@ HTTP, direct MCP, HTTP-proxy MCP, and `coordination-cli` SHALL map team-queue re
 - **WHEN** the claimable listing is requested over HTTP, direct MCP, HTTP-proxy MCP and `coordination-cli`
 - **THEN** all four SHALL return the same entry keys in the same order
 - **AND** none SHALL include the peer of the claimed entry
+
+#### Scenario: The head snapshot agrees across transports
+
+- **GIVEN** a reconciled queue
+- **WHEN** the head snapshot is read over HTTP, direct MCP, HTTP-proxy MCP and `coordination-cli`
+- **THEN** all four SHALL return the same head digest and the same entry states
 
 #### Scenario: The CLI reconciles from a document file
 
