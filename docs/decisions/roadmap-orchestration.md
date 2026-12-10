@@ -29,6 +29,17 @@
 
 ## 2026-12-10 — team-work-queue
 
+### Phase: Plan Review
+
+**A publication takes its base before the projection is derived, and the publisher's commit must contain the published head's source commit** — Revision 2 read the stored head inside publish(), so the compare-and-swap always matched and a checkout that lacked another publisher's checkpoint commit could reactivate completed work. Design D15; port rule R9; requirement Publication Source Ordering.
+
+- Status: `active`
+- Source: [openspec/changes/team-work-queue/session-log.md](/openspec/changes/team-work-queue/session-log.md) (D1)
+
+---
+
+## 2026-12-10 — team-work-queue
+
 ### Phase: Plan
 
 **Priority policy lives in openspec/queue-policy.yaml and only owner-accepted revisions on the canonical ref take effect** — Cross-principal order is an intent decision (P3); reading the newest owner-accepted revision fails closed when a non-owner edits the file.
@@ -43,6 +54,17 @@
 ### Phase: Plan
 
 **One port, no separate work-source or dispatcher interface** — The projection document is already the single shape work enters in, and the daemon implements nothing the queue calls: it reads ready() and wakes sessions that claim through the same port.
+
+- Status: `active`
+- Source: [openspec/changes/team-work-queue/session-log.md](/openspec/changes/team-work-queue/session-log.md) (D2)
+
+---
+
+## 2026-12-10 — team-work-queue
+
+### Phase: Plan Review
+
+**The port gains head() and publish(document, base=...); the adapter never reads a head while publishing** — Only the caller can read the base at the right moment. TRACKER_PORT_VERSION stays 1 because nothing was implemented.
 
 - Status: `active`
 - Source: [openspec/changes/team-work-queue/session-log.md](/openspec/changes/team-work-queue/session-log.md) (D2)

@@ -7,6 +7,17 @@
 
 ## 2026-12-10 — team-work-queue
 
+### Phase: Plan Review
+
+**ready() reads a server-side claimable listing that calls the same SQL predicate as claim_task and returns one entry per serial group** — Revision 2 filtered the listing by state only and listed serial-group peers of claimed or in-flight work as ready. Design D16; port rule R6 tightened to "what successive claims would return".
+
+- Status: `active`
+- Source: [openspec/changes/team-work-queue/session-log.md](/openspec/changes/team-work-queue/session-log.md) (D3)
+
+---
+
+## 2026-12-10 — team-work-queue
+
 ### Phase: Plan
 
 **Reconcile never releases a live claim because of elapsed time** — A crashed claimant and a claimant whose commit is not yet visible are indistinguishable to the coordinator; claims end on canonical evidence, claimant-driven recovery, or explicit release.
