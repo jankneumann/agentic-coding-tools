@@ -1,14 +1,14 @@
 schema_version: 1
 roadmap_id: verification-enforcement-discipline
 source_proposal: openspec/roadmaps/verification-enforcement-discipline/proposal.md
-status: planning
+status: in_progress
 policy:
   default_action: wait_if_budget_exceeded
   max_switch_attempts_per_item: 2
 items:
 - item_id: ri-01
   title: Bind merge verdicts to head SHA and patch-id
-  status: in_progress
+  status: completed
   priority: 1
   effort: L
   depends_on: []
@@ -38,7 +38,7 @@ items:
     files.
 - item_id: ri-02
   title: Make expedite fail closed on missing validation
-  status: in_progress
+  status: completed
   priority: 1
   effort: S
   depends_on: []
@@ -60,7 +60,7 @@ items:
     in the expedite output.
 - item_id: ri-03
   title: Land verified stack prefixes via Gate.MERGE
-  status: candidate
+  status: approved
   priority: 2
   effort: M
   depends_on:
@@ -81,7 +81,7 @@ items:
     and cleanup SKILL.md edits are line-neutral or go into references/.
 - item_id: ri-04
   title: Reject vacuous worker results in the package executor
-  status: in_progress
+  status: completed
   priority: 1
   effort: L
   depends_on: []
@@ -104,7 +104,7 @@ items:
     fields are optional or all emitters are migrated in the same change.'
 - item_id: ri-05
   title: Add rule-to-enforcer registry with expiring waivers
-  status: candidate
+  status: approved
   priority: 2
   effort: L
   depends_on:
@@ -189,7 +189,7 @@ items:
     literals.
 - item_id: ri-08
   title: Audit decision trails cross-model against the transcript
-  status: candidate
+  status: approved
   priority: 3
   effort: L
   depends_on:
@@ -219,7 +219,7 @@ items:
     are optional.
 - item_id: ri-09
   title: Add why mode to explain-code with epistemic tiers
-  status: in_progress
+  status: completed
   priority: 4
   effort: M
   depends_on: []
@@ -267,4 +267,4 @@ items:
     the limit is enforced in the convergence step.
   - Divergence past the threshold emits a reframe finding that /iterate-on-plan --prototype-context
     consumes.
-updated_at: '2026-10-23T23:19:19.210023+00:00'
+updated_at: '2026-12-10T00:00:00+00:00'
