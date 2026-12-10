@@ -224,7 +224,7 @@ Packages: `wp-contracts` (1), `wp-journal-core` (2–8), `wp-park-hook` (9), `wp
   - Conformance: parse the `.pyi` (located with `change_dir()`, skipped once the change is
     archived and the stub is gone) and compare public names and parameter names with the module.
 
-- [ ] 7.2 Implement the `on_append` observer seam (XS)
+- [x] 7.2 Implement the `on_append` observer seam (XS)
   **Dependencies**: 7.1
   **Files**: `skills/shared/effects_journal.py`
 

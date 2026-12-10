@@ -61,6 +61,7 @@ __all__ = [
     "ReplayPolicy",
     "Resolution",
     "UnknownEffectKind",
+    "AppendObserver",
     "run_effect",
     "effect_key",
     "operation_digest",
@@ -685,6 +686,8 @@ class ProbeResult:
 
 Probe = Callable[[EffectRecord], ProbeResult]
 ParkHook = Callable[[Escalation], None]
+# Called with a copy of each line after it is durable; never alters the journal (D12).
+AppendObserver = Callable[[Mapping[str, Any]], None]
 
 
 @dataclass
@@ -872,6 +875,7 @@ class EffectsJournal:
         path: Path | str,
         *,
         registry: EffectKindRegistry = DEFAULT_REGISTRY,
+        on_append: AppendObserver | None = None,
         lock_dir: Path | str | None = None,
         clock: Callable[[], str] | None = None,
         replay_budget: int = DEFAULT_REPLAY_BUDGET,
@@ -891,6 +895,9 @@ class EffectsJournal:
         # (fd, key) of the effect lock this instance holds between begin and
         # the effect's terminal event (design D4).
         self._held: tuple[int, str] | None = None
+        self._on_append = on_append
+        # ``observer_failed`` warnings of this instance's writes (design D12).
+        self._op_warnings: list[str] = []
 
     @classmethod
     def for_change(cls, change_dir: Path | str, **kwargs: Any) -> EffectsJournal:
@@ -956,7 +963,22 @@ class EffectsJournal:
                     os.fsync(dir_fd)
                 finally:
                     os.close(dir_fd)
+        self._notify(line)
         return entry
+
+    def _notify(self, line: bytes) -> None:
+        """Hand the observer a fresh copy of a line that is already durable (D12).
+
+        Runs after the append lock is released. The observer's return value is
+        ignored and its exceptions become ``observer_failed`` warnings: nothing
+        it does can change or fail the journal operation.
+        """
+        if self._on_append is None:
+            return
+        try:
+            self._on_append(json.loads(line))
+        except Exception as exc:
+            self._op_warnings.append(f"observer_failed: {type(exc).__name__}: {exc}")
 
     def _try_effect_lock(self) -> int | None:
         """Take the journal-wide effect lock without blocking; None when it is held."""
@@ -1072,6 +1094,7 @@ class EffectsJournal:
             fd = self._try_effect_lock()
             if fd is None:
                 return BeginDecision("in_flight", key, None, None, None, warnings)
+            seen = len(self._op_warnings)
             try:
                 entry = self._write(lambda locked: self._start_entry(locked, identity, policy))
             except _StateChanged:
@@ -1082,6 +1105,7 @@ class EffectsJournal:
                 raise
             assert entry is not None
             self._held = (fd, key)
+            warnings += tuple(self._op_warnings[seen:])
             return BeginDecision("execute", key, entry["attempt"], None, None, warnings)
         return BeginDecision("in_flight", key, None, None, None, ())
 
@@ -1179,6 +1203,7 @@ class EffectsJournal:
             if action == "rerun":
                 return Resolution("rerun", rec.freeze(), None, ())
             assert reason is not None
+            seen = len(self._op_warnings)
             self._append_event(
                 key, "quarantined", _UNRESOLVED, reason_code=reason, policy=policy.wire
             )
@@ -1186,7 +1211,7 @@ class EffectsJournal:
             os.close(fd)
         record = self._fold().records[key].freeze()
         escalation = _escalation(rec.identity, policy, reason)
-        warnings: list[str] = []
+        warnings: list[str] = list(self._op_warnings[seen:])
         if park is not None:
             try:
                 park(escalation)
@@ -1320,8 +1345,9 @@ class EffectsJournal:
         ]
 
     def warnings(self) -> list[str]:
-        """``torn_tail`` and ``merge_anomaly`` warnings of the current fold."""
-        return list(self._fold().warnings)
+        """``torn_tail`` and ``merge_anomaly`` warnings of the current fold, then this
+        instance's ``observer_failed`` warnings."""
+        return list(self._fold().warnings) + list(self._op_warnings)
 
 
 # ---------------------------------------------------------------- wrapper
