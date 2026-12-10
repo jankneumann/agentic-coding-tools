@@ -81,3 +81,44 @@ Inline self-review of the plan across completeness, clarity, feasibility, scope,
 ### Context
 Single-vendor plan review (claude_code only dispatchable; 1 of 2 required vendors). Run inline. Converged with no blocking findings.
 
+---
+
+## Phase: Implementation (2026-12-10)
+
+**Agent**: claude_code | **Session**: session_017qfSLYuSiyd2b5URwLucoq
+
+### Decisions
+1. **Land the skill-loader-frontmatter guard with the cite-requirements fix in this change** `architectural: enforcement-registry` — The guard's recorded failing commit is main itself; without the fix the guard would fail on this branch. The fix came from the unmerged fix/cite-requirements-frontmatter branch, which has no PR.
+2. **Classify enforcement-proofs as a routed lane in .github/runner-lanes.yaml** `architectural: enforcement-registry` — The runner-lane manifest guard fails on any unclassified ci.yml job; the job needs no container engine or privileged token.
+3. **Catch pytest timeouts in prove_rule and report them as not proven** `architectural: enforcement-registry` — An enforcer that hangs on old code must not crash --all; a timeout is not proof of failure.
+4. **Leave docs/architecture-analysis/skills-inventory.md unregenerated** `architectural: enforcement-registry` — Operator constraint forbids committing under docs/architecture-analysis/; the cite-requirements frontmatter makes that inventory stale, so validate-context-producers may go red and is raised for an operator decision.
+
+### Alternatives Considered
+- Drop the skill-loader-frontmatter rule to avoid the inventory drift: rejected because Acceptance outcome 2 names that guard explicitly.
+
+### Trade-offs
+- Accepted A stale skills inventory on the PR over committing under docs/architecture-analysis/ because operator constraint; one-line regeneration left for the operator
+
+### Open Questions
+- [ ] Operator: regenerate docs/architecture-analysis/skills-inventory.md (make context-refresh) on this branch, or merge fix/cite-requirements-frontmatter separately first?
+
+### Completed Work
+- scripts/enforcement_registry.py
+- scripts/prove_enforcer.py
+- docs/enforcement/rules.yaml
+- docs/enforcement/README.md
+- AGENTS.md Rule Enforcement section
+- skills/tests/enforcement/*
+- skills/tests/openspec_paths/test_change_path_stability.py waiver wiring
+- .github/workflows/ci.yml enforcement-proofs job
+- .github/runner-lanes.yaml
+- skills/pyproject.toml testpaths
+
+### Next Steps
+- IMPL_ITERATE self-review
+- IMPL_REVIEW
+- VALIDATE
+
+### Context
+Implemented the rule-to-enforcer registry inline (sequential tier, single package wp-main): scripts/enforcement_registry.py (check, render, waivers, prove) with a scripts/prove_enforcer.py entry point, docs/enforcement/rules.yaml seeded with six registry-backed rows and two docs rows, the generated AGENTS.md table, line-level expiring waivers wired into the openspec-path-stability guard, self-tests under skills/tests/enforcement, an enforcement-proofs CI job with full history, and docs/enforcement/README.md. prove_enforcer --all proves all six seeded rules locally.
+

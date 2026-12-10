@@ -1,9 +1,9 @@
 {
   "schema_version": 6,
   "change_id": "add-rule-to-enforcer-registry-with-expiring-waivers",
-  "current_phase": "IMPLEMENT",
+  "current_phase": "IMPL_ITERATE",
   "iteration": 0,
-  "total_iterations": 5,
+  "total_iterations": 6,
   "max_phase_iterations": 3,
   "findings_trend": [],
   "blocking_findings": [],
@@ -16,7 +16,8 @@
     "8b7fc3c7-54fb-489e-80f2-2c9e018d830e",
     "6d57b62b-693c-479c-9bff-b0071fe59a6a",
     "214ca2a7-dbd1-4110-ac6b-d3e4e540c6d8",
-    "63ab694e-8d0a-48ad-851e-1962058da7ff"
+    "63ab694e-8d0a-48ad-851e-1962058da7ff",
+    "67886ebc-3189-45e3-82bd-67ff3f76e3f4"
   ],
   "phase_history": [
     {
@@ -38,11 +39,16 @@
       "at": "2026-12-10T10:44:48.673497+00:00",
       "outcome": "converged",
       "phase": "PLAN_REVIEW"
+    },
+    {
+      "at": "2026-12-10T11:07:28.787324+00:00",
+      "outcome": "complete",
+      "phase": "IMPLEMENT"
     }
   ],
-  "last_handoff_id": "63ab694e-8d0a-48ad-851e-1962058da7ff",
+  "last_handoff_id": "67886ebc-3189-45e3-82bd-67ff3f76e3f4",
   "started_at": "2026-12-10T10:33:04.439909+00:00",
-  "phase_started_at": "2026-12-10T10:44:48.837038+00:00",
+  "phase_started_at": "2026-12-10T11:07:31.822590+00:00",
   "previous_phase": null,
   "escalation_reason": null,
   "val_review_enabled": false,
@@ -143,6 +149,11 @@
       "code": "phase_fallback_inline",
       "detail": "no sub-agent dispatch tool; review run inline",
       "phase": "PLAN_REVIEW"
+    },
+    {
+      "code": "phase_fallback_inline",
+      "detail": "no dispatch adapter in this harness; implemented inline by the write-capable implementer",
+      "phase": "IMPLEMENT"
     }
   ]
 }
