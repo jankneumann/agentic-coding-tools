@@ -192,7 +192,7 @@ Packages: `wp-contracts` (1), `wp-journal-core` (2–8), `wp-park-hook` (9), `wp
   **Dependencies**: 5.6
   **Files**: `skills/tests/shared/test_effects_journal_run_effect.py`
 
-- [ ] 6.2 Write the fault-injection suite (M)
+- [x] 6.2 Write the fault-injection suite (M)
   **Spec scenarios**: effects-journal / "Replayable effect is re-run once after a kill",
   "Verify-then-skip finds the existing result", "Never-replay effect is quarantined and nothing runs"
   **Contracts**: contracts/api/effects_journal.pyi (`run_effect`)
