@@ -26,7 +26,7 @@ Packages: `wp-contracts` (1), `wp-journal-core` (2–8), `wp-park-hook` (9), `wp
 
 ## 1. Schema promotion (wp-contracts)
 
-- [ ] 1.1 Write the schema drift test (S)
+- [x] 1.1 Write the schema drift test (S)
   **Spec scenarios**: effects-journal / "Schema copies stay identical"
   **Contracts**: contracts/schemas/effects-journal-entry.schema.json
   **Design decisions**: D11
@@ -36,7 +36,7 @@ Packages: `wp-contracts` (1), `wp-journal-core` (2–8), `wp-park-hook` (9), `wp
     byte-identical while the change directory exists, that the schema is valid Draft
     2020-12, and that every object node sets `additionalProperties: false` or `propertyNames`.
 
-- [ ] 1.2 Promote the draft schema to `openspec/schemas/effects-journal-entry.schema.json` (XS)
+- [x] 1.2 Promote the draft schema to `openspec/schemas/effects-journal-entry.schema.json` (XS)
   **Dependencies**: 1.1
   **Files**: `openspec/schemas/effects-journal-entry.schema.json`
 
