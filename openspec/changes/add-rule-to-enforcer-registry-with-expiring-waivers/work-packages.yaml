@@ -64,6 +64,7 @@ packages:
         - "skills/tests/openspec_paths/test_change_path_stability.py"
         - "skills/pyproject.toml"
         - ".github/workflows/ci.yml"
+        - ".github/runner-lanes.yaml"
         - "openspec/changes/add-rule-to-enforcer-registry-with-expiring-waivers/**"
       read_allow:
         - "docs/guides/**"
@@ -79,6 +80,8 @@ packages:
         - "skills/shared/**"
     context_impact:
       surfaces:
+        - "apis"
+        - "capabilities"
         - "documentation"
         - "decisions"
         - "semantic_code"
