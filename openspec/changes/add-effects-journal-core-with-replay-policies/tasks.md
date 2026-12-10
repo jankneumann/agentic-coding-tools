@@ -56,7 +56,7 @@ Packages: `wp-contracts` (1), `wp-journal-core` (2–8), `wp-park-hook` (9), `wp
 
 ## 2. Identity (wp-journal-core)
 
-- [ ] 2.1 Write the identity tests: key, digest, scope (M)
+- [x] 2.1 Write the identity tests: key, digest, scope (M)
   **Spec scenarios**: effects-journal / "Same inputs give the same key across runs",
   "Key path contains no wall-clock component", "Distinct payloads on one target get distinct keys",
   "Successive pushes to one ref get distinct keys", "Retry of the same effect reuses its key",
@@ -72,7 +72,7 @@ Packages: `wp-contracts` (1), `wp-journal-core` (2–8), `wp-park-hook` (9), `wp
     `uuid`, `random`, `os.getpid` or `socket`.
   - A golden key for one fixed input, so an accidental change of the canonical encoding fails.
 
-- [ ] 2.2 Implement the identity functions: `operation_digest`, `effect_key`, `EffectScope` (S)
+- [x] 2.2 Implement the identity functions: `operation_digest`, `effect_key`, `EffectScope` (S)
   **Dependencies**: 2.1
   **Files**: `skills/shared/effects_journal.py`
 
