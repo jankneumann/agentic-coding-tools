@@ -1,0 +1,179 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/jankneumann/agentic-coding-tools/openspec/schemas/effects-journal-entry.schema.json",
+  "title": "Effects journal entry",
+  "description": "One line of openspec/changes/<change-id>/effects.jsonl. The journal is append-only and authoritative only for the question: did this effect happen? Written solely by skills/shared/effects_journal.py.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "key",
+    "event",
+    "change_id",
+    "phase",
+    "transition_sequence",
+    "effect_kind",
+    "target",
+    "operation_digest",
+    "at"
+  ],
+  "properties": {
+    "schema_version": {"const": 1},
+    "key": {
+      "type": "string",
+      "pattern": "^ek1_[0-9a-f]{64}$",
+      "description": "Idempotency key: sha256 over the canonical JSON of [1, change_id, phase, transition_sequence, effect_kind, target, operation_digest]."
+    },
+    "event": {
+      "enum": ["requested", "started", "completed", "failed", "cancelled", "quarantined"]
+    },
+    "change_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,127}$"},
+    "phase": {
+      "type": "string",
+      "pattern": "^([A-Z][A-Z0-9_]{0,63}|skill:[a-z0-9][a-z0-9-]{0,63})$",
+      "description": "Autopilot phase name, or skill:<name> for a skill running without loop state."
+    },
+    "transition_sequence": {"type": "integer", "minimum": 0},
+    "effect_kind": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$"},
+    "target": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "pattern": "^(?!.*://[^/\\s@]*@)[^\\r\\n]*$"
+    },
+    "operation_digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Informational UTC timestamp. Never part of identity or fold logic."
+    },
+    "policy": {"enum": ["replayable", "verify_then_skip", "never_replay"]},
+    "attempt": {"type": "integer", "minimum": 1},
+    "result": {"$ref": "#/$defs/Result"},
+    "resolution": {"enum": ["executed", "verified", "operator"]},
+    "outcome": {"enum": ["not_performed", "unknown"]},
+    "error": {"$ref": "#/$defs/Error"},
+    "reason_code": {
+      "enum": [
+        "never_replay_interrupted",
+        "probe_unknown",
+        "probe_missing",
+        "replay_budget_exhausted",
+        "unknown_kind",
+        "merge_anomaly",
+        "aborted",
+        "superseded",
+        "operator_cancelled"
+      ]
+    },
+    "decided_by": {"type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[^\\r\\n]*$"}
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"event": {"const": "requested"}}, "required": ["event"]},
+      "then": {
+        "required": ["policy"],
+        "properties": {
+          "attempt": false, "result": false, "resolution": false, "outcome": false,
+          "error": false, "reason_code": false, "decided_by": false
+        }
+      }
+    },
+    {
+      "if": {"properties": {"event": {"const": "started"}}, "required": ["event"]},
+      "then": {
+        "required": ["policy", "attempt"],
+        "properties": {
+          "result": false, "resolution": false, "outcome": false,
+          "error": false, "reason_code": false, "decided_by": false
+        }
+      }
+    },
+    {
+      "if": {"properties": {"event": {"const": "completed"}}, "required": ["event"]},
+      "then": {
+        "required": ["result", "resolution"],
+        "properties": {
+          "policy": false, "attempt": false, "outcome": false, "error": false, "reason_code": false
+        }
+      }
+    },
+    {
+      "if": {"properties": {"event": {"const": "failed"}}, "required": ["event"]},
+      "then": {
+        "required": ["outcome", "error"],
+        "properties": {
+          "policy": false, "attempt": false, "result": false, "reason_code": false
+        }
+      }
+    },
+    {
+      "if": {"properties": {"event": {"const": "cancelled"}}, "required": ["event"]},
+      "then": {
+        "required": ["reason_code"],
+        "properties": {
+          "policy": false, "attempt": false, "result": false, "resolution": false,
+          "outcome": false, "error": false, "decided_by": false,
+          "reason_code": {"enum": ["aborted", "superseded", "operator_cancelled"]}
+        }
+      }
+    },
+    {
+      "if": {"properties": {"event": {"const": "quarantined"}}, "required": ["event"]},
+      "then": {
+        "required": ["reason_code", "policy"],
+        "properties": {
+          "attempt": false, "result": false, "resolution": false,
+          "outcome": false, "error": false, "decided_by": false,
+          "reason_code": {
+            "enum": [
+              "never_replay_interrupted", "probe_unknown", "probe_missing",
+              "replay_budget_exhausted", "unknown_kind", "merge_anomaly"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {"resolution": {"const": "operator"}},
+        "required": ["resolution"]
+      },
+      "then": {"required": ["decided_by"]},
+      "else": {"properties": {"decided_by": false}}
+    },
+    {
+      "if": {"properties": {"event": {"const": "failed"}}, "required": ["event"]},
+      "then": {
+        "if": {"required": ["resolution"]},
+        "then": {"properties": {"resolution": {"const": "operator"}, "outcome": {"const": "not_performed"}}}
+      }
+    }
+  ],
+  "$defs": {
+    "Result": {
+      "type": "object",
+      "maxProperties": 8,
+      "propertyNames": {"pattern": "^[a-z][a-z0-9_]{0,31}$"},
+      "additionalProperties": {
+        "oneOf": [
+          {"type": "string", "maxLength": 512, "pattern": "^(?!.*://[^/\\s@]*@)[^\\r\\n]*$"},
+          {"type": "integer"},
+          {"type": "boolean"},
+          {"type": "null"}
+        ]
+      },
+      "description": "Observable identifiers only (PR URL, commit SHA, deployment id). Never transcripts or command output."
+    },
+    "Error": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code"],
+      "properties": {
+        "code": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$"},
+        "exit_code": {"type": ["integer", "null"]}
+      },
+      "description": "A caller-supplied error token. Free-text output is never stored."
+    }
+  }
+}

@@ -1,0 +1,65 @@
+"""Park an autopilot run when the effects journal quarantines an effect (design D9).
+
+``park_on_quarantine(change_id)`` returns a ``ParkHook`` for
+``shared.effects_journal`` (``run_effect(..., park=...)`` or
+``EffectsJournal.resolve_interrupted(park=...)``). The hook parks the run
+through the existing ``runner.py escalate`` command with the escalation's text
+as the reason, so the loop state is written by its one canonical writer and the
+ESCALATE transition, phase history entry and ``escalation_reason`` are exactly
+those of any other host escalation. This module never writes
+``loop-state.json`` itself.
+
+The journal calls the hook only after the ``quarantined`` line is durable. A
+non-zero exit raises, and the journal turns that into a ``park_hook_failed``
+warning without touching the quarantine.
+
+Autopilot depends on ``shared``; ``shared.effects_journal`` never imports
+autopilot.
+"""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+from collections.abc import Callable
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from shared.effects_journal import Escalation
+
+_RUNNER = Path(__file__).resolve().parent / "runner.py"
+_TIMEOUT_SECONDS = 120
+_DETAIL_CHARS = 200
+
+
+def park_on_quarantine(change_id: str) -> Callable[[Escalation], None]:
+    """Return a hook that runs ``runner.py escalate --change-id ID --reason TEXT``.
+
+    The command runs in the current working directory, which is where
+    ``runner.py`` resolves ``openspec/changes/<change_id>/loop-state.json``.
+    Raises ``RuntimeError`` when the command exits non-zero.
+    """
+
+    def park(escalation: Escalation) -> None:
+        proc = subprocess.run(
+            [
+                sys.executable,
+                str(_RUNNER),
+                "escalate",
+                "--change-id",
+                change_id,
+                "--reason",
+                escalation.text,
+            ],
+            capture_output=True,
+            text=True,
+            timeout=_TIMEOUT_SECONDS,
+            check=False,
+        )
+        if proc.returncode != 0:
+            lines = proc.stderr.strip().splitlines()
+            detail = lines[-1][:_DETAIL_CHARS] if lines else "no output"
+            raise RuntimeError(f"runner.py escalate exited {proc.returncode}: {detail}")
+
+    return park
