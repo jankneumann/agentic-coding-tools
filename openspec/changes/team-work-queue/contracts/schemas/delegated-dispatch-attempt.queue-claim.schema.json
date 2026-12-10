@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/jankneumann/agentic-coding-tools/openspec/changes/team-work-queue/contracts/schemas/delegated-dispatch-attempt.queue-claim.schema.json",
+  "title": "queue_claim property of a delegated dispatch attempt",
+  "description": "Additive, optional property to merge into openspec/contracts/roadmap-orchestration/schemas/delegated-dispatch-attempt.schema.json under properties.queue_claim (that schema has additionalProperties: false, so the property must be declared there). Records which team-queue claim an attempt was started from. It is a back-reference for projection (entry.queue_claim_task_id), never an input to the phase machine. Design D11 of change team-work-queue.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["task_id", "entry_key", "claimed_by"],
+  "properties": {
+    "task_id": { "type": "string", "format": "uuid" },
+    "entry_key": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,127}:[a-z0-9][a-z0-9-]{0,63}$"
+    },
+    "claimed_by": { "type": "string", "minLength": 1, "maxLength": 128 }
+  }
+}

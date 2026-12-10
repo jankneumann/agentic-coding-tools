@@ -1,0 +1,381 @@
+# Team-queue delta for the agent-coordinator work-queue contract.
+#
+# Change: team-work-queue (multiplayer-collaboration ri-08). AUTHORED FROM this
+# change's spec delta specs/agent-coordinator/spec.md, not generated from the
+# application. wp-contracts merges these paths and schemas into
+# openspec/contracts/agent-coordinator/openapi/work-queue.yaml (bumping its
+# version to 2.2.0) and keeps this file as the change-local snapshot.
+#
+# POST /work/claim and POST /work/complete keep their request and response
+# shapes. Their behavior for task_type roadmap_item is specified in the delta
+# ("Team Queue Claim Ordering", "Team Queue Claim Lifecycle"): a claim returns
+# locators only in input_data, and complete returns reason projection_owned.
+openapi: 3.1.0
+info:
+  title: "agent-coordinator: Work queue, team-queue operations"
+  version: 2.2.0
+  description: >-
+    Set reconciliation, listing and claim release for the team work queue.
+    Requirements agent-coordinator.team-queue-reconciliation,
+    .team-queue-claim-ordering, .team-queue-claim-lifecycle,
+    .team-queue-listing, .team-queue-transport-parity.
+paths:
+  /work/team-queue/reconcile:
+    post:
+      operationId: reconcileTeamQueue
+      summary: Atomically converge roadmap-item entries to one published projection
+      description: >-
+        Converges task_type roadmap_item rows and their entry records to the
+        supplied team-queue projection document in one transaction, under a
+        compare-and-swap on the projection head. A replay of the head's own
+        document converges rows again, which is how a lost queue is rebuilt.
+        Requires the publish_work_projection operation on resource team-queue.
+      security:
+        - coordinatorApiKey: []
+      x-traceability:
+        requirements:
+          - agent-coordinator.team-queue-reconciliation
+          - agent-coordinator.team-queue-claim-lifecycle
+          - agent-coordinator.team-queue-transport-parity
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TeamQueueReconcileRequest"
+            example:
+              expected_head_digest: null
+              claim_grace_seconds: 900
+              document:
+                schema_version: 1
+                queue_id: team-queue
+                source:
+                  commit: "1111111111111111111111111111111111111111"
+                  canonical_ref: origin/main
+                  readiness_fingerprint: "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+                  ownership_mode: team
+                policy:
+                  status: builtin
+                  strategy: item_priority
+                  digest: "5bd4d4b9a1b5c0d7c4a7a0a2f2c6c1cf0b1b2f0f4a0d3ad8a7f6c9be2d6d2f10"
+                entries:
+                  - entry_key: "alpha:ri-01"
+                    roadmap_id: alpha
+                    item_id: ri-01
+                    change_id: alpha-ri-01
+                    title: "alpha ri-01"
+                    item_priority: 1
+                    effort: M
+                    owners: [alex]
+                    decision_rights: [alex]
+                    acceptance_rights: [alex]
+                    owner_source: explicit
+                    depends_on: []
+                    state: ready
+                    rank: 0
+                    serial_group: null
+                    eligibility: {implementer: queue}
+                diagnostics: []
+                projection_digest: "0f3c1f6a8a8c2f6d6a2b6c0c8f9e7d1a2b3c4d5e6f708192a3b4c5d6e7f80910"
+      responses:
+        "200":
+          description: Rows converged
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TeamQueueReconcileResult"
+              example:
+                success: true
+                head:
+                  projection_digest: "0f3c1f6a8a8c2f6d6a2b6c0c8f9e7d1a2b3c4d5e6f708192a3b4c5d6e7f80910"
+                  source_commit: "1111111111111111111111111111111111111111"
+                inserted: ["alpha:ri-01"]
+                updated: []
+                released: []
+                cancelled: []
+                suspect_claims: []
+        "401":
+          $ref: "#/components/responses/Problem401"
+        "403":
+          $ref: "#/components/responses/Problem403"
+        "409":
+          description: >-
+            Compare-and-swap failure. type is stale_projection_base or
+            stale_source_commit; head carries the stored head.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/TeamQueueConflictProblem"
+              example:
+                type: "urn:agent-coordinator:problem:stale_projection_base"
+                title: Projection base is stale
+                status: 409
+                detail: expected_head_digest does not match the stored head
+                reason: stale_projection_base
+                head:
+                  projection_digest: "0f3c1f6a8a8c2f6d6a2b6c0c8f9e7d1a2b3c4d5e6f708192a3b4c5d6e7f80910"
+                  source_commit: "1111111111111111111111111111111111111111"
+        "422":
+          $ref: "#/components/responses/Problem422"
+  /work/team-queue/release:
+    post:
+      operationId: releaseTeamQueueClaim
+      summary: Return a claimed roadmap-item entry to pending
+      description: >-
+        Allowed for the claiming agent on its own claim, and for an agent with
+        the publish_work_projection operation on resource team-queue. Does not
+        change the entry's state, rank or attribution.
+      security:
+        - coordinatorApiKey: []
+      x-traceability:
+        requirements:
+          - agent-coordinator.team-queue-claim-lifecycle
+          - agent-coordinator.team-queue-transport-parity
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [entry_key]
+              properties:
+                entry_key: {$ref: "#/components/schemas/EntryKey"}
+                reason: {type: string, maxLength: 200}
+            example:
+              entry_key: "alpha:ri-01"
+              reason: "entry no longer ready in git"
+      responses:
+        "200":
+          description: Claim released, or the entry was not claimed
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [success, entry_key, released]
+                properties:
+                  success: {type: boolean}
+                  entry_key: {$ref: "#/components/schemas/EntryKey"}
+                  released: {type: boolean}
+              example:
+                success: true
+                entry_key: "alpha:ri-01"
+                released: true
+        "401":
+          $ref: "#/components/responses/Problem401"
+        "403":
+          $ref: "#/components/responses/Problem403"
+        "404":
+          $ref: "#/components/responses/Problem404"
+  /work/team-queue:
+    get:
+      operationId: listTeamQueue
+      summary: List team-queue entries with attribution and claim status
+      description: >-
+        Read-only. Ordered by rank ascending with terminal entries last, then by
+        entry key. Values are observability; callers MUST NOT treat state, rank
+        or status read here as execution state.
+      security:
+        - coordinatorApiKey: []
+      x-traceability:
+        requirements:
+          - agent-coordinator.team-queue-listing
+      parameters:
+        - name: state
+          in: query
+          schema: {$ref: "#/components/schemas/EntryState"}
+        - name: owner
+          in: query
+          description: Principal id; matches any member of the entry's owners.
+          schema: {type: string, maxLength: 128}
+        - name: claimed_by
+          in: query
+          description: Agent id; returns only entries whose row is claimed or running for it.
+          schema: {type: string, maxLength: 128}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 500, default: 500}
+      responses:
+        "200":
+          description: Entries and the stored projection head
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TeamQueueListing"
+              example:
+                head:
+                  projection_digest: "0f3c1f6a8a8c2f6d6a2b6c0c8f9e7d1a2b3c4d5e6f708192a3b4c5d6e7f80910"
+                  source_commit: "1111111111111111111111111111111111111111"
+                entries:
+                  - entry_key: "alpha:ri-01"
+                    task_id: "00000000-0000-4000-8000-000000000001"
+                    roadmap_id: alpha
+                    item_id: ri-01
+                    change_id: alpha-ri-01
+                    state: ready
+                    rank: 0
+                    serial_group: null
+                    owners: [alex]
+                    decision_rights: [alex]
+                    acceptance_rights: [alex]
+                    owner_source: explicit
+                    depends_on: []
+                    status: claimed
+                    claimed_by: worker-1
+        "401":
+          $ref: "#/components/responses/Problem401"
+components:
+  securitySchemes:
+    coordinatorApiKey:
+      type: apiKey
+      in: header
+      name: X-API-Key
+  schemas:
+    EntryKey:
+      type: string
+      pattern: "^[a-z0-9][a-z0-9-]{0,127}:[a-z0-9][a-z0-9-]{0,63}$"
+    EntryState:
+      type: string
+      enum: [ready, blocked, held, in_flight, completed, failed]
+    Sha256:
+      type: string
+      pattern: "^[0-9a-f]{64}$"
+    TeamQueueHead:
+      type: object
+      additionalProperties: false
+      required: [projection_digest, source_commit]
+      properties:
+        projection_digest: {$ref: "#/components/schemas/Sha256"}
+        source_commit: {type: string, pattern: "^[0-9a-f]{40}([0-9a-f]{24})?$"}
+    TeamQueueReconcileRequest:
+      type: object
+      additionalProperties: false
+      required: [document, expected_head_digest]
+      properties:
+        document:
+          type: object
+          description: >-
+            A team-queue projection document. Validated server-side against
+            openspec/contracts/roadmap-orchestration/schemas/team-queue-projection.schema.json;
+            a document whose source.commit is null is rejected with 422.
+        expected_head_digest:
+          oneOf:
+            - {$ref: "#/components/schemas/Sha256"}
+            - {type: "null"}
+        claim_grace_seconds:
+          type: integer
+          minimum: 60
+          maximum: 86400
+          default: 900
+    TeamQueueReconcileResult:
+      type: object
+      additionalProperties: false
+      required: [success, head, inserted, updated, released, cancelled, suspect_claims]
+      properties:
+        success: {type: boolean, const: true}
+        head: {$ref: "#/components/schemas/TeamQueueHead"}
+        inserted: {$ref: "#/components/schemas/EntryKeyList"}
+        updated: {$ref: "#/components/schemas/EntryKeyList"}
+        released: {$ref: "#/components/schemas/EntryKeyList"}
+        cancelled: {$ref: "#/components/schemas/EntryKeyList"}
+        suspect_claims: {$ref: "#/components/schemas/EntryKeyList"}
+    EntryKeyList:
+      type: array
+      description: Sorted ascending, unique.
+      items: {$ref: "#/components/schemas/EntryKey"}
+    TeamQueueListing:
+      type: object
+      additionalProperties: false
+      required: [head, entries]
+      properties:
+        head:
+          oneOf:
+            - {$ref: "#/components/schemas/TeamQueueHead"}
+            - {type: "null"}
+        entries:
+          type: array
+          items: {$ref: "#/components/schemas/TeamQueueListedEntry"}
+    TeamQueueListedEntry:
+      type: object
+      additionalProperties: false
+      required:
+        - entry_key
+        - task_id
+        - roadmap_id
+        - item_id
+        - change_id
+        - state
+        - serial_group
+        - owners
+        - decision_rights
+        - acceptance_rights
+        - owner_source
+        - depends_on
+        - status
+        - claimed_by
+      properties:
+        entry_key: {$ref: "#/components/schemas/EntryKey"}
+        task_id: {type: string, format: uuid}
+        roadmap_id: {type: string}
+        item_id: {type: string}
+        change_id: {type: [string, "null"]}
+        state: {$ref: "#/components/schemas/EntryState"}
+        hold_reason: {type: string}
+        rank: {type: integer, minimum: 0}
+        serial_group: {type: [string, "null"]}
+        owners: {type: array, items: {type: string}}
+        decision_rights: {type: array, items: {type: string}}
+        acceptance_rights: {type: array, items: {type: string}}
+        owner_source: {type: string, enum: [explicit, default_owner, solo]}
+        depends_on:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [ref, "on"]
+            properties:
+              ref: {$ref: "#/components/schemas/EntryKey"}
+              "on": {type: string, enum: [implementation]}
+        status:
+          type: string
+          enum: [pending, claimed, running, completed, failed, cancelled]
+        claimed_by: {type: [string, "null"]}
+    Problem:
+      type: object
+      required: [type, title, status]
+      properties:
+        type: {type: string}
+        title: {type: string}
+        status: {type: integer}
+        detail: {type: string}
+        reason: {type: string}
+    TeamQueueConflictProblem:
+      allOf:
+        - $ref: "#/components/schemas/Problem"
+        - type: object
+          required: [reason, head]
+          properties:
+            reason: {type: string, enum: [stale_projection_base, stale_source_commit]}
+            head: {$ref: "#/components/schemas/TeamQueueHead"}
+  responses:
+    Problem401:
+      description: Missing or invalid X-API-Key
+      content:
+        application/problem+json:
+          schema: {$ref: "#/components/schemas/Problem"}
+    Problem403:
+      description: Policy denied the operation
+      content:
+        application/problem+json:
+          schema: {$ref: "#/components/schemas/Problem"}
+    Problem404:
+      description: No entry with that key
+      content:
+        application/problem+json:
+          schema: {$ref: "#/components/schemas/Problem"}
+    Problem422:
+      description: The request or the projection document failed validation
+      content:
+        application/problem+json:
+          schema: {$ref: "#/components/schemas/Problem"}

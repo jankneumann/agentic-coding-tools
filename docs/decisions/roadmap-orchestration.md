@@ -5,6 +5,39 @@
 
 ---
 
+## 2026-12-10 — team-work-queue
+
+### Phase: Plan
+
+**Queue is a git-derived desired set, set-reconciled into the coordinator** — Keeps the policy and every ordering input in git so a rebuilt queue reproduces the same entries, and keeps ri-09, ri-11 and ri-13 out of coordinator SQL. Provisional pending operator confirmation (Gate 1 not answered).
+
+- Status: `active`
+- Source: [openspec/changes/team-work-queue/session-log.md](/openspec/changes/team-work-queue/session-log.md) (D1)
+
+---
+
+## 2026-12-10 — team-work-queue
+
+### Phase: Plan
+
+**Priority policy lives in openspec/queue-policy.yaml and only owner-accepted revisions on the canonical ref take effect** — Cross-principal order is an intent decision (P3); reading the newest owner-accepted revision fails closed when a non-owner edits the file.
+
+- Status: `active`
+- Source: [openspec/changes/team-work-queue/session-log.md](/openspec/changes/team-work-queue/session-log.md) (D2)
+
+---
+
+## 2026-12-10 — team-work-queue
+
+### Phase: Plan
+
+**One state predicate in the projector; the coordinator stores state and never computes it** — ri-09 (parked -> held) and ri-11 (contract_complete readiness) then change one function and no SQL.
+
+- Status: `active`
+- Source: [openspec/changes/team-work-queue/session-log.md](/openspec/changes/team-work-queue/session-log.md) (D3)
+
+---
+
 ## 2026-10-09 — 2026-10-10-dispatch-contract
 
 ### Phase: Plan Review

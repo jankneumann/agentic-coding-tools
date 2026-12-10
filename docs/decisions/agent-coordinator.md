@@ -5,6 +5,28 @@
 
 ---
 
+## 2026-12-10 — team-work-queue
+
+### Phase: Plan
+
+**Reconcile never releases a live claim because of elapsed time** — A crashed claimant and a claimant whose commit is not yet visible are indistinguishable to the coordinator; claims end on canonical evidence, claimant-driven recovery, or explicit release.
+
+- Status: `active`
+- Source: [openspec/changes/team-work-queue/session-log.md](/openspec/changes/team-work-queue/session-log.md) (D4)
+
+---
+
+## 2026-12-10 — team-work-queue
+
+### Phase: Plan
+
+**roadmap_item rows use a constant work_queue.priority and order by published rank** — Copying item priority into the leading ORDER BY column would let item priority override the cross-principal policy; ordinary rows keep priority, created_at order exactly.
+
+- Status: `active`
+- Source: [openspec/changes/team-work-queue/session-log.md](/openspec/changes/team-work-queue/session-log.md) (D5)
+
+---
+
 ## 2026-09-25 — 2026-09-25-restructure-openbao-per-agent-secrets
 
 ### Phase: Implementation
