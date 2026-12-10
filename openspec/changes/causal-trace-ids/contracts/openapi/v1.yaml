@@ -1,0 +1,332 @@
+# causal-trace-ids — change-local OpenAPI draft.
+#
+# This file is the coordination boundary between wp-coordinator-api (server),
+# wp-phase-record (bridge client) and the later roadmap items ri-04 / ri-18.
+# The canonical contracts live under openspec/contracts/agent-coordinator/openapi/
+# and are verified against the running app by test_openapi_contract_verification.py;
+# they are edited by task 5.4 in the same commit that adds the routes, because that
+# test fails on a contracted operation that is not served.
+openapi: 3.1.0
+info:
+  title: "agent-coordinator: causal trace"
+  version: 1.0.0
+  description: >-
+    Trace propagation headers accepted by every authenticated operation, the trace
+    fields added to audit, approval and handoff bodies, and the causal chain query.
+paths:
+  /audit:
+    get:
+      operationId: queryAudit
+      summary: Query audit-trail entries (adds the correlation_id filter and trace fields)
+      security:
+        - coordinatorApiKey: []
+      parameters:
+        - {name: agent_id, in: query, required: false, schema: {type: string}}
+        - {name: operation, in: query, required: false, schema: {type: string}}
+        - {name: since, in: query, required: false, schema: {type: string}}
+        - {name: change_id, in: query, required: false, schema: {type: string}}
+        - {name: correlation_id, in: query, required: false, schema: {$ref: "#/components/schemas/Uuid"}}
+        - {name: limit, in: query, required: false, schema: {type: integer}}
+        - {$ref: "#/components/parameters/CorrelationId"}
+        - {$ref: "#/components/parameters/CausationId"}
+        - {$ref: "#/components/parameters/CausalHop"}
+        - {$ref: "#/components/parameters/OnBehalfOf"}
+      responses:
+        "200":
+          description: Matching entries, each with its trace fields (null on rows written before the change)
+          headers:
+            X-Correlation-Id: {$ref: "#/components/headers/CorrelationId"}
+            X-Action-Id: {$ref: "#/components/headers/ActionId"}
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  entries:
+                    type: array
+                    items: {$ref: "#/components/schemas/AuditEntry"}
+        "401": {description: Missing or invalid API key}
+  /audit/{entry_id}/chain:
+    get:
+      operationId: getAuditEntryCausalChain
+      summary: Causal chain for the action an audit entry belongs to
+      security:
+        - coordinatorApiKey: []
+      parameters:
+        - {name: entry_id, in: path, required: true, schema: {type: string}}
+        - {name: max_depth, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 256, default: 64}}
+      responses:
+        "200":
+          description: >-
+            The chain. An entry written before the change yields an empty nodes list with
+            complete=false and reason=untraced_ancestor.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/CausalChain"}
+              example:
+                correlation_id: 7a9c2f10-1c5e-4a2b-8f3d-5e6f7a8b9c0d
+                complete: true
+                broken_at: null
+                reason: null
+                nodes:
+                  - action_id: c2d3e4f5-a6b7-4c8d-9e0f-1a2b3c4d5e6f
+                    causation_id: 0b0e5a56-6b0f-4b5e-9a57-0c7a4c1d2e3f
+                    hop: 1
+                    agent_id: claude-local
+                    on_behalf_of: [{id: claude-local, kind: agent}, {id: jan, kind: human}]
+                    attribution_source: solo
+                    origin: {kind: human_request}
+                    first_seen: "2026-12-10T21:44:02Z"
+                    operations:
+                      - {entry_id: "9f1c", operation: write_handoff, success: true, created_at: "2026-12-10T21:44:02Z"}
+                    operations_truncated: false
+                  - action_id: 0b0e5a56-6b0f-4b5e-9a57-0c7a4c1d2e3f
+                    causation_id: null
+                    hop: 0
+                    agent_id: claude-local
+                    on_behalf_of: [{id: claude-local, kind: agent}, {id: jan, kind: human}]
+                    attribution_source: solo
+                    origin: {kind: human_request}
+                    first_seen: "2026-12-10T21:40:00Z"
+                    operations:
+                      - {entry_id: "9f1a", operation: submit_work, success: true, created_at: "2026-12-10T21:40:00Z"}
+                    operations_truncated: false
+        "401": {description: Missing or invalid API key}
+        "404":
+          description: No audit entry with that id
+          content:
+            application/problem+json:
+              schema: {$ref: "#/components/schemas/Problem"}
+  /trace/{action_id}/chain:
+    get:
+      operationId: getCausalChain
+      summary: Causal chain for an action, from the action back to its root
+      security:
+        - coordinatorApiKey: []
+      parameters:
+        - {name: action_id, in: path, required: true, schema: {$ref: "#/components/schemas/Uuid"}}
+        - {name: max_depth, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 256, default: 64}}
+      responses:
+        "200":
+          description: The chain
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/CausalChain"}
+        "401": {description: Missing or invalid API key}
+        "404":
+          description: No recorded entry carries that action_id
+          content:
+            application/problem+json:
+              schema: {$ref: "#/components/schemas/Problem"}
+  /handoffs/write:
+    post:
+      operationId: writeHandoff
+      summary: Write a handoff document (adds the optional body trace)
+      security:
+        - coordinatorApiKey: []
+      parameters:
+        - {$ref: "#/components/parameters/CorrelationId"}
+        - {$ref: "#/components/parameters/CausationId"}
+        - {$ref: "#/components/parameters/CausalHop"}
+        - {$ref: "#/components/parameters/OnBehalfOf"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [summary]
+              properties:
+                summary: {type: string}
+                trace:
+                  description: >-
+                    Envelope of the action that produced the handoff (a phase record). When
+                    given, it is stored on the handoff and the request's own action becomes
+                    its child.
+                  oneOf:
+                    - {$ref: "#/components/schemas/ActionTrace"}
+                    - {type: "null"}
+              additionalProperties: true
+      responses:
+        "200":
+          description: Unchanged body shape {success, handoff_id, error}
+          headers:
+            X-Correlation-Id: {$ref: "#/components/headers/CorrelationId"}
+            X-Action-Id: {$ref: "#/components/headers/ActionId"}
+        "403":
+          description: Asserted human contradicts the human bound to the API key
+          content:
+            application/problem+json:
+              schema: {$ref: "#/components/schemas/Problem"}
+        "409":
+          description: causal_loop_guard — the action would exceed the configured hop limit
+          content:
+            application/problem+json:
+              schema: {$ref: "#/components/schemas/Problem"}
+              example:
+                type: "about:blank"
+                title: Causal loop guard
+                status: 409
+                code: causal_loop_guard
+                detail: "hop 33 exceeds TRACE_MAX_HOPS=32"
+                correlation_id: 7a9c2f10-1c5e-4a2b-8f3d-5e6f7a8b9c0d
+        "422":
+          description: principal_required, unknown_principal or trace_mismatch
+          content:
+            application/problem+json:
+              schema: {$ref: "#/components/schemas/Problem"}
+  /approvals/{request_id}:
+    get:
+      operationId: checkApproval
+      summary: Check an approval request (adds trace and decision_trace)
+      security:
+        - coordinatorApiKey: []
+      parameters:
+        - {name: request_id, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: The approval request
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ApprovalTraceFields"}
+components:
+  securitySchemes:
+    coordinatorApiKey:
+      type: apiKey
+      in: header
+      name: X-API-Key
+  parameters:
+    CorrelationId:
+      name: X-Correlation-Id
+      in: header
+      required: false
+      schema: {$ref: "#/components/schemas/Uuid"}
+      description: Correlation of the causal tree this request belongs to. Omit to start a new root.
+    CausationId:
+      name: X-Causation-Id
+      in: header
+      required: false
+      schema: {$ref: "#/components/schemas/Uuid"}
+      description: action_id of the action that triggered this request.
+    CausalHop:
+      name: X-Causal-Hop
+      in: header
+      required: false
+      schema: {type: integer, minimum: 0}
+      description: hop of the cause. Used only when the coordinator has no record of X-Causation-Id.
+    OnBehalfOf:
+      name: X-On-Behalf-Of
+      in: header
+      required: false
+      schema: {type: string, example: "claude-local, jan"}
+      description: Principal ids joined by a comma and a space, acting agent first, human last.
+  headers:
+    CorrelationId:
+      schema: {$ref: "#/components/schemas/Uuid"}
+    ActionId:
+      schema: {$ref: "#/components/schemas/Uuid"}
+      description: action_id minted for this operation; name it as X-Causation-Id to chain to it.
+  schemas:
+    Uuid:
+      type: string
+      pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    Principal:
+      type: object
+      required: [id, kind]
+      properties:
+        id: {type: string}
+        kind: {type: string, enum: [agent, human]}
+    ActionTrace:
+      description: Mirrors openspec/schemas/trace-context.schema.json (#/$defs/ActionTrace).
+      type: object
+      required: [schema_version, correlation_id, action_id, causation_id, hop, on_behalf_of, attribution_source, origin]
+      properties:
+        schema_version: {const: 1}
+        correlation_id: {$ref: "#/components/schemas/Uuid"}
+        action_id: {$ref: "#/components/schemas/Uuid"}
+        causation_id:
+          oneOf: [{$ref: "#/components/schemas/Uuid"}, {type: "null"}]
+        hop: {type: integer, minimum: 0}
+        on_behalf_of:
+          type: array
+          minItems: 1
+          items: {$ref: "#/components/schemas/Principal"}
+        attribution_source: {type: string, enum: [asserted, key_bound, process_default, solo, sentinel]}
+        origin:
+          type: object
+          required: [kind]
+          properties:
+            kind: {type: string, enum: [human_request, external_event, schedule, unknown]}
+            ref: {type: string}
+    AuditEntry:
+      type: object
+      description: Existing fields are unchanged; the six below are added and are null on old rows.
+      properties:
+        id: {type: string}
+        agent_id: {type: string}
+        operation: {type: string}
+        action_id: {oneOf: [{$ref: "#/components/schemas/Uuid"}, {type: "null"}]}
+        correlation_id: {oneOf: [{$ref: "#/components/schemas/Uuid"}, {type: "null"}]}
+        causation_id: {oneOf: [{$ref: "#/components/schemas/Uuid"}, {type: "null"}]}
+        hop: {type: [integer, "null"]}
+        on_behalf_of:
+          oneOf:
+            - {type: array, items: {$ref: "#/components/schemas/Principal"}}
+            - {type: "null"}
+        attribution_source: {type: [string, "null"]}
+    ApprovalTraceFields:
+      type: object
+      properties:
+        trace: {oneOf: [{$ref: "#/components/schemas/ActionTrace"}, {type: "null"}]}
+        decision_trace: {oneOf: [{$ref: "#/components/schemas/ActionTrace"}, {type: "null"}]}
+      additionalProperties: true
+    CausalNode:
+      type: object
+      required: [action_id, causation_id, hop, on_behalf_of, operations]
+      properties:
+        action_id: {$ref: "#/components/schemas/Uuid"}
+        causation_id: {oneOf: [{$ref: "#/components/schemas/Uuid"}, {type: "null"}]}
+        hop: {type: integer}
+        agent_id: {type: [string, "null"]}
+        on_behalf_of: {type: array, items: {$ref: "#/components/schemas/Principal"}}
+        attribution_source: {type: [string, "null"]}
+        origin: {type: [object, "null"]}
+        first_seen: {type: [string, "null"]}
+        operations:
+          type: array
+          items:
+            type: object
+            properties:
+              entry_id: {type: string}
+              operation: {type: string}
+              success: {type: [boolean, "null"]}
+              created_at: {type: [string, "null"]}
+        operations_truncated: {type: boolean}
+    CausalChain:
+      type: object
+      required: [correlation_id, nodes, complete, broken_at, reason]
+      properties:
+        correlation_id: {oneOf: [{$ref: "#/components/schemas/Uuid"}, {type: "null"}]}
+        nodes:
+          type: array
+          description: Queried action first, root last.
+          items: {$ref: "#/components/schemas/CausalNode"}
+        complete: {type: boolean}
+        broken_at: {oneOf: [{$ref: "#/components/schemas/Uuid"}, {type: "null"}]}
+        reason:
+          oneOf:
+            - {type: string, enum: [unknown_cause, untraced_ancestor, depth_limit, cycle]}
+            - {type: "null"}
+    Problem:
+      type: object
+      description: RFC 7807 problem details with a stable machine-readable code.
+      required: [title, status, code]
+      properties:
+        type: {type: string}
+        title: {type: string}
+        status: {type: integer}
+        code:
+          type: string
+          enum: [causal_loop_guard, principal_required, unknown_principal, trace_mismatch, principal_mismatch, not_found]
+        detail: {type: string}
+        correlation_id: {type: string}
