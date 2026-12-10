@@ -563,7 +563,7 @@ def _cmd_render(root: Path, args: argparse.Namespace) -> int:
 
 
 def _cmd_waivers(root: Path, args: argparse.Namespace) -> int:
-    today = dt.date.fromisoformat(args.today) if args.today else dt.date.today()
+    today = args.today or dt.date.today()
     ids = [r["id"] for r in rules_of(load_registry(root)) if isinstance(r.get("id"), str)]
     waivers = scan_waivers(root)
     return _report(waiver_violations(waivers, ids, today), f"OK {len(waivers)} waivers")
@@ -587,6 +587,13 @@ def _cmd_prove(root: Path, args: argparse.Namespace) -> int:
     return 1 if failed else 0
 
 
+def _iso_date(value: str) -> dt.date:
+    try:
+        return dt.date.fromisoformat(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"want YYYY-MM-DD, got {value!r}") from exc
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     parser.add_argument("--root", type=Path, default=REPO_ROOT, help="repository root")
@@ -597,7 +604,9 @@ def build_parser() -> argparse.ArgumentParser:
     mode.add_argument("--check", action="store_true")
     mode.add_argument("--write", action="store_true")
     waivers = sub.add_parser("waivers", help="check every waiver in tracked files")
-    waivers.add_argument("--today", help="YYYY-MM-DD; defaults to today")
+    waivers.add_argument(
+        "--today", type=_iso_date, help="YYYY-MM-DD; defaults to today"
+    )
     prove = sub.add_parser("prove", help="prove an enforcer fails on its recorded commit")
     target = prove.add_mutually_exclusive_group(required=True)
     target.add_argument("rule_id", nargs="?")

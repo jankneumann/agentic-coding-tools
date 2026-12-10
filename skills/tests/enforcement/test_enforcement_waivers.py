@@ -165,3 +165,9 @@ def test_waivers_cli_fails_on_expired_waiver(er, mark, tmp_path, repo_root, caps
     assert "a.py:1: waiver expired on 2026-01-01" in capsys.readouterr().out
     rc = er.main(["--root", str(tmp_path), "waivers", "--today", "2025-12-31"])
     assert rc == 0
+
+
+def test_waivers_cli_rejects_a_malformed_today(er):
+    with pytest.raises(SystemExit) as exc:
+        er.main(["waivers", "--today", "tomorrow"])
+    assert exc.value.code == 2
