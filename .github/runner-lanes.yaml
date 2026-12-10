@@ -49,6 +49,7 @@ workflows:
         reason_code: privileged-token
         reason: "Holds contents: write and pushes; write-scoped tokens stay off the shared host."
       validate-context-producers: { lane: routed }
+      enforcement-proofs: { lane: routed }
       test-codebase-atlas: { lane: routed }
   security.yml:
     jobs:

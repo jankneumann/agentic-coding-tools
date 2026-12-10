@@ -142,6 +142,10 @@ testpaths = [
     # deterministic text-manipulation core; resolution glue needs the gen-eval
     # venv and is exercised by use, not by this suite.
     "tests/cite-requirements",
+    # Rule-to-enforcer registry (scripts/enforcement_registry.py): schema,
+    # generated AGENTS.md table, waiver guard and prove_enforcer self-tests.
+    # Proving the real seeded rules needs full history: enforcement-proofs job.
+    "tests/enforcement",
     # vision: content invariants plus the localization guards that keep the
     # upstream-adapted evidence ladder and verdict channel from regressing on a
     # future upstream sync.

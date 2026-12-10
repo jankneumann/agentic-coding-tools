@@ -1,0 +1,112 @@
+# Rule-to-enforcer registry. Reader's guide: docs/enforcement/README.md.
+#
+# One row per project rule. Keys are a closed set (id, statement, level,
+# enforcer, proven_failing_commit, source, prove); anything else fails
+# `python scripts/enforcement_registry.py check`. After editing, regenerate the
+# AGENTS.md table with `python scripts/enforcement_registry.py render --write`.
+#
+# A row above `docs` level must name an enforcer that exists and a full SHA on
+# main that the enforcer is proven to fail on:
+# `python scripts/prove_enforcer.py <rule-id>` (needs full history).
+schema_version: 1
+
+escalation:
+  applies_to_level: docs
+  threshold: 2
+  statement: >-
+    A docs-level rule that has been corrected twice is flagged for promotion to
+    an enforced level (test, lint, types or architecture).
+  interface: >-
+    Intervention records cite the rule they correct by `rule_id` (an `id` in
+    this file). The consumer counts those records and calls
+    `promotion_due(rule, corrections)` from scripts/enforcement_registry.py.
+    This registry stores no corrections and mines none.
+
+rules:
+  - id: openspec-path-stability
+    statement: >-
+      Never pin openspec/changes/<change-id>/ as a literal path; resolve it at
+      read time with change_dir() so archival does not break the test.
+    level: test
+    enforcer: skills/tests/openspec_paths/test_change_path_stability.py
+    proven_failing_commit: 90b81d15c0d032c63f64f018f0cd46091fc7551e
+    source: docs/guides/openspec-path-stability.md
+    prove:
+      select: test_no_test_pins_a_real_change_directory
+      expect: pins a real OpenSpec change directory
+      support:
+        - skills/tests/_shared/openspec_paths.py
+        - scripts/enforcement_registry.py
+
+  - id: ci-test-coverage
+    statement: >-
+      Every test directory is run by a CI job, through testpaths or an explicit
+      per-directory pytest step, or is exempted with a recorded reason.
+    level: test
+    enforcer: skills/tests/ci_coverage/test_ci_test_coverage.py
+    proven_failing_commit: b47dcaad976ce442cbc991f4b2bf2ff7017e30ff
+    source: openspec/specs/skill-workflow/spec.md
+    prove:
+      select: test_every_package_suite_runs_in_ci
+      expect: no CI job runs pytest
+
+  - id: skill-loader-frontmatter
+    statement: >-
+      Every SKILL.md has parseable frontmatter with a name equal to its
+      directory and a non-empty description, so the skill loader can index it.
+    level: test
+    enforcer: skills/tests/_shared/test_skill_loader_frontmatter.py
+    proven_failing_commit: ba4891b1b1a5ff402b6646c236540786895caca8
+    source: openspec/specs/skill-workflow/spec.md
+    prove:
+      select: test_loader_frontmatter
+      expect: cite-requirements
+
+  - id: expedite-fails-closed-without-validation
+    statement: >-
+      Expedite reports a change not ready when no validation report exists,
+      unless an operator override records a reason.
+    level: test
+    enforcer: skills/expedite/scripts/tests/test_expedite.py
+    proven_failing_commit: 707009c36d043d956b6e3df576e84566c4aba8a5
+    source: openspec/specs/expedite/spec.md
+    prove:
+      select: test_blocked_when_no_validation_report
+
+  - id: vacuous-worker-result-rejected
+    statement: >-
+      A work-package result with zero verification steps does not pass.
+    level: test
+    enforcer: skills/parallel-infrastructure/scripts/tests/test_package_executor.py
+    proven_failing_commit: 139b89bc8f0cf6a7f6c699a4ed8853dad515728a
+    source: openspec/specs/parallel-infrastructure/spec.md
+    prove:
+      select: test_zero_steps_does_not_pass
+
+  - id: merge-pinned-to-reviewed-head
+    statement: >-
+      A pull request merges only at the head SHA its review verdict was bound
+      to; PR status surfaces that head.
+    level: test
+    enforcer: skills/merge-pull-requests/scripts/tests/test_merge_pr_head_pin.py
+    proven_failing_commit: a97929c37fdb5e976b5be7fc3c10156bb7e51966
+    source: openspec/specs/merge-pull-requests/spec.md
+    prove:
+      select: test_get_pr_status_requests_and_surfaces_head_sha
+      expect: headRefOid
+
+  - id: conventional-commits
+    statement: >-
+      Commit messages use conventional-commit prefixes such as feat(scope):.
+    level: docs
+    enforcer: null
+    proven_failing_commit: null
+    source: docs/guides/git-conventions.md
+
+  - id: managed-worktree
+    statement: >-
+      Every mutating skill works in a managed worktree, never the shared checkout.
+    level: docs
+    enforcer: null
+    proven_failing_commit: null
+    source: docs/guides/worktree-management.md
