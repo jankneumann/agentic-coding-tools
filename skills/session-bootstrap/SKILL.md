@@ -195,8 +195,9 @@ with `"onFailure": "block"` so a hook that cannot start fails closed:
 }]
 ```
 
-It denies history rewrites, remote deletion, `rm -rf`, `find -delete` and
-`curl | sh` (exit 2, in every permission mode including Auto), asks on merges,
+It denies history rewrites, remote deletion, reflog expiry and immediate object
+pruning, `rm -rf`, `find -delete` and `curl | sh` (exit 2, in every permission
+mode including Auto), asks on merges, forced worktree removal,
 `DROP`/`TRUNCATE`, deploys and secret writes, and says nothing otherwise, so
 Auto mode can run the rest without prompts. It sees through `git -C`, `env`,
 `sudo`, `sh -c`, `$(…)` and compound commands, but not through scripts that

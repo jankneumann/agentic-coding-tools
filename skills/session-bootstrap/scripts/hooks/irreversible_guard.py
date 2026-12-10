@@ -499,9 +499,26 @@ def _git(args: list[str]) -> Verdict | None:
         return Verdict(DENY, "git clean -f deletes untracked files")
     if sub == "stash" and rest[:1] in (["drop"], ["clear"]):
         return Verdict(DENY, "dropping stashes loses work")
+    # A deleted branch or a hard reset is recoverable from the reflog until
+    # unreachable objects are pruned. These commands remove that safety net.
+    if sub == "reflog" and rest[:1] in (["expire"], ["delete"]):
+        return Verdict(DENY, "expiring the reflog removes the record that recovers lost commits")
+    if sub == "prune" and not ("n" in flags or _has_long(rest, "--dry-run", 3)):
+        return Verdict(DENY, "git prune deletes unreachable commits for good")
+    if sub == "gc" and any(_prunes_now(a) for a in rest):
+        return Verdict(DENY, "gc --prune=now deletes unreachable commits for good")
+    if sub == "worktree" and rest[:1] == ["remove"]:
+        if "f" in _short_flags(rest[1:]) or _has_long(rest[1:], "--force", 3):
+            return Verdict(ASK, "forced worktree removal discards its uncommitted changes")
     if sub in ("filter-branch", "filter-repo"):
         return Verdict(ASK, "rewriting repository history")
     return None
+
+
+def _prunes_now(arg: str) -> bool:
+    """``--prune=now`` / ``--prune=all`` (or an abbreviation): no grace period."""
+    name, _, value = arg.partition("=")
+    return len(name) >= 4 and "--prune".startswith(name) and value in ("now", "all")
 
 
 def _rm(args: list[str]) -> Verdict | None:
