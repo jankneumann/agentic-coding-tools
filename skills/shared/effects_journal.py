@@ -43,6 +43,9 @@ __all__ = [
     "EffectKindRegistry",
     "EffectRecord",
     "EffectScope",
+    "EffectInFlight",
+    "EffectNotPerformed",
+    "EffectQuarantined",
     "EffectState",
     "EffectsJournal",
     "EffectsJournalError",
@@ -58,6 +61,7 @@ __all__ = [
     "ReplayPolicy",
     "Resolution",
     "UnknownEffectKind",
+    "run_effect",
     "effect_key",
     "operation_digest",
 ]
@@ -182,6 +186,32 @@ class IllegalTransition(EffectsJournalError):
 
 class UnknownEffectKind(EffectsJournalError, KeyError):
     """The registry has no policy for an effect kind; nothing was appended (fail closed)."""
+
+
+class EffectInFlight(EffectsJournalError):
+    """A live process holds the effect lock; nothing was executed or appended."""
+
+
+class EffectQuarantined(EffectsJournalError):
+    """The effect is quarantined; nothing was executed. Carries the named escalation."""
+
+    def __init__(self, escalation: Escalation, warnings: tuple[str, ...] = ()) -> None:
+        super().__init__(escalation.text)
+        self.escalation = escalation
+        self.warnings = tuple(warnings)
+
+
+class EffectNotPerformed(Exception):
+    """Raised by an execute callable to assert the effect definitively did not happen."""
+
+    def __init__(self, code: str, exit_code: int | None = None) -> None:
+        if not isinstance(code, str) or not _ERROR_CODE_RE.fullmatch(code):
+            raise EntryInvalid(f"error code {code!r} does not match {_ERROR_CODE_RE.pattern}")
+        if exit_code is not None and not _is_int(exit_code):
+            raise EntryInvalid("exit_code must be an integer or None")
+        super().__init__(code if exit_code is None else f"{code} (exit {exit_code})")
+        self.code = code
+        self.exit_code = exit_code
 
 
 # ---------------------------------------------------------------- policies
@@ -1292,3 +1322,96 @@ class EffectsJournal:
     def warnings(self) -> list[str]:
         """``torn_tail`` and ``merge_anomaly`` warnings of the current fold."""
         return list(self._fold().warnings)
+
+
+# ---------------------------------------------------------------- wrapper
+
+
+def _exception_code(exc: BaseException) -> str:
+    """A closed, credential-free error token from an exception's type (never its message)."""
+    snake = re.sub(r"(?<!^)(?=[A-Z])", "_", type(exc).__name__).lower()
+    snake = re.sub(r"[^a-z0-9_]", "", snake).lstrip("_0123456789")[:64]
+    return snake or "execute_raised"
+
+
+def _exception_exit_code(exc: BaseException) -> int | None:
+    code = getattr(exc, "returncode", None)
+    return code if _is_int(code) else None
+
+
+def _execute(
+    journal: EffectsJournal, key: str, execute: Callable[[], Mapping[str, Any]]
+) -> Mapping[str, Any]:
+    try:
+        try:
+            result = execute()
+        except EffectNotPerformed as exc:
+            journal.fail(key, code=exc.code, outcome="not_performed", exit_code=exc.exit_code)
+            raise
+        except BaseException as exc:
+            journal.fail(
+                key,
+                code=_exception_code(exc),
+                outcome="unknown",
+                exit_code=_exception_exit_code(exc),
+            )
+            raise
+        try:
+            journal.complete(key, result)
+        except EntryInvalid:
+            journal.fail(key, code="result_invalid", outcome="unknown")
+            raise
+        return MappingProxyType(dict(result))
+    finally:
+        journal._release_effect_lock(key)
+
+
+def run_effect(
+    journal: EffectsJournal,
+    scope: EffectScope,
+    effect_kind: str,
+    target: str,
+    payload: Mapping[str, Any],
+    *,
+    execute: Callable[[], Mapping[str, Any]],
+    probe: Probe | None = None,
+    park: ParkHook | None = None,
+) -> Mapping[str, Any]:
+    """begin -> resolve if needed -> execute at most once -> complete/fail (design D6).
+
+    The sanctioned way to perform an effect. Returns the effect's result,
+    recorded or fresh. Holds the effect lock from ``started`` until the
+    terminal event. An exception from ``execute`` is recorded as ``failed``
+    with outcome ``unknown`` (code from the exception type, never its message)
+    unless it is ``EffectNotPerformed``, recorded as ``not_performed``; the
+    exception propagates either way. Raises ``EffectQuarantined`` (after the
+    ``quarantined`` line is durable and ``park`` ran) or ``EffectInFlight``.
+    """
+    for _ in range(3):
+        decision = journal.begin(scope, effect_kind, target, payload)
+        if decision.action == "skip":
+            return decision.result or MappingProxyType({})
+        if decision.action == "blocked":
+            assert decision.escalation is not None
+            raise EffectQuarantined(decision.escalation)
+        if decision.action == "in_flight":
+            raise EffectInFlight(f"effect {decision.key[:12]} is held by a live process")
+        if decision.action == "resolve_first":
+            probes = {effect_kind: probe} if probe is not None else {}
+            resolutions = journal.resolve_interrupted(
+                probes=probes, keys=[decision.key], park=park
+            )
+            if not resolutions:
+                continue  # the effect moved since begin looked at it
+            [resolution] = resolutions
+            if resolution.action == "completed":
+                return resolution.record.result or MappingProxyType({})
+            if resolution.action == "quarantined":
+                assert resolution.escalation is not None
+                raise EffectQuarantined(resolution.escalation, resolution.warnings)
+            if resolution.action == "in_flight":
+                raise EffectInFlight(f"effect {decision.key[:12]} is held by a live process")
+            if not journal._restart(decision.key, expected_attempts=resolution.record.attempts):
+                continue
+        return _execute(journal, decision.key, execute)
+    raise EffectInFlight(f"effect {decision.key[:12]} kept changing state; try again")

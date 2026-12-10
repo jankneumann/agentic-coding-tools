@@ -183,7 +183,7 @@ Packages: `wp-contracts` (1), `wp-journal-core` (2–8), `wp-park-hook` (9), `wp
 
 ## 6. Wrapper and fault injection (wp-journal-core)
 
-- [ ] 6.1 Write the `run_effect` unit tests (S)
+- [x] 6.1 Write the `run_effect` unit tests (S)
   **Spec scenarios**: effects-journal / "Clean run records started then completed",
   "Second call skips", "Ambiguous exception leaves the effect unresolved",
   "Definitive non-performance is recorded", "No loop state, no hook"
@@ -206,7 +206,7 @@ Packages: `wp-contracts` (1), `wp-journal-core` (2–8), `wp-park-hook` (9), `wp
     again per policy with a recording executor and probe, and asserts the counter and the
     journal tail. Matrix: 3 policies x 2 kill points.
 
-- [ ] 6.3 Implement `run_effect` (S)
+- [x] 6.3 Implement `run_effect` (S)
   **Dependencies**: 6.2
   **Files**: `skills/shared/effects_journal.py`
 
