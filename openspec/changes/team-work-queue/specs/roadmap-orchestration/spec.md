@@ -166,7 +166,7 @@ The projector SHALL assign every non-terminal entry a dense integer `rank` start
 
 ### Requirement: Work Tracker Port
 
-The roadmap runtime SHALL define a work tracker port, `WorkTracker`, with exactly five operations: `publish` (converge the tracker to one team-queue projection document), `ready` (list claimable entries in claim order without claiming), `claim` (claim the next entry for a claimant), `claims_of` (list a claimant's live claims), and `release` (give a claim back). Code that publishes the team-queue projection or draws work from it MUST reach a tracker only through this port and MUST receive the tracker as an injected value or from the port's `resolve` function; it MUST NOT call a coordinator team-queue route or bridge helper directly. The port's entry and claim values MUST carry locators only (entry key, roadmap id, item id, change id, and for a claim the tracker id, an opaque claim reference and the claimant) and MUST NOT expose state, rank, phase, status or owner. The port module MUST import no adapter and nothing from the coordination bridge at import time; `resolve` SHALL build the tracker named by a tracker id from a closed tracker table, defaulting to `coordinator-work-queue`, and MUST fail with `unknown_work_tracker` for any other id. A tracker that cannot be reached MUST raise the port's single `TrackerUnavailable` error and MUST NOT return an empty result in its place. The runtime SHALL ship the port's conformance cases as importable code together with an in-memory reference implementation, and every tracker in the tracker table MUST pass those cases. The runtime module's names and signatures MUST match the promoted contract stub `work_tracker.pyi`.
+The roadmap runtime SHALL define a work tracker port, `WorkTracker`, with exactly six operations: `head` (read what was last published, as an opaque base token and the source commit of that document, or nothing when nothing was published), `publish` (converge the tracker to one team-queue projection document, conditional on a base the caller read with `head` before deriving the document), `ready` (list, without claiming, the entries successive claims would return, in that order), `claim` (claim the next entry for a claimant), `claims_of` (list a claimant's live claims), and `release` (give a claim back). Code that publishes the team-queue projection or draws work from it MUST reach a tracker only through this port and MUST receive the tracker as an injected value or from the port's `resolve` function; it MUST NOT call a coordinator team-queue route or bridge helper directly. A tracker MUST accept a `publish` only when its head is still the base the caller passed or the document is a replay of the head, MUST report any other case as `stale_base` without changing an entry, and MUST NOT substitute a head it reads while publishing. `ready` MUST return only entries that `claim` would return at the moment of the read and MUST NOT return more than one entry of a serial group. The port's entry and claim values MUST carry locators only (entry key, roadmap id, item id, change id, and for a claim the tracker id, an opaque claim reference and the claimant) and MUST NOT expose state, rank, phase, status or owner. The port module MUST import no adapter and nothing from the coordination bridge at import time; `resolve` SHALL build the tracker named by a tracker id from a closed tracker table, defaulting to `coordinator-work-queue`, and MUST fail with `unknown_work_tracker` for any other id. A tracker that cannot be reached MUST raise the port's single `TrackerUnavailable` error and MUST NOT return an empty result in its place. The runtime SHALL ship the port's conformance cases as importable code together with an in-memory reference implementation, and every tracker in the tracker table MUST pass those cases. The runtime module's names and signatures MUST match the promoted contract stub `work_tracker.pyi`.
 
 #### Scenario: Queue code reaches the tracker only through the port
 
@@ -202,7 +202,7 @@ The roadmap runtime SHALL define a work tracker port, `WorkTracker`, with exactl
 
 #### Scenario: Tracker unavailability is one bounded error
 
-- **WHEN** a tracker cannot be reached during `publish`, `ready`, `claim`, `claims_of` or `release`
+- **WHEN** a tracker cannot be reached during `head`, `publish`, `ready`, `claim`, `claims_of` or `release`
 - **THEN** the operation SHALL raise `TrackerUnavailable` with a bounded reason code
 - **AND** it SHALL NOT return `None`, an empty list or an accepted outcome
 
@@ -212,6 +212,35 @@ The roadmap runtime SHALL define a work tracker port, `WorkTracker`, with exactl
 - **WHEN** `ready` is called with limit 5
 - **THEN** it SHALL return both entries in claim order
 - **AND** a following `claim` SHALL return the first of them, and `claims_of` for any claimant SHALL have been empty before that claim
+
+#### Scenario: Publication is conditional on the base read before derivation
+
+- **GIVEN** a caller that read the tracker's head as H0, after which another publisher's document was accepted and the head became H1
+- **WHEN** the caller publishes a document with base H0
+- **THEN** the outcome SHALL NOT be accepted and its reason SHALL be `stale_base`
+- **AND** the tracker SHALL hold exactly the entries of the document that produced H1
+
+#### Scenario: The published head names its source commit
+
+- **GIVEN** a tracker to which nothing was published
+- **WHEN** `head` is called, then a document is published with no base and accepted, then `head` is called again
+- **THEN** the first call SHALL return nothing
+- **AND** the second SHALL return a head whose source commit equals the document's source commit
+- **AND** publishing a later document with that head as base SHALL be accepted
+
+#### Scenario: Readiness lookahead omits a serial-group peer of live work
+
+- **GIVEN** two entries with published state `ready` in one serial group, one of which has a live claim, and a third entry with state `ready` in a group that has an `in_flight` member
+- **WHEN** `ready` is called
+- **THEN** it SHALL return neither the unclaimed peer of the claimed entry nor the peer of the `in_flight` entry
+- **AND** a following `claim` SHALL return none of them either
+
+#### Scenario: Readiness lookahead equals the claim sequence
+
+- **GIVEN** a tracker holding claimable entries, two of which share a serial group and are both unclaimed
+- **WHEN** `ready` is called with limit n and then `claim` is called n times with no other change
+- **THEN** the entry keys returned by the claims, in order and without the empty results, SHALL equal the entry keys `ready` returned
+- **AND** `ready` SHALL have returned only the lower-ranked of the two entries that share a serial group
 
 #### Scenario: Every tracker passes one conformance suite
 
@@ -224,7 +253,53 @@ The roadmap runtime SHALL define a work tracker port, `WorkTracker`, with exactl
 - **WHEN** the conformance cases are run against it
 - **THEN** the suite SHALL report a failure naming rule R1 or R2
 
+#### Scenario: A tracker that ignores the caller's base fails conformance
+
+- **GIVEN** an implementation whose `publish` compares a head it reads itself in place of the base it was passed, or whose `ready` returns every entry with state `ready`
+- **WHEN** the conformance cases are run against it
+- **THEN** the suite SHALL report a failure naming rule R9 or R6 respectively
+
 #### Scenario: Importing the port loads no adapter
 
 - **WHEN** the port module is imported in a fresh interpreter
 - **THEN** no coordination-bridge module and no adapter module SHALL be loaded until `resolve` is called
+
+### Requirement: Publication Source Ordering
+
+A projection SHALL be derived for publication only against an explicitly declared publication base: the source commit of the head the publisher read from the work tracker before deriving, or an explicit declaration that the tracker has no head. When a base commit is declared, the projector MUST require that the checked-out commit is that commit or a descendant of it, and MUST refuse otherwise, with `queue_head_commit_unknown` when the repository does not have the base commit and with `publisher_behind_queue_head` when it has the commit and the checked-out commit does not descend from it. The check MUST apply in both ownership modes and in addition to the canonical-ref check. The declared base MUST NOT change the emitted document. The ancestry check SHALL be skipped only for a base commit that the operator names with an explicit supersede option, and no skill may pass that option.
+
+#### Scenario: A publisher that contains the published head may publish
+
+- **GIVEN** a published head whose source commit is an ancestor of the checked-out commit
+- **WHEN** the projector is run for publication with that commit as the declared base
+- **THEN** it SHALL emit the document
+
+#### Scenario: A publisher that diverged from the published head is refused
+
+- **GIVEN** two branches that both contain the canonical ref's tip, a head published from a commit on the first branch that records an item completed, and that commit present in the repository
+- **WHEN** the projector is run for publication on the second branch, where the item is still ready, with the head's source commit as the declared base
+- **THEN** it SHALL fail with `publisher_behind_queue_head`
+- **AND** it SHALL emit no document
+
+#### Scenario: A published commit the publisher does not have is refused
+
+- **WHEN** the projector is run for publication with a declared base commit that is not in the repository's object database
+- **THEN** it SHALL fail with `queue_head_commit_unknown`
+- **AND** it SHALL emit no document
+
+#### Scenario: Publication without a declared base is refused
+
+- **WHEN** the projector is run for publication with neither a base commit nor the explicit no-head declaration
+- **THEN** it SHALL fail with `publication_base_required`
+
+#### Scenario: The publication base does not change the document
+
+- **WHEN** the projector is run for publication at one commit, once with the no-head declaration and once with an ancestor commit as the declared base
+- **THEN** the two documents SHALL be byte-identical
+
+#### Scenario: An operator supersedes a rewritten head explicitly
+
+- **GIVEN** a published head whose source commit was rewritten and is no longer an ancestor of any branch
+- **WHEN** the operator runs the projector for publication with that commit as the declared base and names the same commit in the supersede option
+- **THEN** the projector SHALL emit the document
+- **AND** naming a different commit in the supersede option SHALL leave the refusal in place

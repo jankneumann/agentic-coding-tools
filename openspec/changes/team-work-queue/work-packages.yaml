@@ -3,6 +3,10 @@
 # {wp-simulation (needs projector), wp-skills (needs projector + coordinator + tracker-port)} -> wp-integration.
 # Plan revision 2 (Jan's answer to Q1, design D14): wp-tracker-port added; it owns the work tracker
 # port and its conformance cases, two new files no other parallel package writes.
+# Plan revision 3 (two review findings, design D15 and D16): no package added or re-ordered.
+# wp-projector gains the publication base check (2.16-2.17), wp-coordinator the claimable listing
+# (3.19-3.22), wp-tracker-port the R9 and tightened R6 cases (8.5-8.6), wp-integration the
+# two-publisher end-to-end test (7.6).
 # wp-projector and wp-coordinator share no file; they meet at the projection schema and the
 # conformance fixture promoted by wp-contracts. wp-coordinator holds db:migration-slot because
 # causal-trace-ids (ri-03) is planned in parallel and may also add a migration.
@@ -11,11 +15,11 @@ feature:
   id: team-work-queue
   title: 'Shared team work queue: git-derived projection, owned priority policy, ranked claims (multiplayer-collaboration
     ri-08)'
-  plan_revision: 2
+  plan_revision: 3
   created_by: claude-code
   deployable: true
 contracts:
-  revision: 2
+  revision: 3
   openapi:
     primary: openspec/changes/team-work-queue/contracts/openapi/work-queue.team-queue.yaml
     files:
@@ -43,11 +47,12 @@ packages:
       team-queue projection schema (roadmap-orchestration), the queue policy schema (openspec/schemas
       and the roadmap-runtime install_assets copy), the optional queue_claim property merged into the
       delegated dispatch attempt schema, the three team-queue paths merged into the agent-coordinator
-      work-queue OpenAPI contract, and the reconcile/claim conformance fixture, extended with the cases
-      its description names. Also promote the work tracker port stub (work_tracker.pyi) to a new
+      work-queue OpenAPI contract (its listing carries the claimable parameter, design D16), and the
+      reconcile/claim/claimable-listing conformance fixture, extended with the cases its description
+      names. Also promote the work tracker port stub (work_tracker.pyi, six methods, rules R1-R9) to a new
       interfaces/ sub-path of the roadmap-orchestration contracts and register that sub-path in
       openspec/contracts/README.md. Every downstream package validates against the promoted copies,
-      never the drafts (design D2, D6, D11, D12, D14).
+      never the drafts (design D2, D6, D11, D12, D14, D15, D16).
     role: contracts-author
     priority: 1
     depends_on: []
@@ -128,12 +133,16 @@ packages:
       prepare'
     task_type: backend
     description: |
-      tasks.md 2.1-2.15. skills/roadmap-runtime/scripts/queue_policy.py (canonical ref, in-force
+      tasks.md 2.1-2.17. skills/roadmap-runtime/scripts/queue_policy.py (canonical ref, in-force
       revision by owner acceptance, rank for three strategies), team_queue.py (single state predicate
       over the shared _get_ready_items rule, serial groups from the existing scope classifier, the
       deterministic projection document and its CLI), check_queue_policy.py, and the only_item_ids /
-      queue_claim parameters of prepare_delegated_batch. Pure and read-only: imports nothing from
-      agent-coordinator, opens no network connection (design D2-D7, D10 serial groups, D11 binding).
+      queue_claim parameters of prepare_delegated_batch. For publication the projector takes the
+      publication base explicitly (--base-commit or --no-base) and refuses a checkout that does not
+      contain the published head's source commit (publisher_behind_queue_head,
+      queue_head_commit_unknown; --supersede-head is the operator-only override). Pure and read-only:
+      imports nothing from agent-coordinator, opens no network connection (design D2-D7, D10 serial
+      groups, D11 binding, D15 publication source ordering).
     role: implementer
     priority: 2
     depends_on:
@@ -156,6 +165,7 @@ packages:
         - skills/tests/roadmap-runtime/test_queue_policy.py
         - skills/tests/roadmap-runtime/test_team_queue_state.py
         - skills/tests/roadmap-runtime/test_team_queue_project.py
+        - skills/tests/roadmap-runtime/test_team_queue_publication_base.py
         - skills/tests/roadmap-runtime/test_check_queue_policy.py
         - skills/tests/roadmap-runtime/fixtures/team-queue/**
         - skills/tests/autopilot-roadmap/test_prepare_item_restriction.py
@@ -203,14 +213,16 @@ packages:
       CLI'
     task_type: backend
     description: |
-      tasks.md 3.1-3.18. One migration (number taken under db:migration-slot): team_queue_entries,
+      tasks.md 3.1-3.22. One migration (number taken under db:migration-slot): team_queue_entries,
       team_queue_head, team_queue_head_history, the reserved-surface trigger, reconcile_team_queue
       (queue-wide advisory lock, head compare-and-swap, the convergence table of design D8),
       release_team_queue_claim, the complete_task guard, and the claim_task revision (entry join,
       state filter, serial-group exclusion, rank order) that is provably identical for rows without
-      an entry. WorkQueueService methods and parity across HTTP, direct MCP, HTTP-proxy MCP and
-      coordination-cli. Authorization reuses publish_work_projection on resource team-queue
-      (design D5, D8, D9, D10, D13).
+      an entry. The claimability predicate is one SQL function, called by claim_task and by the
+      listing's claimable filter, which returns the entries successive claims would return (one per
+      serial group, in rank order). WorkQueueService methods and parity across HTTP, direct MCP,
+      HTTP-proxy MCP and coordination-cli. Authorization reuses publish_work_projection on resource
+      team-queue (design D5, D8, D9, D10, D13, D16).
     role: implementer
     priority: 2
     depends_on:
@@ -291,14 +303,17 @@ packages:
       tracker'
     task_type: backend
     description: |
-      tasks.md 8.1-8.4. skills/roadmap-runtime/scripts/work_tracker.py: the five-method WorkTracker
-      protocol (publish, ready, claim, claims_of, release), the locator-only value types, the single
+      tasks.md 8.1-8.6. skills/roadmap-runtime/scripts/work_tracker.py: the six-method WorkTracker
+      protocol (head, publish against a base, ready, claim, claims_of, release), the locator-only
+      value types with TrackerHead, the single
       TrackerUnavailable error, and resolve() over a closed tracker table whose one row names the
       coordinator adapter by string and imports it only when called. work_tracker_conformance.py: one
-      case per semantic rule R1-R8 over a tracker factory, with the in-memory ReferenceTracker.
+      case per semantic rule R1-R9 over a tracker factory, with the in-memory ReferenceTracker;
+      R9 (publish is conditional on the base read before derivation) and the tightened R6 (ready
+      lists what successive claims would return) are tasks 8.5-8.6.
       Standard library only; imports nothing from coordination-bridge or agent-coordinator. This is
       the seam from Jan's answer to Q1: the always-on tracker adapter and dispatcher daemon plug in
-      here later (design D14). The coordinator adapter itself is wp-skills.
+      here later (design D14, D15, D16). The coordinator adapter itself is wp-skills.
     role: implementer
     priority: 2
     depends_on:
@@ -354,7 +369,7 @@ packages:
     title: 'Simulation: in-memory queue reference and the shared-queue scenario pack'
     task_type: backend
     description: |
-      tasks.md 5.1-5.4. An in-memory reference of the reconcile and claim rules under
+      tasks.md 5.1-5.4. An in-memory reference of the reconcile, claim and claimable-listing rules under
       skills/tests/multiplayer-simulation/mpsim/, proven against the promoted conformance fixture,
       and the shared-queue-two-principals scenario with its single-principal control, running the
       real projector with --allow-dirty and no database or network (design D12, D13).
@@ -409,13 +424,16 @@ packages:
     task_type: backend
     description: |
       tasks.md 4.1-4.14. Four no-raise bridge helpers; CoordinatorQueueTracker, the work tracker
-      port's shipped adapter over those helpers; queue-mode detection, commit-then-publish,
+      port's shipped adapter over those helpers (head from the listing, publish against the
+      caller's base with no head read of its own, ready from the claimable listing); queue-mode
+      detection, commit-then-publish as the publication routine of design D15 (head, project
+      against that base, publish with it, one retry, no merge),
       claim / re-derive / gate-check / prepare with queue_claim, and own-claim resume in
       skills/supervise/scripts/execution.py, all through an injected WorkTracker and never a bridge
       helper; the substitution test that runs the claim cycle against a second tracker; the execute
       verb in supervise SKILL.md and team-mode behavior in autopilot-roadmap SKILL.md; locator
       exemptions plus mutation cases in the projection invariant test. Solo mode imports none of it
-      (design D4, D10, D11, D13, D14).
+      (design D4, D10, D11, D13, D14, D15, D16).
     role: implementer
     priority: 3
     depends_on:
@@ -483,8 +501,9 @@ packages:
     task_type: docs
     description: |
       tasks.md 6.1-6.4. Describe the team-queue projection beside the loop-state projection in
-      docs/guides/work-queue-truth-projection.md, add its work tracker port section (the five
-      methods, rules R1-R8, how to add a tracker; design D14), register openspec/queue-policy.yaml in
+      docs/guides/work-queue-truth-projection.md with the publication base rule (design D15), add
+      its work tracker port section (the six methods, rules R1-R9, how to add a tracker; design
+      D14), register openspec/queue-policy.yaml in
       docs/guides/state-artifacts.md with writer, authority and missing/stale behavior, and update
       the supervise and autopilot-roadmap team-mode cells of the multiplayer collaboration guide.
       Guard tests for the two guarded guides stay green.
@@ -538,10 +557,12 @@ packages:
     title: 'Integration: merge branches, end-to-end rebuild test, tracker conformance, full gates, validate'
     task_type: integration
     description: |
-      tasks.md 7.1-7.5. Merge package branches; add the end-to-end test that reconciles real
+      tasks.md 7.1-7.6. Merge package branches; add the end-to-end test that reconciles real
       projector output from a two-principal fixture repository into PostgreSQL, deletes the rows,
       reconciles again and compares listings and claim order with projected rank; run the work
-      tracker port's conformance cases against CoordinatorQueueTracker bound to that coordinator; run the unmodified
+      tracker port's conformance cases against CoordinatorQueueTracker bound to that coordinator; add the
+      two-publisher end-to-end test (a publisher that lacks the published head's commit is refused
+      and a completed item stays completed, design D15); run the unmodified
       pre-existing suites named in design D13, the full skills and coordinator suites, openspec
       validate --strict and the work-package validators. Runs after every other package, so its
       scope (the union of theirs) overlaps none of them at the same time.
@@ -571,6 +592,7 @@ packages:
         - agent-coordinator/src/work_queue.py
         - agent-coordinator/tests/e2e/test_team_queue_end_to_end.py
         - agent-coordinator/tests/e2e/test_team_queue_tracker_conformance.py
+        - agent-coordinator/tests/e2e/test_team_queue_two_publishers.py
         - agent-coordinator/tests/integration/test_team_queue_*.py
         - agent-coordinator/tests/test_team_queue_*.py
         - docs/guides/multiplayer-collaboration.md
@@ -611,6 +633,7 @@ packages:
         - skills/tests/roadmap-runtime/test_queue_policy.py
         - skills/tests/roadmap-runtime/test_team_queue_contracts.py
         - skills/tests/roadmap-runtime/test_team_queue_project.py
+        - skills/tests/roadmap-runtime/test_team_queue_publication_base.py
         - skills/tests/roadmap-runtime/test_team_queue_state.py
         - skills/tests/roadmap-runtime/test_work_tracker_conformance.py
         - skills/tests/roadmap-runtime/test_work_tracker_contract.py

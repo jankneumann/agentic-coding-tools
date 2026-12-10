@@ -101,3 +101,39 @@ Replaced the plan-roadmap scaffold for multiplayer-collaboration ri-08 with a fu
 ### Context
 Plan revision 2. The operator (Jan) answered open question Q1 at Gate 1: "Abstract out dependency, so we can start the work, but can quickly adapt if we make changes to the always on tracker". The plan now defines a work tracker port that the queue depends on, ships the coordinator work queue as its first adapter, and no longer waits for the always-on tracker adapter and dispatcher daemon. Q2 to Q6 and the approach selection are unchanged and still assumed.
 
+---
+
+## Phase: Plan Review (2026-12-10)
+
+**Agent**: claude_code | **Session**: N/A
+
+### Decisions
+1. **A publication takes its base before the projection is derived, and the publisher's commit must contain the published head's source commit** `architectural: roadmap-orchestration` — Revision 2 read the stored head inside publish(), so the compare-and-swap always matched and a checkout that lacked another publisher's checkpoint commit could reactivate completed work. Design D15; port rule R9; requirement Publication Source Ordering.
+2. **The port gains head() and publish(document, base=...); the adapter never reads a head while publishing** `architectural: roadmap-orchestration` — Only the caller can read the base at the right moment. TRACKER_PORT_VERSION stays 1 because nothing was implemented.
+3. **ready() reads a server-side claimable listing that calls the same SQL predicate as claim_task and returns one entry per serial group** `architectural: agent-coordinator` — Revision 2 filtered the listing by state only and listed serial-group peers of claimed or in-flight work as ready. Design D16; port rule R6 tightened to "what successive claims would return".
+
+### Alternatives Considered
+- Record the publication base in the projection document: rejected because It breaks byte-identical output and the rebuild replay and puts a coordinator value in a git-derived artifact.
+- Coordinator refuses only reactivations unless the client attests ancestry: rejected because The attestation is as client-trusted as the projector check, the coordinator would have to define which transitions are regressions, and the head would still flap between branches.
+- Filter claimability in the adapter from the full listing: rejected because It is a second copy of a queue rule in an adapter that is specified to hold none, over a listing capped at 500 entries.
+
+### Trade-offs
+- Accepted Publishers share one line of history for the commits they publish from; a publisher with an unpushed published commit stalls the others until it pushes over Diverged supervisors publishing alternately because Alternation is what let a stale checkout reactivate completed work. An operator-only --supersede-head covers rewritten or lost head commits.
+- Accepted A sixth port method and a ninth port rule over Keeping the five-method port because The base has to cross the port for the compare-and-swap to mean anything.
+
+### Open Questions
+- [ ] Q2 to Q6: unchanged, still the assumed defaults.
+- [ ] Repositories that rebase-merge or squash-merge the branch a head was published from need --supersede-head after such a merge; whether supervisors should publish only from a branch that is merged without rewriting is left to the operator.
+
+### Next Steps
+- Implementation order is unchanged; the new tasks are 2.16, 2.17, 3.19 to 3.22, 7.6, 8.5 and 8.6.
+
+### Relevant Files
+- `openspec/changes/team-work-queue/design.md` — D15, D16 added; D4, D5, D10, D11, D14 amended
+- `openspec/changes/team-work-queue/contracts/interfaces/work_tracker.pyi` — head(), publish(base=...), TrackerHead, R6 tightened, R9 added
+- `openspec/changes/team-work-queue/contracts/openapi/work-queue.team-queue.yaml` — claimable parameter on GET /work/team-queue
+- `openspec/changes/team-work-queue/contracts/fixtures/team-queue-conformance.json` — two list_claimable cases
+- `openspec/changes/team-work-queue/specs/` — Publication Source Ordering requirement; port, adapter, listing, parity and supervise scenarios
+
+### Context
+Plan revision 3. Two automated review findings on the pull request were checked against the plan and both hold. No approved decision or open-question default was changed; D5, D10, D11 and D14 were corrected where they described the faulty behavior.

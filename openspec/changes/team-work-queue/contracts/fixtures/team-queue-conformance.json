@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "description": "Seed conformance cases for team-queue reconcile and claim (design D8, D10, D12). Executed against both the coordinator's reconcile_team_queue/claim_task and the simulation harness's in-memory reference. Row objects are normalized: no row ids or timestamps. wp-contracts extends this set (reactivation of a terminal row, in_flight with a pending row, own-claim release, reserved task type) before promoting it.",
+  "description": "Seed conformance cases for team-queue reconcile, claim and the claimable listing (design D8, D10, D12, D16). Executed against both the coordinator's reconcile_team_queue/claim_task and the simulation harness's in-memory reference. Row objects are normalized: no row ids or timestamps. wp-contracts extends this set (reactivation of a terminal row, in_flight with a pending row, own-claim release, reserved task type, a list_claimable case whose serial group has an in_flight member) before promoting it.",
   "cases": [
     {
       "id": "first-publication",
@@ -437,6 +437,107 @@
           }
         ],
         "note": "beta:ri-02 is ready but shares serial:9f2c with the claimed beta:ri-01; alpha:ri-02 is blocked."
+      }
+    },
+    {
+      "id": "claimable-listing-omits-serial-peer-of-claimed-entry",
+      "design": "D10, D16",
+      "given": {
+        "head": {
+          "projection_digest": "f6fc5ab0f677b251eb17532ba6d7e1974f2a8a9e82e020b29f7d851a64eaa212",
+          "source_commit": "1111111111111111111111111111111111111111"
+        },
+        "rows": [
+          {
+            "entry_key": "alpha:ri-01",
+            "status": "pending",
+            "claimed_by": null,
+            "state": "ready",
+            "rank": 0
+          },
+          {
+            "entry_key": "alpha:ri-02",
+            "status": "pending",
+            "claimed_by": null,
+            "state": "blocked",
+            "rank": 2
+          },
+          {
+            "entry_key": "beta:ri-01",
+            "status": "claimed",
+            "claimed_by": "worker-1",
+            "state": "ready",
+            "rank": 1
+          },
+          {
+            "entry_key": "beta:ri-02",
+            "status": "pending",
+            "claimed_by": null,
+            "state": "ready",
+            "rank": 3
+          }
+        ]
+      },
+      "when": {
+        "operation": "list_claimable",
+        "limit": 5
+      },
+      "then": {
+        "entry_keys": [
+          "alpha:ri-01"
+        ],
+        "note": "beta:ri-02 has state ready and a pending row, but shares serial:9f2c with the claimed beta:ri-01, so claim would withhold it and the claimable listing omits it. A following claim_sequence returns alpha:ri-01 and then no_tasks_available."
+      }
+    },
+    {
+      "id": "claimable-listing-is-the-claim-sequence",
+      "design": "D10, D16",
+      "given": {
+        "head": {
+          "projection_digest": "f6fc5ab0f677b251eb17532ba6d7e1974f2a8a9e82e020b29f7d851a64eaa212",
+          "source_commit": "1111111111111111111111111111111111111111"
+        },
+        "rows": [
+          {
+            "entry_key": "alpha:ri-01",
+            "status": "pending",
+            "claimed_by": null,
+            "state": "ready",
+            "rank": 0
+          },
+          {
+            "entry_key": "alpha:ri-02",
+            "status": "pending",
+            "claimed_by": null,
+            "state": "blocked",
+            "rank": 2
+          },
+          {
+            "entry_key": "beta:ri-01",
+            "status": "pending",
+            "claimed_by": null,
+            "state": "ready",
+            "rank": 1
+          },
+          {
+            "entry_key": "beta:ri-02",
+            "status": "pending",
+            "claimed_by": null,
+            "state": "ready",
+            "rank": 3
+          }
+        ]
+      },
+      "when": {
+        "operation": "list_claimable",
+        "limit": 5
+      },
+      "then": {
+        "entry_keys": [
+          "alpha:ri-01",
+          "beta:ri-01"
+        ],
+        "note": "Same rows as claim-order-and-serial-group, and the same sequence its claims return. beta:ri-01 and beta:ri-02 are both claimable alone; only the lower-ranked one is listed, because claiming it makes its peer unclaimable. alpha:ri-02 is blocked."
       }
     },
     {

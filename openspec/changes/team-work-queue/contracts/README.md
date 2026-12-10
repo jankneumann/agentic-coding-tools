@@ -20,9 +20,12 @@ Contract sub-types evaluated for this change (design decision ids refer to `../d
     required to be one) and `tracker` optionally names the adapter, so a different
     tracker does not force a change to persisted checkpoints. D11, D14.
 - **Interface stub, applicable.** `interfaces/work_tracker.pyi` is the work tracker
-  port: the `WorkTracker` protocol (`publish`, `ready`, `claim`, `claims_of`, `release`),
-  its three value types, its two errors, `resolve()`, and the semantic rules R1 to R8
-  every implementation must meet. It is the seam Jan asked for in his answer to Q1: the
+  port: the `WorkTracker` protocol (`head`, `publish`, `ready`, `claim`, `claims_of`,
+  `release`), its four value types, its two errors, `resolve()`, and the semantic rules
+  R1 to R9 every implementation must meet. Revision 3 added `head`, the `base` parameter
+  of `publish` and R9 (the caller reads the publication base before it derives the
+  document, design D15) and tightened R6 (`ready` lists what successive claims would
+  return, design D16). It is the seam Jan asked for in his answer to Q1: the
   queue depends on this interface, this change ships one adapter for it
   (`CoordinatorQueueTracker`), and the always-on roadmap's tracker adapter (`ri-07`) and
   dispatcher daemon (`ri-08`) plug in through it. It is hand-written, not generated, and
@@ -33,7 +36,9 @@ Contract sub-types evaluated for this change (design decision ids refer to `../d
   module to the promoted stub by comparing names and signatures. D14.
 - **OpenAPI, applicable.** `openapi/work-queue.team-queue.yaml` adds
   `POST /work/team-queue/reconcile`, `POST /work/team-queue/release` and
-  `GET /work/team-queue`. `wp-contracts` merges it into
+  `GET /work/team-queue`, whose `claimable` parameter (revision 3, design D16) returns
+  the entries successive claims would return, by the claim predicate. `wp-contracts`
+  merges it into
   `openspec/contracts/agent-coordinator/openapi/work-queue.yaml`. `POST /work/claim` and
   `POST /work/complete` keep their shapes; their behavior for `roadmap_item` rows is in
   the spec delta. D8, D9, D10.
@@ -41,8 +46,8 @@ Contract sub-types evaluated for this change (design decision ids refer to `../d
   table of reconcile and claim cases (given rows and head, operation, expected rows and
   response lists). It is executed against the coordinator's SQL and against the
   simulation harness's in-memory reference, which is what keeps the two from drifting.
-  Every document in it validates against the projection schema. The eight cases here are
-  the seed; `wp-contracts` adds the cases named in its `description` before promotion to
+  Every document in it validates against the projection schema. The ten cases here are
+  the seed (two `list_claimable` cases were added in revision 3 for design D16); `wp-contracts` adds the cases named in its `description` before promotion to
   `openspec/contracts/agent-coordinator/fixtures/`. D12.
 - **Database, described but not contracted as a file.** One migration adds
   `team_queue_entries`, `team_queue_head`, `team_queue_head_history`, the
@@ -55,7 +60,7 @@ Contract sub-types evaluated for this change (design decision ids refer to `../d
 - **Events, not applicable.** No new event type. Row status changes on `roadmap_item`
   rows raise the existing `coordinator_task` notifications.
 - **Port conformance cases, described but not contracted as a file.** The cases that
-  check R1 to R8 ship as code (`work_tracker_conformance.py` in the roadmap-runtime
+  check R1 to R9 ship as code (`work_tracker_conformance.py` in the roadmap-runtime
   skill) so a later tracker implementation in any skill can run them against itself.
   They are distinct from the conformance fixture above: the fixture pins the
   coordinator's convergence table row by row; the port cases pin only what queue code

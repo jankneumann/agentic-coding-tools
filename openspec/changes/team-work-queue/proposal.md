@@ -12,6 +12,10 @@
 > Plan revision 2 (2026-12-10): Jan answered open question Q1. The always-on tracker
 > adapter and dispatcher daemon are no longer prerequisites; they sit behind a work
 > tracker port this change defines (What Changes item 6, design D14).
+> Plan revision 3 (2026-12-10): two review findings on the approved plan. A publisher
+> reads the publication base before deriving and must contain the published head's commit
+> (design D15); the port's `ready` reads a claimable listing that uses the claim predicate
+> (design D16). No decision or open-question default changed; the port has six methods.
 
 ## Why
 
@@ -68,9 +72,11 @@ behind scope-safe batches, and the dispatch contract's attempt ledger.
    (`prepare`, `child-start`, `apply`). The delegated attempt records the claim it
    was started from. Queue rows are never read back as execution state.
 6. **A work tracker port between the queue and whatever stores and hands out work.**
-   A five-method interface, `WorkTracker` (`publish`, `ready`, `claim`, `claims_of`,
-   `release`), in `skills/roadmap-runtime/scripts/work_tracker.py`. The projector's
-   document goes in through `publish`; `/supervise execute` and `/autopilot-roadmap`
+   A six-method interface, `WorkTracker` (`head`, `publish`, `ready`, `claim`,
+   `claims_of`, `release`), in `skills/roadmap-runtime/scripts/work_tracker.py`. The
+   projector's document goes in through `publish`, against the base the caller read with
+   `head` before deriving it, and only from a checkout that contains the published head's
+   commit, so a stale checkout cannot publish over a newer one (design D15); `/supervise execute` and `/autopilot-roadmap`
    draw work through `claim`. They hold a `WorkTracker` and name no coordinator route.
    This change ships one adapter, `CoordinatorQueueTracker`, over the coordinator
    operations of items 3 and 4, plus the port's conformance cases with an in-memory
@@ -96,7 +102,7 @@ These are the stable seams of this change. Each is contracted under `contracts/`
 | Entry `eligibility` (only `{implementer: queue}` in this change), mapped to `agent_requirements` | projection schema; `POST /work/team-queue/reconcile` | `ri-13` adds a restriction to a named principal's agents |
 | Entry `owners`, `decision_rights`, `acceptance_rights`, `source` | projection schema; `GET /work/team-queue` | `ri-09` (escalation routing by entry), `ri-13` (owner acceptance) |
 | `openspec/queue-policy.yaml` and its owner-verification rule | `contracts/schemas/queue-policy.schema.json` | any later policy that needs "accepted only from its owner" |
-| The work tracker port `WorkTracker`, its rules R1 to R8 and its conformance cases | `contracts/interfaces/work_tracker.pyi` | always-on `ri-07` (implements it as a second tracker), always-on `ri-08` (reads `ready`, wakes claimers); `ri-09` and `ri-13` reach claims through it |
+| The work tracker port `WorkTracker`, its rules R1 to R9 and its conformance cases | `contracts/interfaces/work_tracker.pyi` | always-on `ri-07` (implements it as a second tracker), always-on `ri-08` (reads `ready`, wakes claimers); `ri-09` and `ri-13` reach claims through it |
 
 ## Non-Goals
 
@@ -186,8 +192,10 @@ order is the published rank.
 - **Cons**
   - Order changes only when someone publishes; a policy edit takes effect at the next
     reconcile, not instantly.
-  - Publishers on different checkouts can disagree, which needs a canonical-ref rule and a
-    compare-and-swap on the head.
+  - Publishers on different checkouts can disagree, which needs a canonical-ref rule, a
+    compare-and-swap on the head, and (since revision 3) the rule that a publisher's
+    commit contains the published head's commit, so two publishers ahead of the canonical
+    ref on different branches cannot publish alternately.
   - A new table, a new operation on four transports, and a `claim_task` revision.
   - Since revision 2, one more layer: skills reach the coordinator's queue through the
     work tracker port instead of calling bridge helpers directly.
@@ -277,7 +285,10 @@ changes the artifacts named.
   *Assumed default:* the remote's default branch (`origin/HEAD`, overridable by
   `canonical_ref` in `openspec/queue-policy.yaml`). A publisher whose `HEAD` does not
   contain that ref's tip refuses to publish. *Why:* two principals publishing from
-  different branches would otherwise flap the queue. *Affects:* design D4, D5.
+  different branches would otherwise flap the queue. *Affects:* design D4, D5. Revision
+  3 keeps this default and adds its counterpart for two publishers that both contain the
+  tip but have diverged from each other: a publisher whose `HEAD` does not contain the
+  published head's source commit also refuses (design D15).
 - **Q3. What counts as "accepted from the policy's owner" in git?**
   *Assumed default:* a revision of `openspec/queue-policy.yaml` on the canonical ref
   counts when its commit's author or committer identity maps to the declared owner in the

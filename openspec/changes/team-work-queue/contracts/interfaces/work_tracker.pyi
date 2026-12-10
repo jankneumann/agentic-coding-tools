@@ -3,7 +3,10 @@
 The team work queue depends on this interface and on nothing behind it. Everything
 that publishes the team-queue projection or draws work from it (`/supervise execute`,
 `/autopilot-roadmap`, and later the always-on dispatcher daemon) reaches the tracker
-through these five methods.
+through these six methods.
+
+Plan revision 3 (design D15, D16) added head(), the `base` parameter of publish() and
+rule R9, and tightened R6. No implementation existed, so TRACKER_PORT_VERSION is still 1.
 
 Implemented in this change by:
     skills/roadmap-runtime/scripts/work_tracker.py          the port (this surface)
@@ -35,14 +38,28 @@ Semantic rules. Every implementation MUST pass the conformance cases, which chec
     R4  ReadyEntry and ClaimedEntry carry locators only. No state, rank, phase, status
         or owner is readable from them.
     R5  claims_of() returns exactly the claimant's live claims.
-    R6  ready() is a read in claim order. It claims nothing and promises nothing: the
-        answer may be stale by the time claim() runs, and claim() is the authority.
+    R6  ready(limit=n) returns, in order, the entries that n successive claim() calls
+        would return if nothing else changed. So every entry it returns is claimable
+        by R2 at the moment of the read, and at most one of them belongs to any one
+        serial group (the lowest-ranked claimable one: claiming it makes its peers
+        unclaimable). An entry whose serial group has a live claim or an "in_flight"
+        member is never returned. ready() claims nothing. It is advisory in time only:
+        the answer may be stale by the time claim() runs, and claim() is the authority.
     R7  A tracker that cannot be reached raises TrackerUnavailable from any method. It
         never returns an empty answer in place of the error.
-    R8  publish() of a document already published converges to the same entries.
+    R8  publish() of a document already published converges to the same entries,
+        whatever `base` is.
+    R9  publish() is conditional on its base. head() returns what the last accepted
+        publish() stored (None before the first), with the source commit of that
+        document. publish(document, base=b) is accepted only when the tracker's head
+        is still b at the moment it converges, or the call is a replay (R8); otherwise
+        the outcome is not accepted with reason "stale_base" and nothing changes (R1).
+        A tracker MUST compare the base the caller passed. It MUST NOT substitute a
+        head it reads while publishing: the caller reads head() before it derives the
+        document, and a head read later cannot show that the document is stale.
 
 Compatibility. TRACKER_PORT_VERSION changes only when a method listed here changes its
-parameters, its result type or one of R1 to R8. A new method is added as optional and
+parameters, its result type or one of R1 to R9. A new method is added as optional and
 does not change the version.
 """
 
@@ -84,14 +101,30 @@ class ClaimedEntry:
         ...
 
 @dataclass(frozen=True)
+class TrackerHead:
+    """What a tracker last accepted, as read by head() (R9).
+
+    token          Opaque and tracker-scoped; 1 to 128 chars of [A-Za-z0-9._:-]. Passed
+                   back unchanged as publish(base=...). For the shipped adapter it is
+                   the stored projection digest.
+    source_commit  The `source.commit` of the document that produced this head. Its one
+                   consumer is the projector's containment check (design D15): a
+                   publisher derives a document for publication only from a commit that
+                   is, or descends from, this one. It is not execution state.
+    """
+
+    token: str
+    source_commit: str
+
+@dataclass(frozen=True)
 class PublishOutcome:
     """Result of publish().
 
     accepted  True when the tracker now holds the document's entries.
     reason    None when accepted, else a lower_snake code. One code is reserved by the
-              port: "stale_base" means the tracker holds a newer set than the publisher
-              derived from; the caller re-derives the projection and publishes once
-              more. Any other code stops queue mode and is reported as given.
+              port: "stale_base" means the tracker's head is no longer the `base` the
+              caller passed; the caller reads head() again, re-derives the projection
+              against it and publishes once more. Any other code stops queue mode and is reported as given.
     report    Advisory, adapter-specific sorted lists of entry keys (for the shipped
               adapter: inserted, updated, released, cancelled, suspect_claims). Queue
               code logs it and never branches on it.
@@ -115,25 +148,37 @@ class UnknownWorkTracker(ValueError):
 
 @runtime_checkable
 class WorkTracker(Protocol):
-    """The port. Five methods; implementations hold their own transport state."""
+    """The port. Six methods; implementations hold their own transport state."""
 
     @property
     def tracker_id(self) -> str:
         """Stable adapter id matching ^[a-z0-9][a-z0-9-]{0,63}$."""
         ...
 
-    def publish(self, document: Mapping[str, Any]) -> PublishOutcome:
-        """Converge the tracker to one team-queue projection document (R1, R8).
+    def head(self) -> TrackerHead | None:
+        """What was last published, or None when nothing was (R9).
+
+        Called before the projection is derived. The caller gives `source_commit` to
+        the projector and passes the whole value back as publish(base=...).
+        """
+        ...
+
+    def publish(
+        self, document: Mapping[str, Any], *, base: TrackerHead | None
+    ) -> PublishOutcome:
+        """Converge the tracker to one projection document if its head is still `base`.
 
         `document` validates against team-queue-projection.schema.json and has a
-        non-null source commit. Whatever the tracker needs to guard against concurrent
-        publishers (for the shipped adapter, the stored head used as the
-        compare-and-swap base) is the adapter's business and is not a parameter.
+        non-null source commit. `base` is the value head() returned before the document
+        was derived; None means the caller saw no head. How the tracker compares it
+        (for the shipped adapter, `base.token` as the expected head digest of the
+        coordinator's compare-and-swap) is the adapter's business. Reading the head
+        inside this method in place of `base` is forbidden (R1, R8, R9).
         """
         ...
 
     def ready(self, *, limit: int) -> Sequence[ReadyEntry]:
-        """Up to `limit` claimable entries in claim order, claiming nothing (R6)."""
+        """The next up to `limit` entries successive claims would return (R6)."""
         ...
 
     def claim(self, *, claimant: str) -> ClaimedEntry | None:

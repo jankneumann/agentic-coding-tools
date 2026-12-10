@@ -175,12 +175,20 @@ paths:
       description: >-
         Read-only. Ordered by rank ascending with terminal entries last, then by
         entry key. Values are observability; callers MUST NOT treat state, rank
-        or status read here as execution state.
+        or status read here as execution state. With claimable=true the result
+        is instead the sequence of entries that successive POST /work/claim
+        calls for task_type roadmap_item would return if nothing else changed:
+        entries that pass the same claimability predicate claim uses (state
+        ready, row pending, no other entry of the serial group claimed, running
+        or in_flight), at most one per serial group (its lowest-ranked
+        claimable entry), in ascending rank. The read claims nothing.
       security:
         - coordinatorApiKey: []
       x-traceability:
         requirements:
           - agent-coordinator.team-queue-listing
+          - agent-coordinator.team-queue-claim-ordering
+          - agent-coordinator.team-queue-transport-parity
       parameters:
         - name: state
           in: query
@@ -193,6 +201,14 @@ paths:
           in: query
           description: Agent id; returns only entries whose row is claimed or running for it.
           schema: {type: string, maxLength: 128}
+        - name: claimable
+          in: query
+          description: >-
+            When true, return only the entries successive claims would return,
+            in claim order (see the operation description). MUST NOT be combined
+            with state, owner or claimed_by; that combination is a 422. limit
+            applies after the claimability and one-per-serial-group rules.
+          schema: {type: boolean, default: false}
         - name: limit
           in: query
           schema: {type: integer, minimum: 1, maximum: 500, default: 500}
@@ -225,6 +241,8 @@ paths:
                     claimed_by: worker-1
         "401":
           $ref: "#/components/responses/Problem401"
+        "422":
+          $ref: "#/components/responses/Problem422"
 components:
   securitySchemes:
     coordinatorApiKey:
@@ -260,6 +278,12 @@ components:
             openspec/contracts/roadmap-orchestration/schemas/team-queue-projection.schema.json;
             a document whose source.commit is null is rejected with 422.
         expected_head_digest:
+          description: >-
+            The projection digest of the head the publisher read BEFORE it
+            derived the document (null when it saw no head). The publisher has
+            also verified that the document's source commit is, or descends
+            from, that head's source_commit. A publisher MUST NOT fill this
+            from a head read at publish time. Design D5, D15.
           oneOf:
             - {$ref: "#/components/schemas/Sha256"}
             - {type: "null"}
@@ -375,7 +399,9 @@ components:
         application/problem+json:
           schema: {$ref: "#/components/schemas/Problem"}
     Problem422:
-      description: The request or the projection document failed validation
+      description: >-
+        The request or the projection document failed validation, or a listing
+        combined claimable=true with state, owner or claimed_by
       content:
         application/problem+json:
           schema: {$ref: "#/components/schemas/Problem"}

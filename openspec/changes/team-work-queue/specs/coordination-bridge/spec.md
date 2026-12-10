@@ -2,19 +2,33 @@
 
 ### Requirement: Coordinator Work Tracker Adapter
 
-The coordination bridge SHALL provide `CoordinatorQueueTracker`, an implementation of the work tracker port with tracker id `coordinator-work-queue`, built only on the bridge's team-queue helpers for the coordinator's reconcile, claim, listing and release operations. It SHALL be the tracker the port's `resolve` function returns by default. `publish` MUST supply the coordinator's stored projection head as the compare-and-swap base without the caller passing it, MUST report a refused base as the port's reserved reason `stale_base`, and MUST report any other refusal with the coordinator's own reason code. `claim` and `claims_of` MUST return the coordinator's work-queue row id as the opaque claim reference and MUST build their results from locator fields only. `ready` MUST return entries whose state is `ready` and whose row is unclaimed, in ascending rank. A helper result that reports a transport failure or an unavailable coordinator MUST be raised as `TrackerUnavailable` carrying the helper's bounded reason. The adapter MUST hold no queue rule of its own: readiness, order and serial-group exclusion remain the coordinator's.
+The coordination bridge SHALL provide `CoordinatorQueueTracker`, an implementation of the work tracker port with tracker id `coordinator-work-queue`, built only on the bridge's team-queue helpers for the coordinator's reconcile, claim, listing and release operations. It SHALL be the tracker the port's `resolve` function returns by default. `head` SHALL return the coordinator's stored projection head as the base token together with its source commit, or nothing when the coordinator has no head. `publish` MUST send the token of the base the caller passed as the expected head of the reconcile call, a null expected head when the caller passed no base, and MUST NOT read the stored head itself; it MUST report a refused base as the port's reserved reason `stale_base`, and MUST report any other refusal with the coordinator's own reason code. `claim` and `claims_of` MUST return the coordinator's work-queue row id as the opaque claim reference and MUST build their results from locator fields only. `ready` MUST return the entries of the coordinator's claimable listing in the coordinator's order and MUST NOT filter or order entries itself. A helper result that reports a transport failure or an unavailable coordinator MUST be raised as `TrackerUnavailable` carrying the helper's bounded reason. The adapter MUST hold no queue rule of its own: readiness, order and serial-group exclusion remain the coordinator's.
 
 #### Scenario: The coordinator adapter is the default tracker
 
 - **WHEN** the work tracker port's `resolve` is called with no tracker id
 - **THEN** it SHALL return a `CoordinatorQueueTracker` whose tracker id is `coordinator-work-queue`
 
-#### Scenario: Publication supplies the stored head
+#### Scenario: Publication sends the caller's base
 
-- **GIVEN** the coordinator holds a projection head
-- **WHEN** `publish` is called with a newer document and no head argument
-- **THEN** the adapter SHALL send that stored head as the expected head of the reconcile call
+- **GIVEN** the coordinator holds a projection head that the caller read with `head`
+- **WHEN** `publish` is called with a newer document and that head as the base
+- **THEN** the adapter SHALL send the base's token as the expected head of the reconcile call
+- **AND** it SHALL make no listing call during `publish`
 - **AND** the outcome SHALL be accepted with the coordinator's sorted entry-key lists in its report
+
+#### Scenario: A base that is no longer the head is not replaced
+
+- **GIVEN** a caller that read head H0, after which the coordinator's head became H1
+- **WHEN** `publish` is called with base H0
+- **THEN** the reconcile call SHALL carry H0's token as its expected head
+- **AND** the outcome SHALL be not accepted with reason `stale_base`
+
+#### Scenario: Readiness lookahead uses the coordinator's claimable listing
+
+- **WHEN** `ready` is called with limit n
+- **THEN** the adapter SHALL request the listing with the claimable filter and that limit and no other filter
+- **AND** it SHALL return the listed entries as locators in the order received
 
 #### Scenario: A refused base is reported for one retry
 
@@ -24,7 +38,7 @@ The coordination bridge SHALL provide `CoordinatorQueueTracker`, an implementati
 
 #### Scenario: A transport failure is raised as tracker unavailable
 
-- **WHEN** a bridge helper reports that the coordinator is unreachable during any of the five operations
+- **WHEN** a bridge helper reports that the coordinator is unreachable during any of the six operations
 - **THEN** the adapter SHALL raise `TrackerUnavailable` with the helper's reason code
 - **AND** `claim` SHALL NOT return `None` for that failure
 

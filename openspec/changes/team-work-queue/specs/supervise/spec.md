@@ -2,7 +2,7 @@
 
 ### Requirement: Queue-Drawn Roadmap Execution
 
-In queue mode the supervise `execute` path SHALL publish the team-queue projection after canonical state is committed and SHALL obtain work by claiming team-queue entries instead of selecting a per-roadmap ready batch. It SHALL publish, claim, list its own claims and release only through one work tracker, obtained once per run from the work tracker port or injected by the caller, and MUST NOT call a coordinator team-queue route or bridge helper directly. Queue mode SHALL be active when the ownership mode is `team` and the coordinator offers queue work, or when the operator passes `--from-queue`. From a claim the supervisor MUST use only the entry key, roadmap id, item id, change id and task id as locators; it MUST re-derive the entry from a fresh local projection and proceed only when that state is `ready`, and it MUST then run the item through the existing roadmap approval check and the delegated prepare, child-start and apply lifecycle, recording the claim on the attempt. The supervisor MUST NOT read phase, status, state, rank or any other execution fact from a claim result, and MUST NOT complete a queue entry directly.
+In queue mode the supervise `execute` path SHALL publish the team-queue projection after canonical state is committed and SHALL obtain work by claiming team-queue entries instead of selecting a per-roadmap ready batch. Every publication SHALL follow one order: read the tracker's head, derive the projection for publication with that head's source commit as the declared base (or the explicit no-head declaration), then publish with that head as the base. On a `stale_base` outcome or a `queue_head_commit_unknown` refusal the supervisor SHALL fetch and repeat that order once, starting from a new read of the head, and it MUST NOT merge, rebase or pass the supersede option to make a publication succeed. It SHALL read the head, publish, claim, list its own claims and release only through one work tracker, obtained once per run from the work tracker port or injected by the caller, and MUST NOT call a coordinator team-queue route or bridge helper directly. Queue mode SHALL be active when the ownership mode is `team` and the coordinator offers queue work, or when the operator passes `--from-queue`. From a claim the supervisor MUST use only the entry key, roadmap id, item id, change id and task id as locators; it MUST re-derive the entry from a fresh local projection and proceed only when that state is `ready`, and it MUST then run the item through the existing roadmap approval check and the delegated prepare, child-start and apply lifecycle, recording the claim on the attempt. The supervisor MUST NOT read phase, status, state, rank or any other execution fact from a claim result, and MUST NOT complete a queue entry directly.
 
 #### Scenario: Team mode draws from one queue across roadmaps
 
@@ -26,6 +26,27 @@ In queue mode the supervise `execute` path SHALL publish the team-queue projecti
 - **WHEN** an attempt is prepared or a result is applied in queue mode
 - **THEN** the checkpoint transition SHALL be committed before the projection is published
 - **AND** the entry SHALL become `in_flight`, `completed`, `failed`, or `ready` in the queue only through that publication
+
+#### Scenario: The publication base is read before the projection is derived
+
+- **WHEN** the supervisor publishes in queue mode
+- **THEN** it SHALL call the tracker's `head` before it runs the projector
+- **AND** it SHALL pass that head's source commit to the projector as the declared base and the same head to `publish` as the base
+- **AND** it SHALL NOT read the head again between deriving and publishing
+
+#### Scenario: A stale projection cannot overwrite a newer publisher's head
+
+- **GIVEN** two supervisors on different branches that both contain the canonical ref's tip, where the first has committed and published a result that completes an item and the second's checkout does not contain that commit
+- **WHEN** the second supervisor runs its publication, in which that item is still ready
+- **THEN** it SHALL report `Degraded: team-queue` with reason `publisher_behind_queue_head` or `queue_head_commit_unknown` and stop
+- **AND** the tracker SHALL still hold the item as completed, and no claim for it SHALL succeed
+
+#### Scenario: A head that moved during derivation is re-read once
+
+- **GIVEN** a supervisor that read head H0 and derived its projection, after which another publisher's document was accepted
+- **WHEN** its publish returns `stale_base`
+- **THEN** it SHALL fetch, read the head again, derive again against the new head and publish once more
+- **AND** when the second attempt is refused it SHALL report `Degraded: team-queue` and SHALL NOT try a third time
 
 #### Scenario: Own claims are resumed before new claims
 

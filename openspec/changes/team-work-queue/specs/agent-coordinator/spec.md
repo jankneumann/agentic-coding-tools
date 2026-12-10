@@ -51,7 +51,7 @@ The coordinator SHALL provide an operation that atomically converges its `roadma
 
 ### Requirement: Team Queue Claim Ordering
 
-`claim_task` SHALL withhold a `roadmap_item` row unless its entry state is `ready` and no other entry of the same serial group is claimed, running, or `in_flight`, and SHALL order claimable `roadmap_item` rows by ascending published rank. Claim eligibility and order MUST NOT depend on whether the claiming agent's principal owns the entry. For rows without an entry record the selection predicates and order MUST be identical to the order before this change: priority ascending, then creation time ascending.
+`claim_task` SHALL withhold a `roadmap_item` row unless its entry state is `ready` and no other entry of the same serial group is claimed, running, or `in_flight`, and SHALL order claimable `roadmap_item` rows by ascending published rank. Claim eligibility and order MUST NOT depend on whether the claiming agent's principal owns the entry. The claimability predicate (entry state `ready` and no other entry of the serial group claimed, running, or `in_flight`) MUST have one definition in the database, used by `claim_task` and by the claimable listing. For rows without an entry record the selection predicates and order MUST be identical to the order before this change: priority ascending, then creation time ascending.
 
 #### Scenario: The lowest-ranked ready entry is claimed first
 
@@ -127,7 +127,7 @@ A claim on a `roadmap_item` row SHALL end only through canonical evidence or an 
 
 ### Requirement: Team Queue Listing
 
-The coordinator SHALL provide a read operation that lists team-queue entries with entry key, roadmap id, item id, change id, state, hold reason, rank, serial group, owner attribution, dependency edges, row status, and claimant, ordered by rank with terminal entries last, and filterable by state, owner principal, and claimant. The listing SHALL also return the stored projection head.
+The coordinator SHALL provide a read operation that lists team-queue entries with entry key, roadmap id, item id, change id, state, hold reason, rank, serial group, owner attribution, dependency edges, row status, and claimant, ordered by rank with terminal entries last, and filterable by state, owner principal, and claimant. The listing SHALL also return the stored projection head. The listing SHALL additionally accept a claimable filter. With it the listing MUST return exactly the entries that successive `roadmap_item` claims would return if nothing else changed, in that order: entries whose row is pending and for which the claimability predicate used by `claim_task` holds, at most one entry per serial group (its lowest-ranked such entry), in ascending rank, with the limit applied last. The claimable filter MUST NOT be combinable with the state, owner or claimant filter, and the read MUST NOT claim or lock any row.
 
 #### Scenario: Entries are attributed to owner and source item
 
@@ -139,6 +139,31 @@ The coordinator SHALL provide a read operation that lists team-queue entries wit
 
 - **WHEN** the listing is requested with the claimant filter set to an agent id
 - **THEN** only entries whose row is claimed or running for that agent SHALL be returned
+
+#### Scenario: A serial-group peer of a claimed entry is not listed as claimable
+
+- **GIVEN** two entries with state `ready` in one serial group, one of which is claimed, and one ungrouped entry with state `ready`
+- **WHEN** the listing is requested with the claimable filter
+- **THEN** it SHALL return only the ungrouped entry
+- **AND** a claim for `roadmap_item` made next SHALL return that entry, and the claim after it SHALL return `no_tasks_available`
+
+#### Scenario: A serial-group peer of an in-flight entry is not listed as claimable
+
+- **GIVEN** an entry with state `ready` whose serial group contains an entry with state `in_flight` and a pending row
+- **WHEN** the listing is requested with the claimable filter
+- **THEN** the `ready` entry SHALL NOT be returned
+
+#### Scenario: The claimable listing equals the claim sequence
+
+- **GIVEN** generated entry sets with mixed states, claims and serial groups
+- **WHEN** the claimable listing is read and then `roadmap_item` claims are made until none is available, with no release in between
+- **THEN** the entry keys claimed, in order, SHALL equal the entry keys the listing returned
+- **AND** the listing SHALL have changed no row
+
+#### Scenario: The claimable filter excludes other filters
+
+- **WHEN** the listing is requested with the claimable filter together with a state, owner or claimant filter
+- **THEN** the request SHALL be rejected as a validation failure and no entries SHALL be returned
 
 ### Requirement: Team Queue Transport Parity
 
@@ -154,6 +179,13 @@ HTTP, direct MCP, HTTP-proxy MCP, and `coordination-cli` SHALL map team-queue re
 - **WHEN** HTTP reconciliation fails with `stale_projection_base`
 - **THEN** the response SHALL be a 409 Problem whose body includes the stored head digest
 - **AND** it SHALL NOT use a success schema
+
+#### Scenario: The claimable listing agrees across transports
+
+- **GIVEN** a reconciled queue in which an entry with state `ready` shares a serial group with a claimed entry
+- **WHEN** the claimable listing is requested over HTTP, direct MCP, HTTP-proxy MCP and `coordination-cli`
+- **THEN** all four SHALL return the same entry keys in the same order
+- **AND** none SHALL include the peer of the claimed entry
 
 #### Scenario: The CLI reconciles from a document file
 
