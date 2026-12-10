@@ -95,7 +95,7 @@ packages:
       complexity: low
       package_kind: config
     context_impact:
-      surfaces: [apis, capabilities, semantic_code]
+      surfaces: [apis, capabilities, documentation, semantic_code]
     inputs: {}
     outputs:
       result_keys: ["contracts_valid"]
