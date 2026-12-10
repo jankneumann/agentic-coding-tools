@@ -62,7 +62,9 @@ packages:
         - "openspec/**"
         - "skills/**"
     context_impact:
-      surfaces: []
+      surfaces:
+        - "apis"
+        - "semantic_code"
     worktree:
       name: add-effects-journal-core-wp-contracts
       mode: isolated
@@ -268,6 +270,7 @@ packages:
     context_impact:
       surfaces:
         - "documentation"
+        - "semantic_code"
     worktree:
       name: add-effects-journal-core-wp-docs
       mode: isolated
@@ -320,7 +323,8 @@ packages:
       read_allow:
         - "**"
     context_impact:
-      surfaces: []
+      surfaces:
+        - "semantic_code"
     worktree:
       name: add-effects-journal-core-wp-integration
       mode: shared

@@ -52,3 +52,51 @@
 ### Context
 Replaced the plan-roadmap scaffold for durable-execution ri-01 with a full plan: an append-only per-change effects.jsonl event log written only by skills/shared/effects_journal.py, deterministic six-part idempotency keys, three replay policies, and policy-driven resolution of interrupted effects. The planner ran unattended: Gate 1 (direction) and Gate 2 (plan approval) were NOT answered by the user; Approach 1 is recorded as provisional and the assumed defaults are listed in proposal.md.
 
+---
+
+## Phase: Implementation (2026-12-10)
+
+**Agent**: claude | **Session**: N/A
+
+### Decisions
+1. **Torn tail is truncated, not newline-prefixed** `architectural: effects-journal` — Prefixing a newline would leave the fragment as an invalid interior line and make every later read fail closed; ftruncate back to the last complete line under the append lock keeps D7's safety argument intact.
+2. **Effect lock files are named by the journal's realpath hash** `architectural: effects-journal` — One stem for both the effect lock and the append lock, unique per journal even for archived changes or journals opened by path; still under <git-dir>/effects-journal/.
+3. **begin returns in_flight while any effect in the journal is held** `architectural: effects-journal` — The effect lock is journal-wide (D4), so a second effect cannot start while one runs.
+4. **CLI release accepts the 12-character key prefix** `architectural: effects-journal` — The escalation text shows only that prefix; requiring the full key would force an extra status --json lookup before every release.
+5. **Corrected context_impact surfaces for wp-contracts, wp-docs, wp-integration** `architectural: effects-journal` — The ri-08 gate failed them as undeclared: their .py tests touch semantic_code and the promoted schema touches apis.
+
+### Alternatives Considered
+- Newline-prefix the next append after a torn tail (D7 wording): rejected because Turns the fragment into an invalid interior line, so the journal would fail closed.
+- Commit 7.1 (conformance) before the CLI existed: rejected because The .pyi lists main, so the conformance test would be red; it landed with the CLI.
+
+### Trade-offs
+- Accepted test and implementation in one commit per task group over separate red-test commits because every pushed commit stays green; tests were written and run red first, except the fault-injection matrix (6.2) and the merged-fold check (11.1), written after the code they exercise
+
+### Open Questions
+- [ ] openspec validate --strict was not run (CLI not installed in the implementation environment).
+
+### Completed Work
+- wp-contracts: canonical entry schema, drift test, 51-fixture corpus.
+- wp-journal-core: effects_journal.py with keys, entries, storage, lifecycle, registry, resolution, release, run_effect, SIGKILL fault injection, observer seam, guards and CLI.
+- wp-park-hook: effects_park.park_on_quarantine through runner.py escalate.
+- wp-docs: state-artifacts row and Effect resolution section, effects-journal guide, merge=union rule.
+- wp-integration: merged-journal fold check and the verification run.
+
+### In Progress
+- 11.2 left unticked: openspec validate and a passing install.sh --check could not run here.
+
+### Next Steps
+- Run openspec validate add-effects-journal-core-with-replay-policies --strict.
+- Run the tests/install_sh rsync-fallback tests in a normal shell (they failed here on a sandbox rm wrapper).
+- Review the torn-tail truncation and lock-file naming deviations.
+
+### Relevant Files
+- `skills/shared/effects_journal.py` — The journal module and CLI
+- `skills/autopilot/scripts/effects_park.py` — Autopilot park hook
+- `docs/guides/effects-journal.md` — API, policies, operator procedure
+- `docs/guides/state-artifacts.md` — Inventory row and Effect resolution section
+- `.gitattributes` — merge=union rule for effects.jsonl
+
+### Context
+Implemented the effects journal (skills/shared/effects_journal.py, standard library only) with deterministic keys, the lifecycle, three replay policies and the seed catalog, interrupted-effect resolution, operator release, run_effect, the on_append observer, a status/release CLI, the autopilot park hook, the guides and the merge=union rule. All five packages ran inline in one worktree because no Agent tool and no coordinator were available. Deviations: the torn tail is cut back instead of prefixed with a newline, lock files are named by a realpath hash, the CLI accepts a 12-character key prefix, and three packages' context_impact surfaces were corrected.
+

@@ -8,43 +8,43 @@
 
 | Req ID | Spec Source | Description | Contract Ref | Design Decision | Files Changed | Test(s) | Evidence |
 |--------|------------|-------------|-------------|----------------|---------------|---------|----------|
-| effects-journal.1 | specs/effects-journal/spec.md | Effects Journal Artifact: append-only `effects.jsonl` per change, single writer, scoped authority, absent file is empty, injectable path | --- | D1 | --- | skills/tests/shared/test_effects_journal_storage.py | --- |
-| effects-journal.2 | specs/effects-journal/spec.md | Deterministic Idempotency Keys: SHA-256 over the canonical six-part tuple, payload hashed not stored, no clock/PID/cwd/random, floats rejected, `EffectScope` | --- | D2, D3 | --- | skills/tests/shared/test_effects_journal_keys.py | --- |
-| effects-journal.3 | specs/effects-journal/spec.md | Effect Lifecycle: `request`/`begin`/`complete`/`fail`/`cancel`, begin decisions, illegal transitions append nothing | --- | D1, D4 | --- | skills/tests/shared/test_effects_journal_lifecycle.py | --- |
-| effects-journal.4 | specs/effects-journal/spec.md | Replay Policy Registry: three ordered policies, seed catalog, unknown kind fails closed, stricter policy wins at resolve | --- | D5 | --- | skills/tests/shared/test_effects_journal_registry.py, skills/tests/shared/test_effects_journal_resolution.py | --- |
-| effects-journal.5 | specs/effects-journal/spec.md | Interrupted Effect Resolution: per-policy resolution, never executes, in-flight left alone, replay budget, all scopes by default | --- | D4, D6 | --- | skills/tests/shared/test_effects_journal_resolution.py, skills/tests/shared/test_effects_journal_fault_injection.py | --- |
-| effects-journal.6 | specs/effects-journal/spec.md | Quarantine Escalation and Parking: named escalation, durable before park hook, `blocked` on begin, operator release only | --- | D9 | --- | skills/tests/shared/test_effects_journal_resolution.py, skills/tests/shared/test_effects_journal_release.py, skills/tests/autopilot/test_effects_park.py | --- |
-| effects-journal.7 | specs/effects-journal/spec.md | Bounded Entries Without Transcripts: 4096-byte lines, 2000-line journal, flat results, code-only errors, no URL userinfo | --- | D10 | --- | skills/tests/shared/test_effects_journal_entries.py, skills/tests/shared/test_effects_journal_storage.py | --- |
-| effects-journal.8 | specs/effects-journal/spec.md | Coordinator Independence: no coordinator import, `on_append` observer after durability, observer failure is a warning | --- | D12 | --- | skills/tests/shared/test_effects_journal_guards.py | --- |
-| effects-journal.9 | specs/effects-journal/spec.md | Corruption and Merge Handling: torn tail skipped, other invalid lines fail closed, `merge=union`, conservative fold | --- | D7, D8 | --- | skills/tests/shared/test_effects_journal_storage.py, skills/tests/shared/test_effects_journal_union_merge.py | --- |
-| effects-journal.10 | specs/effects-journal/spec.md | Journal Entry Schema: canonical Draft 2020-12 schema, closed objects, validator/schema corpus agreement, byte-identical draft | --- | D11 | --- | skills/tests/shared/test_effects_journal_schema_copies.py, skills/tests/shared/test_effects_journal_schema_corpus.py, skills/tests/shared/test_effects_journal_entries.py | --- |
-| effects-journal.11 | specs/effects-journal/spec.md | State Artifact Registration: inventory row, scoped authority, rehydration order unchanged, `application_journal` mapping, index link | --- | D13 | --- | skills/tests/state-artifacts/test_effects_journal_row.py | --- |
-| effects-journal.12 | specs/effects-journal/spec.md | Effect Wrapper: `run_effect` executes at most once per call, holds the effect lock, records `completed`/`failed` | --- | D6 | --- | skills/tests/shared/test_effects_journal_run_effect.py, skills/tests/shared/test_effects_journal_fault_injection.py | --- |
-| effects-journal.13 | specs/effects-journal/spec.md | Operator Command Line: read-only `status` with exit codes 0/3/4/2 and `--json`; `release` | --- | D14 | --- | skills/tests/shared/test_effects_journal_cli.py | --- |
+| effects-journal.1 | specs/effects-journal/spec.md | Effects Journal Artifact: append-only `effects.jsonl` per change, single writer, scoped authority, absent file is empty, injectable path | --- | D1 | skills/shared/effects_journal.py | skills/tests/shared/test_effects_journal_storage.py | pass: storage 21 |
+| effects-journal.2 | specs/effects-journal/spec.md | Deterministic Idempotency Keys: SHA-256 over the canonical six-part tuple, payload hashed not stored, no clock/PID/cwd/random, floats rejected, `EffectScope` | --- | D2, D3 | skills/shared/effects_journal.py | skills/tests/shared/test_effects_journal_keys.py | pass: keys 34 |
+| effects-journal.3 | specs/effects-journal/spec.md | Effect Lifecycle: `request`/`begin`/`complete`/`fail`/`cancel`, begin decisions, illegal transitions append nothing | --- | D1, D4 | skills/shared/effects_journal.py | skills/tests/shared/test_effects_journal_lifecycle.py | pass: lifecycle 40 |
+| effects-journal.4 | specs/effects-journal/spec.md | Replay Policy Registry: three ordered policies, seed catalog, unknown kind fails closed, stricter policy wins at resolve | --- | D5 | skills/shared/effects_journal.py | skills/tests/shared/test_effects_journal_registry.py, skills/tests/shared/test_effects_journal_resolution.py | pass: registry 19, resolution 28 |
+| effects-journal.5 | specs/effects-journal/spec.md | Interrupted Effect Resolution: per-policy resolution, never executes, in-flight left alone, replay budget, all scopes by default | --- | D4, D6 | skills/shared/effects_journal.py | skills/tests/shared/test_effects_journal_resolution.py, skills/tests/shared/test_effects_journal_fault_injection.py | pass: resolution 28, fault_injection 7 |
+| effects-journal.6 | specs/effects-journal/spec.md | Quarantine Escalation and Parking: named escalation, durable before park hook, `blocked` on begin, operator release only | --- | D9 | skills/shared/effects_journal.py, skills/autopilot/scripts/effects_park.py | skills/tests/shared/test_effects_journal_resolution.py, skills/tests/shared/test_effects_journal_release.py, skills/tests/autopilot/test_effects_park.py | pass: resolution 28, release 12, effects_park 5 |
+| effects-journal.7 | specs/effects-journal/spec.md | Bounded Entries Without Transcripts: 4096-byte lines, 2000-line journal, flat results, code-only errors, no URL userinfo | --- | D10 | skills/shared/effects_journal.py | skills/tests/shared/test_effects_journal_entries.py, skills/tests/shared/test_effects_journal_storage.py | pass: entries 67, storage 21 |
+| effects-journal.8 | specs/effects-journal/spec.md | Coordinator Independence: no coordinator import, `on_append` observer after durability, observer failure is a warning | --- | D12 | skills/shared/effects_journal.py | skills/tests/shared/test_effects_journal_guards.py | pass: guards 10 |
+| effects-journal.9 | specs/effects-journal/spec.md | Corruption and Merge Handling: torn tail skipped, other invalid lines fail closed, `merge=union`, conservative fold | --- | D7, D8 | skills/shared/effects_journal.py, .gitattributes | skills/tests/shared/test_effects_journal_storage.py, skills/tests/shared/test_effects_journal_union_merge.py | pass: storage 21, union_merge 6 |
+| effects-journal.10 | specs/effects-journal/spec.md | Journal Entry Schema: canonical Draft 2020-12 schema, closed objects, validator/schema corpus agreement, byte-identical draft | --- | D11 | openspec/schemas/effects-journal-entry.schema.json, skills/shared/effects_journal.py | skills/tests/shared/test_effects_journal_schema_copies.py, skills/tests/shared/test_effects_journal_schema_corpus.py, skills/tests/shared/test_effects_journal_entries.py | pass: schema_copies 4, schema_corpus 52, entries 67 |
+| effects-journal.11 | specs/effects-journal/spec.md | State Artifact Registration: inventory row, scoped authority, rehydration order unchanged, `application_journal` mapping, index link | --- | D13 | docs/guides/state-artifacts.md, docs/guides/effects-journal.md, docs/guides/documentation.md | skills/tests/state-artifacts/test_effects_journal_row.py | pass: effects_journal_row 8 |
+| effects-journal.12 | specs/effects-journal/spec.md | Effect Wrapper: `run_effect` executes at most once per call, holds the effect lock, records `completed`/`failed` | --- | D6 | skills/shared/effects_journal.py | skills/tests/shared/test_effects_journal_run_effect.py, skills/tests/shared/test_effects_journal_fault_injection.py | pass: run_effect 15, fault_injection 7 |
+| effects-journal.13 | specs/effects-journal/spec.md | Operator Command Line: read-only `status` with exit codes 0/3/4/2 and `--json`; `release` | --- | D14 | skills/shared/effects_journal.py | skills/tests/shared/test_effects_journal_cli.py | pass: cli 27 |
 
 ## Design Decision Trace
 
 | Decision | Rationale | Implementation | Why This Approach |
 |----------|-----------|----------------|-------------------|
-| D1 | Append-only event log, state by fold | --- | Never rewrites history; merges mechanically |
-| D2 | Key = SHA-256 of the canonical tuple | --- | Deterministic, no wall clock, payload never stored |
-| D3 | `EffectScope` shares the queue projection's transition identity | --- | One definition of "which transition" for ri-05 |
-| D4 | Host-local flock as positive liveness evidence | --- | Roadmap forbids heartbeat/TTL death inference |
-| D5 | Explicit registry, stricter policy wins, unknown fails closed | --- | Policy loosening never applies retroactively |
-| D6 | `resolve_interrupted` decides, `run_effect` acts | --- | Resolution can never execute an effect |
-| D7 | Torn tail skipped, all other corruption fails closed | --- | Only a partial last append can be torn |
-| D8 | `merge=union` plus conservative fold | --- | Parallel branches merge without conflict |
-| D9 | Quarantine durable first; park via `runner.py escalate` | --- | No new park kind or schema change |
-| D10 | Bounded entries, code-only errors | --- | No transcripts or tokens in a tracked file |
-| D11 | Canonical schema, stdlib validator, shared corpus | --- | Dependency-free in consumer installs |
-| D12 | Observer seam instead of a coordinator projection | --- | Coordinator stays optional and one-way |
-| D13 | Guide row plus a dedicated guide | --- | Rehydration steps stay pinned |
-| D14 | Minimal `status`/`release` CLI | --- | Inspect and unblock without hand edits |
+| D1 | Append-only event log, state by fold | `_fold_bytes`/`_next_state` fold events in file order; `_write` appends one fsynced line under the append lock | Never rewrites history; merges mechanically |
+| D2 | Key = SHA-256 of the canonical tuple | `operation_digest`, `effect_key`, `_canonical_json`; floats rejected in `_check_payload_value` | Deterministic, no wall clock, payload never stored |
+| D3 | `EffectScope` shares the queue projection's transition identity | `EffectScope.from_loop_state` (read-only) and `EffectScope.standalone` | One definition of "which transition" for ri-05 |
+| D4 | Host-local flock as positive liveness evidence | Journal-wide non-blocking `flock` held from `begin` to `complete`/`fail`; lock files under `<git-dir>/effects-journal/` named by the journal's realpath hash | Roadmap forbids heartbeat/TTL death inference |
+| D5 | Explicit registry, stricter policy wins, unknown fails closed | `ReplayPolicy` IntEnum, immutable `EffectKindRegistry`, `DEFAULT_REGISTRY`; `_decide` applies max(recorded, current) | Policy loosening never applies retroactively |
+| D6 | `resolve_interrupted` decides, `run_effect` acts | `resolve_interrupted`/`_decide` append only `completed` or `quarantined`; `run_effect` restarts via `_restart` and executes once | Resolution can never execute an effect |
+| D7 | Torn tail skipped, all other corruption fails closed | Torn tail skipped with `torn_tail` and cut back with `ftruncate` on the next write; any other bad line raises `JournalCorrupt` | Only a partial last append can be torn |
+| D8 | `merge=union` plus conservative fold | `.gitattributes` union rule; fold ignores identical duplicates, `completed` absorbs, other illegal sequences quarantine | Parallel branches merge without conflict |
+| D9 | Quarantine durable first; park via `runner.py escalate` | Quarantine line fsynced before `park`; `effects_park.park_on_quarantine` runs `runner.py escalate` | No new park kind or schema change |
+| D10 | Bounded entries, code-only errors | `_validate_entry`, `_check_result`, `_check_error`, `_encode_entry` (4096 bytes), `JournalFull` at 2000 lines | No transcripts or tokens in a tracked file |
+| D11 | Canonical schema, stdlib validator, shared corpus | `openspec/schemas/effects-journal-entry.schema.json`; corpus test runs both validators | Dependency-free in consumer installs |
+| D12 | Observer seam instead of a coordinator projection | `on_append` observer called after the append lock is released; failures become `observer_failed` warnings | Coordinator stays optional and one-way |
+| D13 | Guide row plus a dedicated guide | Inventory row and "Effect resolution" section in `state-artifacts.md`; `docs/guides/effects-journal.md` | Rehydration steps stay pinned |
+| D14 | Minimal `status`/`release` CLI | `main` with `status` and `release` subcommands (`python3 skills/shared/effects_journal.py`) | Inspect and unblock without hand edits |
 
 ## Coverage Summary
 
 - **Requirements traced**: 13/13
 - **Tests mapped**: 13 requirements have at least one planned test
-- **Evidence collected**: 0/13 requirements have pass/fail evidence
-- **Gaps identified**: ---
+- **Evidence collected**: 13/13 requirements have pass evidence (`python3 -m pytest` per test file from `skills/`)
+- **Gaps identified**: `openspec validate --strict` not run (OpenSpec CLI not installed in the implementation environment)
 - **Deferred items**: ---
