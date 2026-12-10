@@ -62,3 +62,15 @@ IMPLEMENT and IMPL_ITERATE ran inline (`phase_fallback_inline`, no dispatch tool
 
 ### Context
 Local gates: the change's new tests, the audit-choices and shared suites, merge-pull-requests tests (run in a separate session because of a conftest plugin clash when combined), the openspec path-stability and CI-coverage guards, ruff on touched Python and `openspec validate --strict`. PLAN_REVIEW, IMPL_REVIEW and VAL_REVIEW had no second vendor lane, so no cross-vendor review of this change happened before the PR.
+
+---
+
+## Phase: Submit PR (2026-12-10)
+
+**Agent**: claude_code | **Session**: N/A
+
+### Decisions
+1. **Resume from a self-inflicted ESCALATE** — The first SUBMIT_PR transition ran before `validation-report.md` and the VALIDATE `passed` record existed, so the goal gate refused it. The report was written, the change was declared non-deployable (every changed path is skills/openspec/docs), VALIDATE was recorded, and `escalate_resume` was answered under the same roadmap-altitude approval. The goal gate then passed on its own evidence.
+
+### Context
+`context-drift-gate` failed on the first PR head because the skill-workflow decision index had not been regenerated for this session-log; `make decisions` fixed it.
