@@ -6,7 +6,12 @@ Sizes follow the plan-feature sizing table. TDD ordering: every test task preced
 implementation task it verifies, and that task depends on it. Spec scenario references name
 `<capability> / "<scenario>"` in `specs/`; design decisions reference `design.md`. No task
 is XL. One task is L (3.6) and is kept whole for the reason recorded in `design.md` under
-"Task sizing notes". Tests locate this change's files with `change_dir()`, never a literal
+"Task sizing notes".
+
+Revision 2 (Jan's answer to Q1, design D14) added the work tracker port: tasks 1.8 to
+1.10, 4.4, 4.5, 4.7, 6.4, 7.3 and Phase 8. Phase 4 and Phase 7 were renumbered where
+tasks were inserted. Phase 8 is numbered last so that no other id moved; it runs beside
+Phases 2 and 3 and before Phase 4, as its dependencies say. Tests locate this change's files with `change_dir()`, never a literal
 `openspec/changes/team-work-queue/` path.
 
 ## Status
@@ -37,9 +42,10 @@ is XL. One task is L (3.6) and is kept whole for the reason recorded in `design.
       **Dependencies**: 1.1
 - [ ] Checkpoint: run tests, review diff, verify scope
 - [ ] 1.4 Extend `skills/tests/roadmap-runtime/test_dispatch_schema_parity.py`: an attempt
-      carrying a valid `queue_claim` validates, a malformed one is rejected, every existing
-      attempt fixture still validates (S)
-      **Spec scenarios**: roadmap-orchestration / "Unrestricted preparation is unchanged"
+      carrying a valid `queue_claim` validates, one with a non-UUID claim reference plus a
+      `tracker` id validates, a malformed one is rejected, every existing attempt fixture
+      still validates (S)
+      **Spec scenarios**: roadmap-orchestration / "Unrestricted preparation is unchanged", "A claim from another tracker is recorded" (schema half)
       **Contracts**: contracts/schemas/delegated-dispatch-attempt.queue-claim.schema.json
       **Design decisions**: D11
       **Dependencies**: none
@@ -59,6 +65,22 @@ is XL. One task is L (3.6) and is kept whole for the reason recorded in `design.
       operation carrying its `x-traceability` block (S)
       **Contracts**: contracts/openapi/work-queue.team-queue.yaml
       **Dependencies**: none
+- [ ] Checkpoint: run tests, review diff, verify scope
+- [ ] 1.8 Write `skills/tests/roadmap-runtime/test_work_tracker_contract.py`: the promoted
+      stub is byte-identical to the draft under this change's `contracts/interfaces/`, it
+      parses, `WorkTracker` declares exactly `tracker_id`, `publish`, `ready`, `claim`,
+      `claims_of`, `release`, the docstring lists rules R1 to R8 (S)
+      **Spec scenarios**: roadmap-orchestration / "A claim carries locators only" (declared fields half)
+      **Contracts**: contracts/interfaces/work_tracker.pyi
+      **Design decisions**: D14
+      **Dependencies**: none
+- [ ] 1.9 Promote `work_tracker.pyi` to
+      `openspec/contracts/roadmap-orchestration/interfaces/` (XS)
+      **Contracts**: contracts/interfaces/work_tracker.pyi
+      **Dependencies**: 1.8
+- [ ] 1.10 Register the `interfaces/` sub-path with its `work_tracker.pyi` row in
+      `openspec/contracts/README.md` (XS)
+      **Dependencies**: 1.9
 - [ ] Checkpoint: run tests, review diff, verify scope
 
 ## Phase 2: Projector (`wp-projector`)
@@ -123,8 +145,9 @@ is XL. One task is L (3.6) and is kept whole for the reason recorded in `design.
 - [ ] Checkpoint: run tests, review diff, verify scope
 - [ ] 2.13 Write `skills/tests/autopilot-roadmap/test_prepare_item_restriction.py`:
       restriction prepares exactly the named item with its `queue_claim`, a non-ready named
-      item prepares nothing, an unrestricted call writes no `queue_claim` (S)
-      **Spec scenarios**: roadmap-orchestration / "A claimed entry prepares exactly its item", "A restricted item that is not ready is not dispatched", "Unrestricted preparation is unchanged"
+      item prepares nothing, a claim with a non-UUID reference plus a tracker id is
+      recorded as given, an unrestricted call writes no `queue_claim` (S)
+      **Spec scenarios**: roadmap-orchestration / "A claimed entry prepares exactly its item", "A restricted item that is not ready is not dispatched", "A claim from another tracker is recorded", "Unrestricted preparation is unchanged"
       **Contracts**: contracts/schemas/delegated-dispatch-attempt.queue-claim.schema.json
       **Design decisions**: D11
       **Dependencies**: 1.5
@@ -234,46 +257,74 @@ is XL. One task is L (3.6) and is kept whole for the reason recorded in `design.
       `skills/coordination-bridge/scripts/coordination_bridge.py` (M)
       **Dependencies**: 4.1
 - [ ] 4.3 Extend `test_work_queue_projection_invariant.py`: `entry_key`, `roadmap_id`,
-      `item_id`, `task_id` are exempt locators; two mutation cases prove a read of
-      `state` or `rank` off a claim result still fails (S)
+      `item_id`, `task_id`, `claim_ref` are exempt locators; two mutation cases prove a
+      read of `state` or `rank` off a claim result still fails (S)
       **Spec scenarios**: supervise / "Team mode draws from one queue across roadmaps" (locator rule)
       **Design decisions**: D11
       **Dependencies**: none
 - [ ] Checkpoint: run tests, review diff, verify scope
-- [ ] 4.4 Write queue-mode tests for publication in
-      `skills/tests/supervise/test_execution_queue_mode.py`: reconcile precedes claiming,
-      publication follows a commit, transport failure reports `Degraded: team-queue`
-      with no fallback, solo mode imports no team-queue helper, `--from-queue` opts in (M)
-      **Spec scenarios**: supervise / "Canonical transitions are published after commit", "An unreachable coordinator stops queue mode", "Solo mode is unchanged", "Solo mode opts in explicitly"
-      **Design decisions**: D4, D11, D13
-      **Dependencies**: 4.2
-- [ ] 4.5 Implement queue-mode detection plus the commit-then-publish step in
-      `skills/supervise/scripts/execution.py` (M)
-      **Dependencies**: 4.4, 2.10
+- [ ] 4.4 Write `skills/tests/coordination-bridge/test_team_queue_tracker.py` over stubbed
+      bridge helpers: `resolve()` returns the adapter by default, `publish` sends the stored
+      head as the expected head, `stale_projection_base` becomes `stale_base` with no
+      retry, a helper transport failure raises `TrackerUnavailable` from each of the five
+      methods, `claim_ref` is the row id, `ready` returns unclaimed `ready` entries by
+      rank (M)
+      **Spec scenarios**: coordination-bridge / "The coordinator adapter is the default tracker", "Publication supplies the stored head", "A refused base is reported for one retry", "A transport failure is raised as tracker unavailable"
+      **Contracts**: contracts/interfaces/work_tracker.pyi, contracts/openapi/work-queue.team-queue.yaml
+      **Design decisions**: D14
+      **Dependencies**: 4.2, 8.2
+- [ ] 4.5 Implement `CoordinatorQueueTracker` in
+      `skills/coordination-bridge/scripts/team_queue_tracker.py` over the four bridge
+      helpers (S)
+      **Dependencies**: 4.4
 - [ ] Checkpoint: run tests, review diff, verify scope
-- [ ] 4.6 Write queue-mode tests for claiming: the prepared item is the claimed entry's,
-      a not-ready entry is released, an unapproved roadmap is released without `prepare`,
-      the attempt carries `queue_claim` (M)
+- [ ] 4.6 Write queue-mode tests for publication in
+      `skills/tests/supervise/test_execution_queue_mode.py`, against an injected tracker:
+      publish precedes claiming, publication follows a commit, `stale_base` leads to one
+      re-derive plus republish, `TrackerUnavailable` reports `Degraded: team-queue` with no
+      fallback, solo mode imports neither port nor adapter, `--from-queue` opts in (M)
+      **Spec scenarios**: supervise / "Canonical transitions are published after commit", "An unreachable coordinator stops queue mode", "Solo mode is unchanged", "Solo mode opts in explicitly"
+      **Design decisions**: D4, D11, D13, D14
+      **Dependencies**: 4.5, 8.4
+- [ ] 4.7 Write `skills/tests/supervise/test_execution_tracker_substitution.py`: a full
+      queue-mode cycle with `ReferenceTracker` injected prepares the same items in the same
+      order as with `CoordinatorQueueTracker` over stubbed helpers, attempts record the
+      substituted tracker's id with its non-UUID claim reference, no coordinator
+      team-queue call is made, an AST check finds no bridge team-queue helper or route
+      name in `execution.py` or `orchestrator.py` (M)
+      **Spec scenarios**: roadmap-orchestration / "A second implementation is substituted without changing queue code", "Queue code reaches the tracker only through the port"; supervise / "Queue mode runs unchanged against a substituted tracker"
+      **Contracts**: contracts/interfaces/work_tracker.pyi
+      **Design decisions**: D11, D14
+      **Dependencies**: 4.5, 8.4
+- [ ] 4.8 Implement queue-mode detection plus the commit-then-publish step in
+      `skills/supervise/scripts/execution.py`, taking the tracker by injection with
+      `work_tracker.resolve()` as the fallback (M)
+      **Dependencies**: 4.6, 4.7, 2.10
+- [ ] Checkpoint: run tests, review diff, verify scope
+- [ ] 4.9 Write queue-mode tests for claiming, against an injected tracker: the prepared
+      item is the claimed entry's, a not-ready entry is released, an unapproved roadmap is
+      released without `prepare`, the attempt carries `queue_claim` (M)
       **Spec scenarios**: supervise / "Team mode draws from one queue across roadmaps", "A claim that is not ready in git is released", "An unapproved roadmap is never prepared from a claim"
       **Contracts**: contracts/schemas/delegated-dispatch-attempt.queue-claim.schema.json
       **Design decisions**: D11
-      **Dependencies**: 4.5, 2.14
-- [ ] 4.7 Implement the claim, re-derive, gate-check, `prepare` step, passing
-      `only_item_ids` / `queue_claim` through `ExecutionAdapter.prepare` (M)
-      **Dependencies**: 4.6
-- [ ] 4.8 Write the own-claim resume test: a claimed entry with no bound attempt is
-      resumed before any new claim (S)
+      **Dependencies**: 4.8, 2.14
+- [ ] 4.10 Implement the claim, re-derive, gate-check, `prepare` step through the tracker,
+      passing `only_item_ids` / `queue_claim` through `ExecutionAdapter.prepare` (M)
+      **Dependencies**: 4.9
+- [ ] 4.11 Write the own-claim resume test: a claim from `claims_of` with no bound attempt
+      is resumed before any new claim (S)
       **Spec scenarios**: supervise / "Own claims are resumed before new claims"
       **Design decisions**: D10
-      **Dependencies**: 4.7
-- [ ] 4.9 Implement own-claim resume at the start of the claim loop (S)
-      **Dependencies**: 4.8
-- [ ] 4.10 Update the `execute` verb in `skills/supervise/SKILL.md` for queue mode
-      (activation, steps, degraded behavior, `--from-queue`) (S)
-      **Dependencies**: 4.9
-- [ ] 4.11 Update `skills/autopilot-roadmap/SKILL.md`: team-mode publication, the claim
+      **Dependencies**: 4.10
+- [ ] 4.12 Implement own-claim resume at the start of the claim loop (S)
+      **Dependencies**: 4.11
+- [ ] Checkpoint: run tests, review diff, verify scope
+- [ ] 4.13 Update the `execute` verb in `skills/supervise/SKILL.md` for queue mode
+      (activation, steps, degraded behavior, `--from-queue`, the tracker it uses) (S)
+      **Dependencies**: 4.12
+- [ ] 4.14 Update `skills/autopilot-roadmap/SKILL.md`: team-mode publication, the claim
       loop, the note that another roadmap's item may be claimed first (S)
-      **Dependencies**: 4.9
+      **Dependencies**: 4.12
 - [ ] Checkpoint: run tests, review diff, verify scope
 
 ## Phase 5: Simulation (`wp-simulation`)
@@ -312,13 +363,20 @@ is XL. One task is L (3.6) and is kept whole for the reason recorded in `design.
 - [ ] 6.3 Update the `supervise` / `autopilot-roadmap` team-mode cells of
       `docs/guides/multiplayer-collaboration.md`; keep its guard test green (XS)
       **Dependencies**: none
+- [ ] 6.4 Add a "Work tracker port" section to
+      `docs/guides/work-queue-truth-projection.md`: the five methods, rules R1 to R8, the
+      shipped adapter, the steps to add a tracker, the shape changes the port does not
+      absorb (S)
+      **Contracts**: contracts/interfaces/work_tracker.pyi
+      **Design decisions**: D14
+      **Dependencies**: 6.1
 - [ ] Checkpoint: run tests, review diff, verify scope
 
 ## Phase 7: Integration (`wp-integration`)
 
 - [ ] 7.1 Merge the package worktrees into the feature branch, resolving nothing by hand
       that a package owns (S)
-      **Dependencies**: 1.7, 2.15, 3.18, 4.11, 5.4, 6.3
+      **Dependencies**: 1.10, 2.15, 3.18, 4.14, 5.4, 6.4, 8.4
 - [ ] 7.2 Write the end-to-end rebuild test: real projector output from a two-principal
       fixture repository reconciled into PostgreSQL, rows deleted, reconciled again,
       listings equal; then claim order equals projected rank (M)
@@ -326,11 +384,50 @@ is XL. One task is L (3.6) and is kept whole for the reason recorded in `design.
       **Contracts**: contracts/schemas/team-queue-projection.schema.json, contracts/openapi/work-queue.team-queue.yaml
       **Design decisions**: D2, D5, D8, D10
       **Dependencies**: 7.1
+- [ ] 7.3 Write `agent-coordinator/tests/e2e/test_team_queue_tracker_conformance.py`: the
+      port's conformance cases run against `CoordinatorQueueTracker` bound to the
+      PostgreSQL-backed coordinator; fix any adapter finding in its owning files (M)
+      **Spec scenarios**: coordination-bridge / "The adapter passes conformance against the coordinator"; roadmap-orchestration / "Every tracker passes one conformance suite"
+      **Contracts**: contracts/interfaces/work_tracker.pyi
+      **Design decisions**: D14
+      **Dependencies**: 7.1
 - [ ] Checkpoint: run tests, review diff, verify scope
-- [ ] 7.3 Run the unmodified pre-existing suites named in design D13, the full
+- [ ] 7.4 Run the unmodified pre-existing suites named in design D13, the full
       `agent-coordinator` suite, the full `skills` suite; record results (S)
-      **Dependencies**: 7.2
-- [ ] 7.4 Run `openspec validate team-work-queue --strict`, the work-package validator,
+      **Dependencies**: 7.2, 7.3
+- [ ] 7.5 Run `openspec validate team-work-queue --strict`, the work-package validator,
       the architecture parallel-zone check; fix findings (S)
-      **Dependencies**: 7.3
+      **Dependencies**: 7.4
+- [ ] Checkpoint: run tests, review diff, verify scope
+
+## Phase 8: Work tracker port (`wp-tracker-port`)
+
+Runs beside Phases 2 and 3; Phase 4 depends on it.
+
+- [ ] 8.1 Write `skills/tests/roadmap-runtime/test_work_tracker_port.py`: the module's
+      names plus signatures equal the promoted stub's, `ReadyEntry` / `ClaimedEntry` are
+      frozen with only the declared locator fields, `queue_claim()` validates against the
+      attempt schema with a non-UUID reference, `resolve()` builds a table row lazily,
+      an unknown id raises `unknown_work_tracker` with no fallback, a fresh interpreter
+      that imports the module has loaded no bridge or adapter module (S)
+      **Spec scenarios**: roadmap-orchestration / "A claim carries locators only", "An unknown tracker fails closed", "Importing the port loads no adapter", "Adding a tracker touches only the adapter and the tracker table"
+      **Contracts**: contracts/interfaces/work_tracker.pyi, contracts/schemas/delegated-dispatch-attempt.queue-claim.schema.json
+      **Design decisions**: D14
+      **Dependencies**: 1.5, 1.9
+- [ ] 8.2 Implement `skills/roadmap-runtime/scripts/work_tracker.py`: the `WorkTracker`
+      protocol, its value types, `TrackerUnavailable`, the tracker table with `resolve()` (S)
+      **Dependencies**: 8.1
+- [ ] Checkpoint: run tests, review diff, verify scope
+- [ ] 8.3 Write `skills/tests/roadmap-runtime/test_work_tracker_conformance.py`: every
+      conformance case passes for `ReferenceTracker`; deliberately broken trackers (claims
+      out of rank order, claims a non-ready entry, lets a claim lapse, returns an empty
+      list when unreachable, `ready` that claims) each fail the case naming their rule (M)
+      **Spec scenarios**: roadmap-orchestration / "Every tracker passes one conformance suite", "A tracker that orders work itself fails conformance", "Tracker unavailability is one bounded error", "Readiness lookahead claims nothing"
+      **Contracts**: contracts/interfaces/work_tracker.pyi, contracts/schemas/team-queue-projection.schema.json
+      **Design decisions**: D14
+      **Dependencies**: 8.2, 1.2
+- [ ] 8.4 Implement `skills/roadmap-runtime/scripts/work_tracker_conformance.py`: one case
+      function per rule R1 to R8 over a tracker factory, with the in-memory
+      `ReferenceTracker` they are written against (M)
+      **Dependencies**: 8.3
 - [ ] Checkpoint: run tests, review diff, verify scope

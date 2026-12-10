@@ -2,7 +2,7 @@
 
 ### Requirement: Queue-Drawn Roadmap Execution
 
-In queue mode the supervise `execute` path SHALL publish the team-queue projection after canonical state is committed and SHALL obtain work by claiming team-queue entries instead of selecting a per-roadmap ready batch. Queue mode SHALL be active when the ownership mode is `team` and the coordinator offers queue work, or when the operator passes `--from-queue`. From a claim the supervisor MUST use only the entry key, roadmap id, item id, change id and task id as locators; it MUST re-derive the entry from a fresh local projection and proceed only when that state is `ready`, and it MUST then run the item through the existing roadmap approval check and the delegated prepare, child-start and apply lifecycle, recording the claim on the attempt. The supervisor MUST NOT read phase, status, state, rank or any other execution fact from a claim result, and MUST NOT complete a queue entry directly.
+In queue mode the supervise `execute` path SHALL publish the team-queue projection after canonical state is committed and SHALL obtain work by claiming team-queue entries instead of selecting a per-roadmap ready batch. It SHALL publish, claim, list its own claims and release only through one work tracker, obtained once per run from the work tracker port or injected by the caller, and MUST NOT call a coordinator team-queue route or bridge helper directly. Queue mode SHALL be active when the ownership mode is `team` and the coordinator offers queue work, or when the operator passes `--from-queue`. From a claim the supervisor MUST use only the entry key, roadmap id, item id, change id and task id as locators; it MUST re-derive the entry from a fresh local projection and proceed only when that state is `ready`, and it MUST then run the item through the existing roadmap approval check and the delegated prepare, child-start and apply lifecycle, recording the claim on the attempt. The supervisor MUST NOT read phase, status, state, rank or any other execution fact from a claim result, and MUST NOT complete a queue entry directly.
 
 #### Scenario: Team mode draws from one queue across roadmaps
 
@@ -35,7 +35,7 @@ In queue mode the supervise `execute` path SHALL publish the team-queue projecti
 
 #### Scenario: An unreachable coordinator stops queue mode
 
-- **WHEN** queue mode is active and reconciliation or claiming fails for transport reasons
+- **WHEN** queue mode is active and the work tracker raises `TrackerUnavailable` while publishing or claiming
 - **THEN** the supervisor SHALL report `Degraded: team-queue` and stop
 - **AND** it SHALL NOT fall back to per-roadmap direct dispatch
 
@@ -43,7 +43,7 @@ In queue mode the supervise `execute` path SHALL publish the team-queue projecti
 
 - **GIVEN** one human principal and no `--from-queue` flag
 - **WHEN** the supervisor executes
-- **THEN** it SHALL make no team-queue call and import no team-queue helper
+- **THEN** it SHALL make no team-queue call and import neither the work tracker port nor any tracker adapter
 - **AND** batch selection, prompts and gates SHALL be identical to the behavior before this change
 
 #### Scenario: Solo mode opts in explicitly
@@ -51,3 +51,10 @@ In queue mode the supervise `execute` path SHALL publish the team-queue projecti
 - **GIVEN** one human principal
 - **WHEN** the operator passes `--from-queue`
 - **THEN** the supervisor SHALL use queue mode with every entry attributed to the sole principal and no additional prompt
+
+#### Scenario: Queue mode runs unchanged against a substituted tracker
+
+- **GIVEN** queue mode and a work tracker other than the coordinator adapter injected into the supervisor
+- **WHEN** the supervisor executes
+- **THEN** it SHALL publish, resume its own claims, claim, re-derive, check approval and prepare exactly as it does with the default tracker
+- **AND** it SHALL make no coordinator team-queue call

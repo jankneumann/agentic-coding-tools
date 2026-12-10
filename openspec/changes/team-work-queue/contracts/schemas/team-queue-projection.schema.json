@@ -145,7 +145,13 @@
             }
           }
         },
-        "queue_claim_task_id": { "type": "string", "format": "uuid" }
+        "queue_claim_task_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "description": "The opaque claim reference recorded as queue_claim.task_id on the unresolved attempt. The coordinator adapter supplies a work_queue row id (a UUID); the projection does not require that form (design D14)."
+        }
       },
       "allOf": [
         {

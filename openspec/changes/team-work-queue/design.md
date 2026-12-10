@@ -3,6 +3,8 @@
 > Change ID: `team-work-queue` · Roadmap item `multiplayer-collaboration/ri-08`
 > Selected approach: git-derived desired set, set-reconciled into the coordinator
 > (provisional, see `proposal.md`).
+> Revision 2 (2026-12-10): Jan answered Q1. The tracker and dispatcher the always-on
+> roadmap will build sit behind a work tracker port (D14); nothing here waits for them.
 
 ## Context
 
@@ -33,10 +35,12 @@ roadmap.yaml + checkpoint.json + owners.yaml + queue-policy.yaml   (git, at one 
         │  team_queue.py project   (pure, deterministic)
         ▼
 team-queue projection document
-        │  POST /work/team-queue/reconcile   (atomic, compare-and-swap)
+        │  WorkTracker.publish   (the port, D14)
+        │    shipped adapter: POST /work/team-queue/reconcile   (atomic, compare-and-swap)
         ▼
 work_queue rows (task_type = roadmap_item) + team_queue_entries
-        │  POST /work/claim   (locators only)
+        │  WorkTracker.claim   (locators only)
+        │    shipped adapter: POST /work/claim
         ▼
 claimant re-derives the entry from git, then prepare → child-start → apply
         │
@@ -52,7 +56,8 @@ component that enforces them:
 
 | Capability | Requirements added |
 |---|---|
-| `roadmap-orchestration` | Team Queue Projection, Team Queue Entry State, Owned Queue Priority Policy, Policy Rank Computation, Queue Claim Binding |
+| `roadmap-orchestration` | Team Queue Projection, Team Queue Entry State, Owned Queue Priority Policy, Policy Rank Computation, Queue Claim Binding, Work Tracker Port |
+| `coordination-bridge` | Coordinator Work Tracker Adapter |
 | `agent-coordinator` | Team Queue Reconciliation, Team Queue Claim Ordering, Team Queue Claim Lifecycle, Team Queue Listing, Team Queue Transport Parity |
 | `supervise` | Queue-Drawn Roadmap Execution |
 | `multiplayer-simulation` | Shared Queue Scenario |
@@ -94,7 +99,7 @@ Each entry:
 | `rank` | dense integer from 0 over non-terminal entries, absent on terminal entries |
 | `serial_group` | opaque id shared by entries that must not run concurrently, or `null` |
 | `eligibility` | `{implementer: "queue"}` in this change |
-| `queue_claim_task_id` | the claim recorded on the unresolved attempt, when `state` is `in_flight` and the attempt came from the queue |
+| `queue_claim_task_id` | the opaque claim reference recorded on the unresolved attempt, when `state` is `in_flight` and the attempt came from the queue (a `work_queue` row id from the shipped adapter; not required to be a UUID, D14) |
 
 The document contains no timestamp, hostname, absolute path or coordinator-derived value.
 The output is rendered with sorted keys and compact separators, as the resolver does, so
@@ -387,30 +392,40 @@ ids are a hash of the sorted member entry keys.
 
 Queue mode is on when `ctx.mode == "team"` and the coordinator reports `CAN_QUEUE_WORK`,
 or when `--from-queue` is passed. In solo mode without the flag, none of the code below
-runs and no helper is imported (the pattern the phase publisher uses).
+runs and neither the port nor an adapter is imported (the pattern the phase publisher
+uses).
+
+Queue mode talks to the queue through one `WorkTracker` value (D14), called `tracker`
+below. `ExecutionAdapter` already receives its host and liveness operations by
+injection; the tracker is one more injected collaborator, and when none is injected the
+queue-mode entry point calls `work_tracker.resolve()` once. `execution.py` names no
+bridge team-queue helper and no route.
 
 `/supervise execute` in queue mode:
 
 1. Rehydrate as today. Step 8 ("rebuild projections") now includes: run
-   `team_queue.py project --for-publish`, then `try_reconcile_team_queue(document)`.
-2. If the coordinator is unreachable or reconcile fails, report `Degraded: team-queue`
-   and stop. Queue mode does not fall back to direct per-roadmap dispatch: two
-   supervisors doing that at once is the duplicate dispatch the queue exists to prevent.
-3. Resume own claims: for each entry from `try_list_team_queue(claimed_by=self)` that has
+   `team_queue.py project --for-publish`, then `tracker.publish(document)`. On an
+   outcome with reason `stale_base`, fetch, re-derive and publish once more.
+2. If the tracker raises `TrackerUnavailable`, or a publish is not accepted, report
+   `Degraded: team-queue` with the reason and stop. Queue mode does not fall back to
+   direct per-roadmap dispatch: two supervisors doing that at once is the duplicate
+   dispatch the queue exists to prevent.
+3. Resume own claims: for each claim from `tracker.claims_of(claimant=self)` that has
    no canonical attempt bound to it, continue at step 5 with that claim.
-4. Claim: `try_claim_team_queue_entry()` (a `get_work` call with
-   `task_types=["roadmap_item"]`) up to the existing concurrency cap.
-5. **Re-derive, never trust.** Take only `entry_key`, `roadmap_id`, `item_id`,
-   `change_id` and `task_id` from the claim. Look the entry up in a fresh local
-   projection. If its state is not `ready`, release the claim through the bridge and go
-   to step 4.
+4. Claim: `tracker.claim(claimant=self)` up to the existing concurrency cap.
+5. **Re-derive, never trust.** A `ClaimedEntry` has only `entry_key`, `roadmap_id`,
+   `item_id`, `change_id`, `claim_ref`, `tracker` and `claimed_by`; there is nothing
+   else on it to trust. Look the entry up in a fresh local projection. If its state is
+   not `ready`, `tracker.release(claim, reason=...)` and go to step 4.
 6. Run the roadmap's `gate-check`, then `ExecutionAdapter.prepare(...,
-   only_item_ids=[item_id], queue_claim={task_id, entry_key, claimed_by})`. `prepare`
-   passes both through to `prepare_delegated_batch`, which restricts the ready list to
-   those items and stamps `queue_claim` on the attempt record.
+   only_item_ids=[item_id], queue_claim=claim.queue_claim())`. `prepare` passes both
+   through to `prepare_delegated_batch`, which restricts the ready list to those items
+   and stamps `queue_claim` (`task_id` is the claim reference, plus `entry_key`,
+   `claimed_by` and `tracker`) on the attempt record.
 7. Commit the checkpoint transition, then publish again (the entry becomes `in_flight`).
 8. Launch, child lifecycle, collect and apply: unchanged. After apply and its commit,
-   publish again; reconcile moves the row to `completed`, `failed`, or back to `ready`.
+   publish again; the tracker moves the entry to `completed`, `failed`, or back to
+   `ready`.
 
 `/autopilot-roadmap` in queue mode records its roadmap approval as today, publishes, and
 then runs the same loop. It no longer walks only its own roadmap's ready list; the
@@ -419,9 +434,10 @@ what is claimed first. Its SKILL.md states this, because an operator who invokes
 roadmap A in a team repository may see an agent pick up an item of roadmap B first.
 
 **Invariant test.** `test_work_queue_projection_invariant.py` exempts `change_id` as a
-locator. `entry_key`, `roadmap_id`, `item_id` and `task_id` join that exemption; a read
-of `state`, `rank`, `hold_reason`, phase or status off a claim result still fails, and
-two mutation cases pin it.
+locator. `entry_key`, `roadmap_id`, `item_id`, `task_id` and `claim_ref` join that
+exemption; a read of `state`, `rank`, `hold_reason`, phase or status off a claim result
+still fails, and two mutation cases pin it. The port's value types make the same rule
+structural: those fields do not exist on a `ClaimedEntry`.
 
 ### D12. Simulation scenario
 
@@ -448,26 +464,171 @@ Three independent guarantees:
   pre-change function for any `work_queue` content (D10). A property test generates
   random ordinary rows and compares the two functions.
 - **Skills.** A test asserts that, with one human principal and no flag, a full
-  `/supervise execute` dry run imports neither `team_queue` nor the bridge's team-queue
-  helpers.
+  `/supervise execute` dry run imports none of `team_queue`, `work_tracker`,
+  `team_queue_tracker` or the bridge's team-queue helpers.
 - **Existing suites.** `test_work_queue.py`, `test_work_queue_invariants.py`,
   `test_mcp_work_projection.py` and `test_autopilot_projection_visibility.py` run
   unmodified.
+
+### D14. The work tracker port (Jan's answer to Q1)
+
+Jan's Gate 1 answer to Q1: *"Abstract out dependency, so we can start the work, but can
+quickly adapt if we make changes to the always on tracker"*. The roadmap item listed
+two external prerequisites, the always-on roadmap's `ri-07` (tracker adapter) and
+`ri-08` (dispatcher daemon), both `candidate` with no change folder. This decision
+replaces that ordering dependency with an interface dependency.
+
+**What the two always-on items are.** `ri-07` is described as a work-source adapter
+over the coordinator issue tracker's ready-issues query, yielding dispatchable items
+with dependency-aware, exclusive claiming. `ri-08` is a long-running service that polls
+that adapter on a cadence and wakes headless `/autopilot` or `/autopilot-roadmap`
+sessions under a concurrency cap; in its own words it "reasons about nothing; it only
+wakes sessions". So one of them is a thing the queue *calls* (a tracker: something
+that holds claimable work and hands it out once) and the other is a thing that *calls
+the queue* (a driver: something that decides when a claimer runs).
+
+**Where the seam is.** Between everything that derives or executes work and whatever
+stores and hands it out:
+
+```
+projector (git → document)      claim cycle (/supervise execute, /autopilot-roadmap)
+            │                                    │
+            └──────────────►  WorkTracker  ◄─────┘        ◄── dispatcher daemon (ri-08)
+                                   ▲                           calls ready(), then wakes
+                 ┌─────────────────┴──────────────────┐        a session that claims
+   CoordinatorQueueTracker (this change)     tracker adapter (always-on ri-07, later)
+   over /work/team-queue/* and /work/claim   over whatever the always-on tracker is
+```
+
+One port, not two. A separate "work source" interface was considered and dropped:
+today's sources (`roadmap.yaml` files, read by the projector) are not what the
+always-on roadmap may change, and the projection document (D2) is already the single
+shape work enters in. A separate "dispatcher" interface was considered and dropped:
+the daemon implements nothing the queue calls. It needs one read, `ready()`, to decide
+whether to wake anyone, and that read is on the port.
+
+**The interface.** Contracted in `contracts/interfaces/work_tracker.pyi`; implemented
+in `skills/roadmap-runtime/scripts/work_tracker.py` (standard library only):
+
+| Member | Purpose | Used today by |
+|---|---|---|
+| `publish(document) -> PublishOutcome` | converge the tracker to one projection document | D11 steps 1, 7, 8 |
+| `ready(*, limit) -> Sequence[ReadyEntry]` | claimable entries in claim order; claims nothing | the conformance cases; `ri-08` later |
+| `claim(*, claimant) -> ClaimedEntry \| None` | claim the next entry | D11 step 4 |
+| `claims_of(*, claimant) -> Sequence[ClaimedEntry]` | the claimant's live claims | D11 step 3 |
+| `release(claim, *, reason) -> bool` | give a claim back | D11 step 5 |
+| `resolve(tracker_id=None) -> WorkTracker` | build a tracker from the tracker table | the queue-mode entry point |
+
+Value types are frozen dataclasses of locators (`ReadyEntry`, `ClaimedEntry`) plus
+`PublishOutcome(accepted, reason, report)`. `ClaimedEntry.claim_ref` is opaque and
+tracker-scoped. The one error is `TrackerUnavailable(reason)`. Eight semantic rules
+(R1 to R8 in the stub) say what queue code may rely on: the tracker stores what was
+published and never computes state or rank (R1); `claim` returns the lowest-ranked
+claimable entry (R2); a claim is exclusive and never ends by elapsed time (R3); results
+are locators only (R4); and so on.
+
+`ready()` has no caller among the skills this change ships. It is on the port now
+because the daemon is the one consumer already known, it is a read over the existing
+listing, and adding it later would be the first thing `ri-08` asks for. It is advisory
+by contract (R6): `claim()` is the authority.
+
+**What is deliberately not on the port.** The compare-and-swap head (D5) is the
+coordinator's way of guarding against concurrent publishers; the adapter fetches and
+supplies it. Authorization (D9) is the transport's. Suspect-claim lists, released and
+cancelled keys are in `PublishOutcome.report`, which queue code logs and never branches
+on. The convergence table (D8) and the claim SQL (D10) are how the shipped tracker
+meets R1 to R3, not part of what a tracker must look like.
+
+**The adapter shipped now.** `skills/coordination-bridge/scripts/team_queue_tracker.py`
+defines `CoordinatorQueueTracker` (tracker id `coordinator-work-queue`) over the four
+bridge helpers: `publish` reads the stored head from the listing and reconciles with it
+as the expected head, mapping `stale_projection_base` to the port's reserved
+`stale_base`; `claim` is `get_work` with `task_types=["roadmap_item"]`; `claims_of` and
+`ready` are filtered listings; `release` is the release route. A helper result that
+reports a transport failure becomes `TrackerUnavailable`. The adapter holds no queue
+rule.
+
+"Today's sources" are therefore wired like this: `roadmap.yaml` and the checkpoints
+reach the tracker through the projector's document and `publish`; `/supervise execute`
+and `/autopilot-roadmap` are the two callers of the claim cycle, which holds a
+`WorkTracker` and nothing more specific.
+
+**Selection.** `work_tracker.resolve()` reads a closed tracker table,
+`{tracker_id: (skill scripts directory, module, factory)}`, with one row in this
+change, and imports the adapter module only when called. `DEFAULT_TRACKER` names the
+row used when no id is given. An unknown id fails closed with `unknown_work_tracker`.
+There is no environment variable, no flag and no entry-point discovery: which tracker
+a repository uses is a reviewed, one-line change to a tracked file, not process
+configuration. Tests and the simulation inject a tracker directly.
+
+**Conformance.** `skills/roadmap-runtime/scripts/work_tracker_conformance.py` holds the
+cases for R1 to R8 as plain functions over a tracker factory, with `ReferenceTracker`,
+an in-memory implementation of the port. It ships in the skill payload, not under
+`tests/`, so a tracker written in another skill can run the cases against itself. The
+cases run against `ReferenceTracker` in `wp-tracker-port`, and against
+`CoordinatorQueueTracker` bound to a PostgreSQL-backed coordinator in `wp-integration`.
+`ReferenceTracker` is also the "second implementation" of the substitution test: the
+real claim cycle is run with it injected and must prepare the same attempts.
+
+**How the always-on items plug in later.**
+
+- `ri-07` (tracker adapter) writes a module with a class that satisfies `WorkTracker`,
+  adds one row to the tracker table, and runs the conformance cases against it. If it
+  is to become the default, it changes `DEFAULT_TRACKER`. The projector, the claim
+  cycle, the orchestrator and the coordinator's team-queue surface do not change. If
+  the always-on tracker turns out to *be* the coordinator work queue with more in it,
+  `ri-07` extends `CoordinatorQueueTracker` instead; the port is the same either way.
+- `ri-08` (dispatcher daemon) is a consumer: on its cadence it calls
+  `resolve().ready(limit=cap)` and, when that is non-empty, wakes sessions running
+  `/supervise execute` or `/autopilot-roadmap` with distinct agent ids. Those sessions
+  are the claimers, through the same port. The daemon needs no change in this
+  repository's queue code to do that, and the queue needs no daemon to work.
+
+**What has to change if the tracker's shape changes.**
+
+| If the always-on tracker turns out to... | What changes | What does not |
+|---|---|---|
+| use different routes, a different service or a different transport | the adapter module and one table row | everything else |
+| issue claim ids that are not UUIDs | nothing: `claim_ref` is opaque, and `queue_claim.task_id` and `queue_claim_task_id` are opaque strings in the schemas | |
+| have no atomic set reconcile (per-item upserts only) | the adapter's `publish` converges item by item; rule R1's all-or-nothing case fails conformance until the tracker gains an atomic operation or the adapter serializes publishers itself | the port |
+| need extra inputs to publish (a tenant, a board, a label) | the adapter's constructor, fed by the table row's factory | the port's methods |
+| want to be told when a claim's work finishes | nothing: terminal state arrives through the next `publish` (R1), as it does today | |
+| rank or filter work itself | not supported, on purpose. Order and readiness come from git (D3, D7); a tracker that reorders fails conformance. Allowing it would be a change to D3 and D7 and a new port version | |
+| hand out work that is not a roadmap item (plain issues) | a port version bump: `ReadyEntry` and `ClaimedEntry` are roadmap-item locators today. Out of scope here; `ri-07`'s issue-shaped work would be a second kind added then | the five method names |
+| push instead of being polled | one optional method added to the port; no existing method changes and the version stays | |
+
+Every row but the last three is contained in an adapter. Those three are the cases
+where "adapt quickly" stops being true, and they are named so they are decisions, not
+surprises.
+
+**Port stability.** `TRACKER_PORT_VERSION` is 1. It changes only when an existing
+method's parameters, result type or one of R1 to R8 changes. A test compares the
+runtime module's names and signatures with the promoted stub, so the port cannot drift
+from its contract silently.
+
+**Roadmap consequence.** The `external_depends_on` edges from
+`multiplayer-collaboration/ri-08` to the two always-on items are removed in this
+revision, so the readiness resolver no longer withholds the item. Nothing is added on
+the always-on side: a roadmap item cannot express "implements this interface", so the
+relationship is recorded in this item's rationale and in this decision.
 
 ## Package boundaries and ordering
 
 | Package | Owns | Depends on |
 |---|---|---|
-| `wp-contracts` | the three schemas, the OpenAPI delta, the conformance fixture | none |
+| `wp-contracts` | the three schemas, the work tracker stub, the OpenAPI delta, the conformance fixture | none |
 | `wp-projector` | `team_queue.py`, `queue_policy.py`, `check_queue_policy.py`, `only_item_ids` and `queue_claim` in the orchestrator | `wp-contracts` |
 | `wp-coordinator` | migration, `work_queue.py`, HTTP, MCP, proxy, CLI | `wp-contracts` |
-| `wp-skills` | bridge helpers, `/supervise` execution, both SKILL.md files, the invariant test | `wp-projector`, `wp-coordinator` |
+| `wp-tracker-port` | `work_tracker.py`, `work_tracker_conformance.py` with `ReferenceTracker` | `wp-contracts` |
+| `wp-skills` | bridge helpers, `CoordinatorQueueTracker`, `/supervise` execution, both SKILL.md files, the invariant test | `wp-projector`, `wp-coordinator`, `wp-tracker-port` |
 | `wp-simulation` | the scenario pack and in-memory reference | `wp-projector` |
 | `wp-docs` | the three guides | `wp-contracts` |
-| `wp-integration` | merge, full suites, rebuild-equivalence end to end | all |
+| `wp-integration` | merge, full suites, rebuild-equivalence end to end, port conformance against the real coordinator | all |
 
 `wp-projector` and `wp-coordinator` share no file and meet only at the projection schema
-and the conformance fixture, so they run in parallel.
+and the conformance fixture, so they run in parallel. `wp-tracker-port` runs beside
+them: it touches two new files in `skills/roadmap-runtime/scripts/` that
+`wp-projector` does not own, and depends only on the promoted stub and attempt schema.
 
 ## Task sizing notes
 
@@ -479,8 +640,16 @@ planning rules require:
   table. Its test task (3.5) is split out and table-driven, which is where the risk is.
 
 Queue-mode execution in `execution.py` (D11 steps 1 to 8) would have been a second L
-task. It is split into publication (4.4, 4.5), claim-and-prepare (4.6, 4.7) and own-claim
-resume (4.8, 4.9), each with its own test task.
+task. It is split into publication (4.6, 4.8), claim-and-prepare (4.9, 4.10) and
+own-claim resume (4.11, 4.12), each with its own test task. Phase 4 was renumbered in
+revision 2 when the adapter tasks (4.4, 4.5) and the substitution test (4.7) were
+inserted; no other phase's ids changed, and the port's own tasks are Phase 8 so that
+they did not have to.
+
+The port is small on purpose: 8.2 (the module) is S and 8.4 (the conformance cases with
+the reference tracker) is M. The reference tracker is kept inside the conformance
+module instead of getting its own task because the cases cannot be written or run
+without it.
 
 No task's first line contains "and". Where one artifact has two parts (for example the
 `only_item_ids` and `queue_claim` parameters of one signature change, tested by one test
@@ -503,14 +672,26 @@ task) the task names the single artifact.
   the old function and an advisory latency benchmark. The migration recreates the single
   six-argument overload only, as 037 did.
 - **Policy acceptance is identity-by-metadata.** See D6 limits.
+- **The port is shaped by one real implementation and a guess about the next.** The
+  always-on items have descriptions but no design, so R1 to R8 encode what the queue
+  needs, not what that tracker will find natural. The table in D14 lists the three
+  shape changes the port would not absorb. Mitigation: the port is five methods, and
+  the conformance cases say exactly which promise a new tracker breaks.
+- **A third in-memory implementation.** `ReferenceTracker` (port semantics only) sits
+  beside the simulation's reference of the coordinator rules (D12) and the SQL. It
+  implements R1 to R8 and not the convergence table, and `wp-integration` runs the same
+  port cases against the real coordinator, which is where a disagreement would show.
+- **`ready()` ships without a production caller.** Accepted for the reason in D14; it
+  is covered by the conformance cases so it cannot rot unnoticed.
 - **Migration number collision** with `causal-trace-ids` or any other change in flight.
   The number is chosen when `wp-coordinator` holds `db:migration-slot`.
 
 ## Open questions
 
-Recorded in `proposal.md` under "Open Questions for Jan (assumed defaults)": Q1 external
-dependencies on the always-on roadmap, Q2 canonical ref, Q3 what counts as owner
-acceptance, Q4 strategies, Q5 solo opt-in, Q6 publish and claim authority.
+Q1 (external dependencies on the always-on roadmap) is answered by Jan and settled in
+D14. Still recorded in `proposal.md` under "Open Questions for Jan" as assumed defaults:
+Q2 canonical ref, Q3 what counts as owner acceptance, Q4 strategies, Q5 solo opt-in,
+Q6 publish and claim authority.
 
 Two implementation-level questions are left for the implementing agent to settle and
 record in the session log:

@@ -15,7 +15,22 @@ Contract sub-types evaluated for this change (design decision ids refer to `../d
     `queue_claim` property. It is a fragment: `wp-contracts` merges it into
     `openspec/contracts/roadmap-orchestration/schemas/delegated-dispatch-attempt.schema.json`
     under `properties.queue_claim`. That schema has `additionalProperties: false`, so the
-    attempt cannot carry the property until it is declared there. D11.
+    attempt cannot carry the property until it is declared there. `task_id` is the
+    tracker's opaque claim reference (a UUID from the shipped coordinator adapter, not
+    required to be one) and `tracker` optionally names the adapter, so a different
+    tracker does not force a change to persisted checkpoints. D11, D14.
+- **Interface stub, applicable.** `interfaces/work_tracker.pyi` is the work tracker
+  port: the `WorkTracker` protocol (`publish`, `ready`, `claim`, `claims_of`, `release`),
+  its three value types, its two errors, `resolve()`, and the semantic rules R1 to R8
+  every implementation must meet. It is the seam Jan asked for in his answer to Q1: the
+  queue depends on this interface, this change ships one adapter for it
+  (`CoordinatorQueueTracker`), and the always-on roadmap's tracker adapter (`ri-07`) and
+  dispatcher daemon (`ri-08`) plug in through it. It is hand-written, not generated, and
+  it is a `.pyi` file because the surface is a Python protocol with no wire format of its
+  own; the wire formats behind the shipped adapter stay in the OpenAPI file. Promoted to
+  `openspec/contracts/roadmap-orchestration/interfaces/`, a new sub-path that
+  `wp-contracts` registers in `openspec/contracts/README.md`. A test pins the runtime
+  module to the promoted stub by comparing names and signatures. D14.
 - **OpenAPI, applicable.** `openapi/work-queue.team-queue.yaml` adds
   `POST /work/team-queue/reconcile`, `POST /work/team-queue/release` and
   `GET /work/team-queue`. `wp-contracts` merges it into
@@ -39,11 +54,18 @@ Contract sub-types evaluated for this change (design decision ids refer to `../d
   fixture.
 - **Events, not applicable.** No new event type. Row status changes on `roadmap_item`
   rows raise the existing `coordinator_task` notifications.
+- **Port conformance cases, described but not contracted as a file.** The cases that
+  check R1 to R8 ship as code (`work_tracker_conformance.py` in the roadmap-runtime
+  skill) so a later tracker implementation in any skill can run them against itself.
+  They are distinct from the conformance fixture above: the fixture pins the
+  coordinator's convergence table row by row; the port cases pin only what queue code
+  may rely on from any tracker. D14.
 - **CLI, not contracted.** `team_queue.py` and `check_queue_policy.py` are internal skill
   scripts whose stable output is the projection document itself;
   `coordination-cli work team-queue ...` is covered by the transport-parity requirement.
 - **Generated type stubs, not applicable.** Single-language (Python) surface; both sides
-  validate against the JSON Schema at runtime.
+  validate against the JSON Schema at runtime. (The interface stub above is authored, not
+  generated from the OpenAPI file.)
 
 Live code references the promoted paths only, never this directory, per
 `openspec/contracts/README.md`. Tests that need a change-local file resolve it with

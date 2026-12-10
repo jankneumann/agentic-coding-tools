@@ -49,3 +49,55 @@
 ### Context
 Replaced the plan-roadmap scaffold for multiplayer-collaboration ri-08 with a full plan: a git-derived team-queue projection that the coordinator converges to atomically, an owned priority policy in git, policy-ranked owner-independent claims, and queue-drawn execution in /supervise and /autopilot-roadmap. Planned non-interactively: Gate 1 and Gate 2 were not answered by the operator; the selected approach is provisional and six discovery questions are recorded with assumed defaults in proposal.md.
 
+---
+
+## Phase: Plan (2026-12-10)
+
+**Agent**: claude_code | **Session**: N/A
+
+### Decisions
+1. **Queue code depends on a five-method work tracker port (publish, ready, claim, claims_of, release), not on the coordinator's team-queue routes** `architectural: roadmap-orchestration` — Operator's Q1 answer. The always-on tracker adapter (ri-07) and dispatcher daemon (ri-08) are candidate items with no design; an interface dependency lets this change start now and contains a later tracker change in one adapter module plus one tracker-table row.
+2. **One port, no separate work-source or dispatcher interface** `architectural: roadmap-orchestration` — The projection document is already the single shape work enters in, and the daemon implements nothing the queue calls: it reads ready() and wakes sessions that claim through the same port.
+3. **CoordinatorQueueTracker in coordination-bridge is the adapter shipped now; the compare-and-swap head stays inside it** `architectural: coordination-bridge` — Head handling, authorization and response lists are the coordinator's way of meeting the port's rules, not something every tracker must expose.
+4. **Tracker selection is a closed table in a tracked file with a default row, not an environment variable, flag or plugin discovery** `architectural: roadmap-orchestration` — Which tracker a repository uses should be a reviewed one-line change; the request was for a quick swap, not a plugin framework.
+5. **Claim references are opaque strings in the attempt and projection schemas, with an optional tracker id** `architectural: roadmap-orchestration` — A tracker that does not issue UUIDs would otherwise force a change to persisted checkpoint records, whose schema forbids additional properties.
+6. **Port conformance cases ship in the roadmap-runtime skill payload with an in-memory reference tracker** `architectural: roadmap-orchestration` — A tracker written later in another skill can run them against itself; the reference tracker doubles as the second implementation in the substitution test.
+7. **external_depends_on removed from multiplayer-collaboration ri-08** — The roadmap schema has no advisory dependency field and the resolver withheld the item; the relationship is recorded in the item's rationale and in design D14 instead.
+
+### Alternatives Considered
+- Keep the external dependencies and wait for always-on ri-07 and ri-08: rejected because Both are unscheduled candidates; the operator asked to start the work.
+- Drop the edges with no interface (the previous assumed default): rejected because A later tracker change would reach into the claim cycle in execution.py; the operator asked for the dependency to be abstracted.
+- Two interfaces, a work source and a dispatcher: rejected because Neither matches what the always-on items are: one is a tracker the queue calls, the other a caller of the queue.
+- Select the tracker by environment variable or entry-point discovery: rejected because Adds a configuration surface and unreviewed code loading for a swap expected to happen once.
+
+### Trade-offs
+- Accepted One more layer between the skills and the coordinator queue over Calling bridge helpers directly from execution.py because Containment of a tracker change to one adapter is what the operator asked for.
+- Accepted A port shaped by one real implementation and the descriptions of two undesigned items over Waiting for the always-on design because Design D14 names the three tracker shape changes the port would not absorb, so they are decisions and not surprises.
+- Accepted ready() ships with no production caller over Adding it when the daemon is built because It is the one read the daemon needs, costs a filtered listing, and is covered by the conformance cases.
+
+### Open Questions
+- [ ] Q1: answered by the operator; applied as the work tracker port (design D14).
+- [ ] Q2: Which ref is canonical for the shared queue? Still assumed: the remote default branch, overridable in the policy file.
+- [ ] Q3: What counts as acceptance by the policy owner in git? Still assumed: author/committer identity mapped through the principal registry, or an Accepted-By trailer; signed commits opt-in.
+- [ ] Q4: Which ordering strategies ship? Still assumed: item_priority, principal_order, weighted_round_robin.
+- [ ] Q5: May solo mode use the team queue? Still assumed: only with an explicit --from-queue flag.
+- [ ] Q6: Who may publish and claim? Still assumed: publish_work_projection (trust 3) on resource team-queue to publish; existing get_work to claim.
+- [ ] Gate 1 approach selection: the operator answered Q1 only; Approach 1 remains provisional. Gate 2 (plan approval) has not been given.
+
+### Next Steps
+- Operator confirms or changes the provisional approach and the five remaining assumed defaults.
+- Implementation starts with wp-contracts (tasks 1.1-1.10), then wp-projector, wp-coordinator and wp-tracker-port in parallel.
+- When always-on ri-07 is planned, check its tracker against the table in design D14 before choosing between a new adapter and extending CoordinatorQueueTracker.
+
+### Relevant Files
+- `openspec/changes/team-work-queue/proposal.md` — Q1 marked answered; What Changes item 6
+- `openspec/changes/team-work-queue/design.md` — decision D14 (work tracker port); D11 rewritten against the port
+- `openspec/changes/team-work-queue/contracts/interfaces/work_tracker.pyi` — the port's contract stub with rules R1-R8
+- `openspec/changes/team-work-queue/specs/coordination-bridge/spec.md` — Coordinator Work Tracker Adapter requirement
+- `openspec/changes/team-work-queue/tasks.md` — 74 tasks in 8 phases
+- `openspec/changes/team-work-queue/work-packages.yaml` — 8 work packages; wp-tracker-port added
+- `openspec/roadmaps/multiplayer-collaboration/roadmap.yaml` — ri-08: external_depends_on removed, rationale sentence added
+
+### Context
+Plan revision 2. The operator (Jan) answered open question Q1 at Gate 1: "Abstract out dependency, so we can start the work, but can quickly adapt if we make changes to the always on tracker". The plan now defines a work tracker port that the queue depends on, ships the coordinator work queue as its first adapter, and no longer waits for the always-on tracker adapter and dispatcher daemon. Q2 to Q6 and the approach selection are unchanged and still assumed.
+

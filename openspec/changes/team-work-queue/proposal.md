@@ -9,6 +9,9 @@
 > `ri-13` (`queue-dispatch-owner-acceptance`)
 > Planning tier: local-parallel (no coordinator reachable at plan time; the change spans
 > `agent-coordinator/` and `skills/`)
+> Plan revision 2 (2026-12-10): Jan answered open question Q1. The always-on tracker
+> adapter and dispatcher daemon are no longer prerequisites; they sit behind a work
+> tracker port this change defines (What Changes item 6, design D14).
 
 ## Why
 
@@ -64,8 +67,19 @@ behind scope-safe batches, and the dispatch contract's attempt ledger.
    entries, then run the claimed item through the unchanged dispatch contract
    (`prepare`, `child-start`, `apply`). The delegated attempt records the claim it
    was started from. Queue rows are never read back as execution state.
-6. **A two-principal simulation scenario** in the `multiplayer-simulation` harness that
-   pins all of the above offline.
+6. **A work tracker port between the queue and whatever stores and hands out work.**
+   A five-method interface, `WorkTracker` (`publish`, `ready`, `claim`, `claims_of`,
+   `release`), in `skills/roadmap-runtime/scripts/work_tracker.py`. The projector's
+   document goes in through `publish`; `/supervise execute` and `/autopilot-roadmap`
+   draw work through `claim`. They hold a `WorkTracker` and name no coordinator route.
+   This change ships one adapter, `CoordinatorQueueTracker`, over the coordinator
+   operations of items 3 and 4, plus the port's conformance cases with an in-memory
+   reference implementation. The always-on roadmap's tracker adapter (`ri-07`) later
+   implements the same interface, and its dispatcher daemon (`ri-08`) reads `ready` and
+   wakes the sessions that claim. Swapping the tracker is one adapter module and one
+   row of a tracker table.
+7. **A two-principal simulation scenario** in the `multiplayer-simulation` harness that
+   pins items 1 to 5 offline.
 
 Solo mode is unchanged: with one human principal nothing publishes, nothing claims from
 the team queue, and no ordinary row changes order.
@@ -82,6 +96,7 @@ These are the stable seams of this change. Each is contracted under `contracts/`
 | Entry `eligibility` (only `{implementer: queue}` in this change), mapped to `agent_requirements` | projection schema; `POST /work/team-queue/reconcile` | `ri-13` adds a restriction to a named principal's agents |
 | Entry `owners`, `decision_rights`, `acceptance_rights`, `source` | projection schema; `GET /work/team-queue` | `ri-09` (escalation routing by entry), `ri-13` (owner acceptance) |
 | `openspec/queue-policy.yaml` and its owner-verification rule | `contracts/schemas/queue-policy.schema.json` | any later policy that needs "accepted only from its owner" |
+| The work tracker port `WorkTracker`, its rules R1 to R8 and its conformance cases | `contracts/interfaces/work_tracker.pyi` | always-on `ri-07` (implements it as a second tracker), always-on `ri-08` (reads `ready`, wakes claimers); `ri-09` and `ri-13` reach claims through it |
 
 ## Non-Goals
 
@@ -90,8 +105,13 @@ These are the stable seams of this change. Each is contracted under `contracts/`
   the owner is `ri-09`.
 - **Owner acceptance, implementer restriction, draft-PR claim mirrors.** `ri-13`.
 - **Contract-bound dependencies and `contract_complete`.** `ri-11`.
-- **A dispatcher daemon or tracker adapter.** The always-on roadmap's `ri-07` and `ri-08`
-  remain separate; this change's claimer is `/supervise execute` (see Open Questions, Q1).
+- **A dispatcher daemon or the always-on tracker adapter.** The always-on roadmap's
+  `ri-07` and `ri-08` remain separate items and are not built here. This change defines
+  the interface they plug into and ships the adapter for today's coordinator queue; its
+  claimers are `/supervise execute` and `/autopilot-roadmap` (Q1, design D14).
+- **A plugin framework.** One protocol, one closed tracker table with one row, no
+  discovery, no configuration surface. Trackers that hand out work other than roadmap
+  items are out of scope and would be a new port version.
 - **A git-only queue.** Teammates without coordinator access keep planning-time
   capabilities; claiming needs the coordinator (see Approaches Considered).
 - **Changing `openspec/owners.yaml` or its schema.** Item owners resolve through the
@@ -123,6 +143,14 @@ From the roadmap item, each with the check that verifies it:
    `agent-coordinator/tests/test_work_queue.py` and `test_work_queue_invariants.py`
    unmodified, plus a solo-mode test that asserts no team-queue call is made.*
 
+Added by Jan's answer to Q1 (not a roadmap outcome):
+
+6. The tracker can be replaced without changing queue code. *Verified by running the
+   real claim cycle with a second `WorkTracker` implementation injected and comparing
+   the prepared attempts, by a check that the execution module names no team-queue
+   helper or route, and by the port's conformance cases passing for both
+   implementations.*
+
 ## Non-Functional Requirements
 
 | Attribute | Metric | Target | Verifying phase |
@@ -134,6 +162,7 @@ From the roadmap item, each with the check that verifies it:
 | Compatibility | Existing work-queue, projection and visibility test modules | pass unmodified | implement (CI) |
 | Resilience | Skill behavior with the coordinator unreachable in team mode | reports `Degraded: team-queue`, makes no claim, does not fall back to direct dispatch | implement (unit test) |
 | Operability | Reconcile response | lists inserted, updated, released, cancelled and suspect-claim entry keys, sorted | implement (contract test) |
+| Replaceability | Files changed to add a second tracker | the adapter module, its tests, one tracker-table row | implement (substitution test, conformance cases) |
 
 ## Approaches Considered
 
@@ -160,6 +189,8 @@ order is the published rank.
   - Publishers on different checkouts can disagree, which needs a canonical-ref rule and a
     compare-and-swap on the head.
   - A new table, a new operation on four transports, and a `claim_task` revision.
+  - Since revision 2, one more layer: skills reach the coordinator's queue through the
+    work tracker port instead of calling bridge helpers directly.
 - **Effort**: L
 
 ### Approach 2: Coordinator-native policy and per-item keyed projection
@@ -204,29 +235,44 @@ push or a draft PR naming the item.
 
 **Approach 1: Git-derived desired set, set-reconciled into the coordinator.**
 
-*Provisional: Claude's recommendation, awaiting Jan's confirmation.* Gate 1 was not
-answered interactively; the rest of this plan is written against Approach 1. It is the
+*Provisional: Claude's recommendation, awaiting Jan's confirmation.* At Gate 1 Jan
+answered open question Q1 and did not select or reject an approach; the rest of this
+plan is written against Approach 1.
+
+*Modification from Jan's Q1 answer:* the always-on tracker and dispatcher are put behind
+an interface. Approach 1 is otherwise unchanged; the coordinator queue of this approach
+becomes the first implementation of that interface instead of a hard-wired target. It is the
 only approach that satisfies the roadmap constraint that canonical state lives in git and
 the queue is a rebuildable projection, and it keeps the three dependent items (`ri-09`,
 `ri-11`, `ri-13`) out of coordinator SQL. Approach 2 was rejected because it moves the
 policy's truth into the database. Approach 3 was rejected because it cannot give atomic
 claims; its visible-claim benefit is delivered by `ri-13` as a mirror.
 
-## Open Questions for Jan (assumed defaults)
+## Open Questions for Jan
 
-Discovery questions were not asked interactively. Each is listed with the default this
-plan assumes and why; changing an answer changes the artifacts named.
+Q1 is answered by Jan. Q2 to Q6 were not asked interactively and are still assumed
+defaults: each is listed with the default this plan assumes and why; changing an answer
+changes the artifacts named.
 
 - **Q1. The roadmap item lists `external_depends_on` on the always-on roadmap's `ri-07`
   (tracker adapter) and `ri-08` (dispatcher daemon), both still `candidate`. Should this
   change wait for them?**
-  *Assumed default:* no. This change makes `/supervise execute` and `/autopilot-roadmap`
-  the claimers and treats the daemon as a later consumer of the same claim interface.
-  *Why:* nothing in the acceptance outcomes needs a daemon, and both external items are
-  unscheduled. *Consequence if left as is:* `Roadmap.ready_items()` and the cross-roadmap
-  resolver withhold `ri-08` until those two items complete, so `/autopilot-roadmap` will
-  not dispatch this change. Either the edges are removed from `roadmap.yaml` (through
-  `/refine-roadmap`) or implementation is started by hand.
+  *Answered by Jan (Gate 1):* "Abstract out dependency, so we can start the work, but
+  can quickly adapt if we make changes to the always on tracker".
+  *Applied as:* this change does not wait. It defines a narrow interface, the work
+  tracker port (`WorkTracker`: `publish`, `ready`, `claim`, `claims_of`, `release`),
+  that the queue depends on, and ships the adapter for today's coordinator work queue.
+  `/supervise execute` and `/autopilot-roadmap` are the claimers and reach the tracker
+  only through the port. The always-on tracker adapter (`ri-07`) later implements the
+  port; the dispatcher daemon (`ri-08`) reads `ready` and wakes the sessions that claim.
+  If the always-on tracker changes shape, the change is contained in one adapter module
+  and one tracker-table row for every case design D14 lists but three, which are named
+  there. The `external_depends_on` block is removed from `ri-08` in
+  `openspec/roadmaps/multiplayer-collaboration/roadmap.yaml`, so the readiness resolver
+  and `/autopilot-roadmap` no longer withhold this change.
+  *Affects:* What Changes item 6, design D11 and D14, the `Work Tracker Port` and
+  `Coordinator Work Tracker Adapter` requirements, `contracts/interfaces/`, tasks 1.8 to
+  1.10, 4.4, 4.5, 4.7, 6.4, 7.3 and Phase 8, work package `wp-tracker-port`.
 - **Q2. Which ref is canonical for the shared queue?**
   *Assumed default:* the remote's default branch (`origin/HEAD`, overridable by
   `canonical_ref` in `openspec/queue-policy.yaml`). A publisher whose `HEAD` does not
@@ -261,20 +307,29 @@ plan assumes and why; changing an answer changes the artifacts named.
 ## Impact
 
 - **Specs (deltas in this change):** `roadmap-orchestration` (projection, policy, claim
-  binding), `agent-coordinator` (reconcile, claim order, listing), `supervise`
-  (queue-drawn execution), `multiplayer-simulation` (shared-queue scenario). The
+  binding, work tracker port), `agent-coordinator` (reconcile, claim order, listing),
+  `coordination-bridge` (coordinator work tracker adapter), `supervise` (queue-drawn
+  execution), `multiplayer-simulation` (shared-queue scenario). The
   scaffolded `multiplayer-collaboration` delta is removed: these are behaviors of the
   capabilities that implement them, and the guide is descriptive.
-- **Code:** `skills/roadmap-runtime/scripts/` (new `team_queue.py`, `queue_policy.py`),
+- **Code:** `skills/roadmap-runtime/scripts/` (new `team_queue.py`, `queue_policy.py`,
+  `work_tracker.py`, `work_tracker_conformance.py`),
+  `skills/coordination-bridge/scripts/team_queue_tracker.py` (new),
   `skills/autopilot-roadmap/scripts/orchestrator.py` (`only_item_ids`, `queue_claim`),
   `skills/coordination-bridge/`, `skills/supervise/`, `skills/autopilot-roadmap/SKILL.md`,
   `agent-coordinator/src/work_queue.py`, `coordination_api.py`, `coordination_mcp.py`,
   `http_proxy.py`, `coordination_cli.py`, one new migration, the simulation harness.
 - **Contracts promoted:** `openspec/schemas/queue-policy.schema.json`,
   `openspec/contracts/roadmap-orchestration/schemas/team-queue-projection.schema.json`,
-  an additive `queue_claim` property on `delegated-dispatch-attempt.schema.json`, and
-  `openspec/contracts/agent-coordinator/openapi/work-queue.yaml`.
-- **Docs:** `docs/guides/work-queue-truth-projection.md` (second projection),
+  an additive `queue_claim` property on `delegated-dispatch-attempt.schema.json`,
+  `openspec/contracts/agent-coordinator/openapi/work-queue.yaml`, and
+  `openspec/contracts/roadmap-orchestration/interfaces/work_tracker.pyi` (a new
+  `interfaces/` sub-path, registered in `openspec/contracts/README.md`).
+- **Roadmap:** `openspec/roadmaps/multiplayer-collaboration/roadmap.yaml`, item `ri-08`
+  only: the `external_depends_on` block is removed and one sentence is added to the
+  rationale. No other roadmap is touched; the always-on roadmap is unchanged.
+- **Docs:** `docs/guides/work-queue-truth-projection.md` (second projection, the work
+  tracker port),
   `docs/guides/state-artifacts.md` (register `openspec/queue-policy.yaml`),
   `docs/guides/multiplayer-collaboration.md` (the `supervise` and `autopilot-roadmap`
   team-mode cells).

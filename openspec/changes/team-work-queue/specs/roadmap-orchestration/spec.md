@@ -138,7 +138,7 @@ The projector SHALL assign every non-terminal entry a dense integer `rank` start
 
 ### Requirement: Queue Claim Binding
 
-`prepare_delegated_batch` SHALL accept an optional item restriction and an optional queue claim. When an item restriction is supplied it MUST admit only the named items and MUST apply every existing admission, scope and isolation rule to them. When a queue claim is supplied it SHALL record `queue_claim` with the claimed task id, entry key and claimant on each prepared attempt, and that property MUST validate against the delegated dispatch attempt schema. With neither argument its behavior and persisted attempt records SHALL be identical to the behavior before this change.
+`prepare_delegated_batch` SHALL accept an optional item restriction and an optional queue claim. When an item restriction is supplied it MUST admit only the named items and MUST apply every existing admission, scope and isolation rule to them. When a queue claim is supplied it SHALL record `queue_claim` with the tracker's claim reference as `task_id`, the entry key, the claimant and, when supplied, the issuing tracker's id on each prepared attempt, and that property MUST validate against the delegated dispatch attempt schema. The claim reference MUST be treated as opaque and MUST NOT be required to be a UUID. With neither argument its behavior and persisted attempt records SHALL be identical to the behavior before this change.
 
 #### Scenario: A claimed entry prepares exactly its item
 
@@ -152,8 +152,79 @@ The projector SHALL assign every non-terminal entry a dense integer `rank` start
 - **WHEN** the item restriction names an item that is not in the ready list
 - **THEN** no attempt SHALL be persisted and the result SHALL contain no request
 
+#### Scenario: A claim from another tracker is recorded
+
+- **WHEN** `prepare_delegated_batch` is called with a queue claim whose claim reference is not a UUID and whose tracker id is not `coordinator-work-queue`
+- **THEN** the persisted attempt SHALL carry that claim reference as `queue_claim.task_id` and that tracker id as `queue_claim.tracker`
+- **AND** the attempt SHALL validate against the delegated dispatch attempt schema
+
 #### Scenario: Unrestricted preparation is unchanged
 
 - **WHEN** `prepare_delegated_batch` is called without an item restriction or queue claim
 - **THEN** the persisted attempts SHALL contain no `queue_claim` property
 - **AND** the existing delegated-batch tests SHALL pass unmodified
+
+### Requirement: Work Tracker Port
+
+The roadmap runtime SHALL define a work tracker port, `WorkTracker`, with exactly five operations: `publish` (converge the tracker to one team-queue projection document), `ready` (list claimable entries in claim order without claiming), `claim` (claim the next entry for a claimant), `claims_of` (list a claimant's live claims), and `release` (give a claim back). Code that publishes the team-queue projection or draws work from it MUST reach a tracker only through this port and MUST receive the tracker as an injected value or from the port's `resolve` function; it MUST NOT call a coordinator team-queue route or bridge helper directly. The port's entry and claim values MUST carry locators only (entry key, roadmap id, item id, change id, and for a claim the tracker id, an opaque claim reference and the claimant) and MUST NOT expose state, rank, phase, status or owner. The port module MUST import no adapter and nothing from the coordination bridge at import time; `resolve` SHALL build the tracker named by a tracker id from a closed tracker table, defaulting to `coordinator-work-queue`, and MUST fail with `unknown_work_tracker` for any other id. A tracker that cannot be reached MUST raise the port's single `TrackerUnavailable` error and MUST NOT return an empty result in its place. The runtime SHALL ship the port's conformance cases as importable code together with an in-memory reference implementation, and every tracker in the tracker table MUST pass those cases. The runtime module's names and signatures MUST match the promoted contract stub `work_tracker.pyi`.
+
+#### Scenario: Queue code reaches the tracker only through the port
+
+- **WHEN** the supervise execution module and the roadmap orchestrator are inspected
+- **THEN** neither SHALL reference a coordination-bridge team-queue helper or a team-queue route
+- **AND** every publish, claim, own-claim listing and release in queue mode SHALL be a call on a `WorkTracker` value
+
+#### Scenario: A second implementation is substituted without changing queue code
+
+- **GIVEN** a second `WorkTracker` implementation that is not the coordinator adapter and that issues claim references that are not UUIDs
+- **WHEN** it is passed to the queue-mode claim cycle in place of the default tracker, over the same git state
+- **THEN** the cycle SHALL prepare the same items in the same order as it does with the coordinator adapter
+- **AND** each prepared attempt SHALL record the second tracker's id and claim reference
+- **AND** no file of the projector, the claim cycle, the orchestrator or the coordinator SHALL differ between the two runs
+
+#### Scenario: Adding a tracker touches only the adapter and the tracker table
+
+- **WHEN** a new tracker id is added to the tracker table with its adapter module
+- **THEN** `resolve` SHALL return that adapter for that id
+- **AND** the only changed files SHALL be the adapter module, its tests and the tracker table
+
+#### Scenario: A claim carries locators only
+
+- **WHEN** `claim`, `claims_of` or `ready` returns
+- **THEN** each returned value SHALL expose only the locator fields the contract stub declares
+- **AND** an attempt to read `state`, `rank`, `status` or `owners` from it SHALL fail
+
+#### Scenario: An unknown tracker fails closed
+
+- **WHEN** `resolve` is called with a tracker id that is not in the tracker table
+- **THEN** it SHALL fail with `unknown_work_tracker` naming the id
+- **AND** it SHALL NOT fall back to the default tracker
+
+#### Scenario: Tracker unavailability is one bounded error
+
+- **WHEN** a tracker cannot be reached during `publish`, `ready`, `claim`, `claims_of` or `release`
+- **THEN** the operation SHALL raise `TrackerUnavailable` with a bounded reason code
+- **AND** it SHALL NOT return `None`, an empty list or an accepted outcome
+
+#### Scenario: Readiness lookahead claims nothing
+
+- **GIVEN** a tracker holding two claimable entries
+- **WHEN** `ready` is called with limit 5
+- **THEN** it SHALL return both entries in claim order
+- **AND** a following `claim` SHALL return the first of them, and `claims_of` for any claimant SHALL have been empty before that claim
+
+#### Scenario: Every tracker passes one conformance suite
+
+- **WHEN** the conformance cases are run against the in-memory reference implementation and against each tracker in the tracker table
+- **THEN** every case SHALL pass for each of them
+
+#### Scenario: A tracker that orders work itself fails conformance
+
+- **GIVEN** an implementation whose `claim` returns entries in an order other than ascending published rank, or returns an entry whose published state is not `ready`
+- **WHEN** the conformance cases are run against it
+- **THEN** the suite SHALL report a failure naming rule R1 or R2
+
+#### Scenario: Importing the port loads no adapter
+
+- **WHEN** the port module is imported in a fresh interpreter
+- **THEN** no coordination-bridge module and no adapter module SHALL be loaded until `resolve` is called

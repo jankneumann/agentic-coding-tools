@@ -20,7 +20,29 @@
 
 ### Phase: Plan
 
+**Queue code depends on a five-method work tracker port (publish, ready, claim, claims_of, release), not on the coordinator's team-queue routes** — Operator's Q1 answer. The always-on tracker adapter (ri-07) and dispatcher daemon (ri-08) are candidate items with no design; an interface dependency lets this change start now and contains a later tracker change in one adapter module plus one tracker-table row.
+
+- Status: `active`
+- Source: [openspec/changes/team-work-queue/session-log.md](/openspec/changes/team-work-queue/session-log.md) (D1)
+
+---
+
+## 2026-12-10 — team-work-queue
+
+### Phase: Plan
+
 **Priority policy lives in openspec/queue-policy.yaml and only owner-accepted revisions on the canonical ref take effect** — Cross-principal order is an intent decision (P3); reading the newest owner-accepted revision fails closed when a non-owner edits the file.
+
+- Status: `active`
+- Source: [openspec/changes/team-work-queue/session-log.md](/openspec/changes/team-work-queue/session-log.md) (D2)
+
+---
+
+## 2026-12-10 — team-work-queue
+
+### Phase: Plan
+
+**One port, no separate work-source or dispatcher interface** — The projection document is already the single shape work enters in, and the daemon implements nothing the queue calls: it reads ready() and wakes sessions that claim through the same port.
 
 - Status: `active`
 - Source: [openspec/changes/team-work-queue/session-log.md](/openspec/changes/team-work-queue/session-log.md) (D2)
@@ -35,6 +57,39 @@
 
 - Status: `active`
 - Source: [openspec/changes/team-work-queue/session-log.md](/openspec/changes/team-work-queue/session-log.md) (D3)
+
+---
+
+## 2026-12-10 — team-work-queue
+
+### Phase: Plan
+
+**Tracker selection is a closed table in a tracked file with a default row, not an environment variable, flag or plugin discovery** — Which tracker a repository uses should be a reviewed one-line change; the request was for a quick swap, not a plugin framework.
+
+- Status: `active`
+- Source: [openspec/changes/team-work-queue/session-log.md](/openspec/changes/team-work-queue/session-log.md) (D4)
+
+---
+
+## 2026-12-10 — team-work-queue
+
+### Phase: Plan
+
+**Claim references are opaque strings in the attempt and projection schemas, with an optional tracker id** — A tracker that does not issue UUIDs would otherwise force a change to persisted checkpoint records, whose schema forbids additional properties.
+
+- Status: `active`
+- Source: [openspec/changes/team-work-queue/session-log.md](/openspec/changes/team-work-queue/session-log.md) (D5)
+
+---
+
+## 2026-12-10 — team-work-queue
+
+### Phase: Plan
+
+**Port conformance cases ship in the roadmap-runtime skill payload with an in-memory reference tracker** — A tracker written later in another skill can run them against itself; the reference tracker doubles as the second implementation in the substitution test.
+
+- Status: `active`
+- Source: [openspec/changes/team-work-queue/session-log.md](/openspec/changes/team-work-queue/session-log.md) (D6)
 
 ---
 
