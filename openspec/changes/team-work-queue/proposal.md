@@ -235,7 +235,7 @@ push or a draft PR naming the item.
 
 **Approach 1: Git-derived desired set, set-reconciled into the coordinator.**
 
-*Provisional: Claude's recommendation, awaiting Jan's confirmation.* At Gate 1 Jan
+*Approved by Jan on 2026-12-10 at Gate 2; open-question defaults he did not change are kept as written.* At Gate 1 Jan
 answered open question Q1 and did not select or reject an approach; the rest of this
 plan is written against Approach 1.
 
