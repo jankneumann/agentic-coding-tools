@@ -503,7 +503,7 @@ def _git(args: list[str]) -> Verdict | None:
     # unreachable objects are pruned. These commands remove that safety net.
     if sub == "reflog" and rest[:1] in (["expire"], ["delete"]):
         return Verdict(DENY, "expiring the reflog removes the record that recovers lost commits")
-    if sub == "prune" and not ("n" in flags or _has_long(rest, "--dry-run", 3)):
+    if sub == "prune" and not _prune_dry_run(rest):
         return Verdict(DENY, "git prune deletes unreachable commits for good")
     if sub == "gc" and any(_prunes_now(a) for a in rest):
         return Verdict(DENY, "gc --prune=now deletes unreachable commits for good")
@@ -513,6 +513,27 @@ def _git(args: list[str]) -> Verdict | None:
     if sub in ("filter-branch", "filter-repo"):
         return Verdict(ASK, "rewriting repository history")
     return None
+
+
+def _prune_dry_run(args: list[str]) -> bool:
+    """Whether ``git prune`` ends up in dry-run mode.
+
+    ``-n``/``--dry-run`` and ``--no-dry-run`` can follow each other and the
+    last one wins, so the setting is resolved in argument order. Words after
+    ``--`` are ref names, not options.
+    """
+    dry = False
+    for a in args:
+        if a == "--":
+            break
+        name = a.partition("=")[0]
+        if a.startswith("-") and not a.startswith("--") and "n" in a[1:]:
+            dry = True
+        elif len(name) >= 3 and "--dry-run".startswith(name):
+            dry = True
+        elif len(name) >= 6 and "--no-dry-run".startswith(name):
+            dry = False
+    return dry
 
 
 def _prunes_now(arg: str) -> bool:
