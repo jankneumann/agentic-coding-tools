@@ -1,0 +1,124 @@
+{
+  "schema_version": 6,
+  "change_id": "audit-decision-trails-cross-model-against-the-transcript",
+  "current_phase": "SUBMIT_PR",
+  "iteration": 0,
+  "total_iterations": 9,
+  "max_phase_iterations": 3,
+  "findings_trend": [],
+  "blocking_findings": [],
+  "vendor_availability": {},
+  "packages_status": {},
+  "package_authors": {},
+  "implementation_strategy": {},
+  "memory_ids": [],
+  "handoff_ids": [
+    "inline-gatekeeper-permissive"
+  ],
+  "phase_history": [
+    {
+      "at": "2026-12-10T10:34:32.743730+00:00",
+      "outcome": "proceed",
+      "phase": "GATEKEEPER"
+    }
+  ],
+  "last_handoff_id": "inline-gatekeeper-permissive",
+  "started_at": "2026-12-10T10:32:52.554984+00:00",
+  "phase_started_at": "2026-12-10T10:55:46.236454+00:00",
+  "previous_phase": null,
+  "escalation_reason": null,
+  "val_review_enabled": false,
+  "cli_review_enabled": true,
+  "error": null,
+  "phase_archetype": "architect",
+  "force": false,
+  "gate_signals": {},
+  "gate_verdict": "proceed",
+  "gate_decisions": [
+    {
+      "gate": "proposal_approval",
+      "outcome": "blocked",
+      "resolution": "posture_block",
+      "authorizing_disposition": "block",
+      "reason": "gate 'proposal_approval' parked: trust posture disposition is block (unscoped fallback: auto requires a launch marker carrying a roadmap_approval_ref)",
+      "approval_id": null,
+      "default_action": null,
+      "posture_present": true,
+      "notified": null,
+      "timeout_seconds": null,
+      "provenance": {
+        "source": "posture",
+        "posture_digest": "e8262346bb6004a61154ca0832650ed5ec4fa6a4d9b5cde30302333c0f067a24"
+      },
+      "scope": "unscoped",
+      "disposition": "block",
+      "phase": "PLAN",
+      "recorded_at": "2026-12-10T10:34:36.730733+00:00"
+    },
+    {
+      "gate": "proposal_approval",
+      "outcome": "proceed",
+      "resolution": "console_approved",
+      "authorizing_disposition": "block",
+      "reason": "gate 'proposal_approval' approved by the operator \u2014 Operator approved ri-08 at roadmap altitude; relayed-gate-answer found no per-gate ledger entry, applied under the brief's standing roadmap-altitude approval",
+      "approval_id": null,
+      "default_action": null,
+      "posture_present": true,
+      "notified": null,
+      "timeout_seconds": null,
+      "provenance": {
+        "source": "human",
+        "approval_ref": "gate-decision:b5ce410e-403b-4049-811e-d43a00686305"
+      },
+      "disposition": "block",
+      "phase": "PLAN",
+      "recorded_at": "2026-12-10T10:34:56.271498+00:00",
+      "note": "Operator approved ri-08 at roadmap altitude; relayed-gate-answer found no per-gate ledger entry, applied under the brief's standing roadmap-altitude approval"
+    }
+  ],
+  "pending_gate": null,
+  "goal_gate": null,
+  "park": null,
+  "degradations": [
+    {
+      "code": "review_skipped",
+      "detail": "fewer than 2 dispatchable review lanes (only claude_code)",
+      "phase": "PLAN_REVIEW"
+    },
+    {
+      "code": "review_skipped",
+      "detail": "fewer than 2 dispatchable review lanes (only claude_code)",
+      "phase": "IMPL_REVIEW"
+    },
+    {
+      "code": "phase_fallback_inline",
+      "detail": "no sub-agent dispatch tool in this harness; all dispatching phases run inline",
+      "phase": "GATEKEEPER"
+    },
+    {
+      "code": "phase_fallback_inline",
+      "phase": "PLAN_ITERATE",
+      "detail": "no sub-agent dispatch tool in this harness; phase ran inline"
+    },
+    {
+      "code": "phase_fallback_inline",
+      "phase": "IMPLEMENT",
+      "detail": "no sub-agent dispatch tool in this harness; phase ran inline"
+    },
+    {
+      "code": "phase_fallback_inline",
+      "phase": "IMPL_ITERATE",
+      "detail": "no sub-agent dispatch tool in this harness; phase ran inline"
+    },
+    {
+      "code": "phase_fallback_inline",
+      "phase": "VALIDATE",
+      "detail": "no sub-agent dispatch tool in this harness; phase ran inline"
+    },
+    {
+      "code": "audit_sink_failed",
+      "phase": "PLAN",
+      "detail": "gate-check audit sink write failed; coordinator degraded (database unreachable)"
+    }
+  ]
+}
