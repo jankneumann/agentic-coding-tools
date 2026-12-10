@@ -1,3 +1,7 @@
+---
+deployable: false
+---
+
 # Audit decision trails cross-model against the transcript
 
 > Parent roadmap: `verification-enforcement-discipline` (item `ri-08`)
