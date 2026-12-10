@@ -92,7 +92,7 @@ Packages: `wp-contracts` (1), `wp-journal-core` (2–8), `wp-park-hook` (9), `wp
   **Dependencies**: 3.1
   **Files**: `skills/shared/effects_journal.py`
 
-- [ ] 3.3 Write the storage tests: append, fold, corruption, size (M)
+- [x] 3.3 Write the storage tests: append, fold, corruption, size (M)
   **Spec scenarios**: effects-journal / "First effect creates the journal",
   "Absent journal reads as empty", "Earlier lines are never modified",
   "Journal opened at an explicit path", "Torn tail is skipped",
@@ -106,13 +106,13 @@ Packages: `wp-contracts` (1), `wp-journal-core` (2–8), `wp-park-hook` (9), `wp
   - Includes the fold timing test (2000 lines; fails above 1 s) and a byte-prefix assertion
     that earlier lines are unchanged after every operation.
 
-- [ ] 3.4 Implement `EffectsJournal` storage: locked append with fsync, fold, read API (M)
+- [x] 3.4 Implement `EffectsJournal` storage: locked append with fsync, fold, read API (M)
   **Dependencies**: 3.3
   **Files**: `skills/shared/effects_journal.py`
   - `lookup`, `effects`, `effects_for_scope`, `unresolved`, `warnings`; `JournalCorrupt`,
     `JournalFull`; torn-tail handling.
 
-- [ ] Checkpoint B: run `uv run pytest tests/shared -k effects_journal -q`, review diff, verify scope
+- [x] Checkpoint B: run `uv run pytest tests/shared -k effects_journal -q`, review diff, verify scope
 
 ## 4. Lifecycle (wp-journal-core)
 

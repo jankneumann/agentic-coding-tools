@@ -15,25 +15,39 @@ Design: ``openspec/changes/add-effects-journal-core-with-replay-policies/design.
 
 from __future__ import annotations
 
+import contextlib
 import enum
+import fcntl
 import hashlib
 import json
+import os
 import re
-from collections.abc import Mapping
-from dataclasses import dataclass
-from types import MappingProxyType
+import tempfile
+from collections.abc import Callable, Iterator, Mapping
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from types import MappingProxyType
+from typing import Any, Literal
 
 __all__ = [
+    "JOURNAL_FILENAME",
     "KEY_VERSION",
+    "MAX_JOURNAL_LINES",
     "MAX_LINE_BYTES",
     "SCHEMA_VERSION",
+    "CancelReason",
     "DEFAULT_REGISTRY",
     "EffectKindRegistry",
+    "EffectRecord",
     "EffectScope",
+    "EffectState",
+    "EffectsJournal",
     "EffectsJournalError",
     "EntryInvalid",
+    "JournalCorrupt",
+    "JournalFull",
+    "ReasonCode",
     "ReplayPolicy",
     "UnknownEffectKind",
     "effect_key",
@@ -43,6 +57,27 @@ __all__ = [
 SCHEMA_VERSION = 1
 KEY_VERSION = 1
 MAX_LINE_BYTES = 4096
+MAX_JOURNAL_LINES = 2000
+JOURNAL_FILENAME = "effects.jsonl"
+
+EffectState = Literal[
+    "requested",
+    "started",
+    "indeterminate",
+    "completed",
+    "failed",
+    "cancelled",
+    "quarantined",
+]
+ReasonCode = Literal[
+    "never_replay_interrupted",
+    "probe_unknown",
+    "probe_missing",
+    "replay_budget_exhausted",
+    "unknown_kind",
+    "merge_anomaly",
+]
+CancelReason = Literal["aborted", "superseded", "operator_cancelled"]
 
 _CHANGE_ID_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,127}")
 _PHASE_RE = re.compile(r"[A-Z][A-Z0-9_]{0,63}|skill:[a-z0-9][a-z0-9-]{0,63}")
@@ -118,6 +153,18 @@ class EffectsJournalError(Exception):
 
 class EntryInvalid(EffectsJournalError, ValueError):
     """An input or a journal entry violates the entry contract; nothing was appended."""
+
+
+class JournalCorrupt(EffectsJournalError):
+    """A line other than a torn tail is invalid. Reads and writes refuse; nothing is repaired."""
+
+    def __init__(self, line_number: int, detail: str) -> None:
+        super().__init__(f"effects journal is corrupt at line {line_number}: {detail}")
+        self.line_number = line_number
+
+
+class JournalFull(EffectsJournalError):
+    """The journal already holds ``MAX_JOURNAL_LINES`` lines; nothing was appended."""
 
 
 class UnknownEffectKind(EffectsJournalError, KeyError):
@@ -486,3 +533,312 @@ def _encode_entry(entry: Mapping[str, Any]) -> bytes:
             f"entry serializes to {len(line)} bytes; the limit is {MAX_LINE_BYTES}"
         )
     return line
+
+
+# ---------------------------------------------------------------- fold
+
+
+_UNRESOLVED = ("started", "indeterminate")
+_KEY_FIELDS = (
+    "key",
+    "change_id",
+    "phase",
+    "transition_sequence",
+    "effect_kind",
+    "target",
+    "operation_digest",
+)
+
+
+@dataclass(frozen=True)
+class EffectRecord:
+    """The folded state of one effect key (design D1)."""
+
+    key: str
+    scope: EffectScope
+    effect_kind: str
+    target: str
+    operation_digest: str
+    state: EffectState
+    policy: ReplayPolicy | None
+    attempts: int
+    result: Mapping[str, Any] | None
+    reason_code: str | None
+
+
+@dataclass
+class _Rec:
+    identity: dict[str, Any]
+    state: str | None = None
+    policy: ReplayPolicy | None = None
+    started_policy: ReplayPolicy | None = None
+    attempts: int = 0
+    result: dict[str, Any] | None = None
+    reason_code: str | None = None
+
+    def freeze(self) -> EffectRecord:
+        ident = self.identity
+        return EffectRecord(
+            key=ident["key"],
+            scope=EffectScope(ident["change_id"], ident["phase"], ident["transition_sequence"]),
+            effect_kind=ident["effect_kind"],
+            target=ident["target"],
+            operation_digest=ident["operation_digest"],
+            state=self.state,  # type: ignore[arg-type]
+            policy=self.policy,
+            attempts=self.attempts,
+            result=MappingProxyType(dict(self.result)) if self.result is not None else None,
+            reason_code=self.reason_code,
+        )
+
+
+@dataclass
+class _Fold:
+    records: dict[str, _Rec] = field(default_factory=dict)
+    warnings: list[str] = field(default_factory=list)
+    line_count: int = 0
+    good_end: int = 0
+    torn: bool = False
+
+
+def _next_state(state: str | None, attempts: int, entry: Mapping[str, Any]) -> str | None:
+    """The state ``entry`` moves a key to, or None when the move is illegal (D1)."""
+    event = entry["event"]
+    resolution = entry.get("resolution")
+    if event == "requested":
+        return "requested" if state in (None, "cancelled") else None
+    if event == "started":
+        allowed = (None, "requested", "cancelled", "failed", *_UNRESOLVED)
+        return "started" if state in allowed and entry["attempt"] == attempts + 1 else None
+    if event == "completed":
+        if resolution == "operator":
+            return "completed" if state == "quarantined" else None
+        return "completed" if state in _UNRESOLVED else None
+    if event == "failed":
+        if resolution == "operator":
+            return "failed" if state == "quarantined" else None
+        if state not in _UNRESOLVED:
+            return None
+        return "indeterminate" if entry["outcome"] == "unknown" else "failed"
+    if event == "cancelled":
+        return "cancelled" if state == "requested" else None
+    if event == "quarantined":
+        return "quarantined" if state in _UNRESOLVED else None
+    return None
+
+
+def _apply(rec: _Rec, entry: Mapping[str, Any], new_state: str) -> None:
+    event = entry["event"]
+    rec.state = new_state
+    if "policy" in entry:
+        rec.policy = ReplayPolicy.from_wire(entry["policy"])
+    if event == "started":
+        rec.attempts += 1
+        rec.started_policy = rec.policy
+        rec.result = None
+        rec.reason_code = None
+    elif event == "completed":
+        rec.result = dict(entry["result"])
+        rec.reason_code = None
+    elif event in ("cancelled", "quarantined"):
+        rec.reason_code = entry["reason_code"]
+    else:
+        rec.reason_code = None
+
+
+def _fold_bytes(data: bytes) -> _Fold:
+    """Fold a journal's bytes into per-key records (D1, D7, D8)."""
+    fold = _Fold()
+    lines = data.split(b"\n")
+    tail = lines.pop()
+    fold.good_end = len(data) - len(tail)
+    fold.line_count = len(lines)
+    seen: set[bytes] = set()
+    for number, raw in enumerate(lines, start=1):
+        try:
+            entry = json.loads(raw)
+        except (ValueError, UnicodeDecodeError) as exc:
+            raise JournalCorrupt(number, f"not valid JSON ({exc})") from None
+        try:
+            _validate_entry(entry)
+            _check_key_matches_identity(entry)
+        except EntryInvalid as exc:
+            raise JournalCorrupt(number, str(exc)) from None
+        if raw in seen:
+            continue  # identical duplicate, e.g. from a union merge
+        seen.add(raw)
+        key = entry["key"]
+        rec = fold.records.get(key)
+        if rec is None:
+            rec = fold.records[key] = _Rec(identity={name: entry[name] for name in _KEY_FIELDS})
+        if rec.state == "completed":
+            fold.warnings.append(
+                f"merge_anomaly: line {number}: {entry['event']} after completed for "
+                f"{key[:12]}; completed is kept"
+            )
+            continue
+        new_state = _next_state(rec.state, rec.attempts, entry)
+        if new_state is None:
+            fold.warnings.append(
+                f"merge_anomaly: line {number}: {entry['event']} is illegal after "
+                f"{rec.state or 'nothing'} for {key[:12]}; quarantined"
+            )
+            rec.state = "quarantined"
+            rec.reason_code = "merge_anomaly"
+            continue
+        _apply(rec, entry, new_state)
+    if tail:
+        fold.torn = True
+        fold.warnings.append(
+            f"torn_tail: line {fold.line_count + 1} is incomplete and was skipped"
+        )
+    return fold
+
+
+# ---------------------------------------------------------------- locks
+
+
+def _git_dir_for(start: Path) -> Path | None:
+    """The per-worktree git directory above ``start``, or None outside a repository."""
+    for directory in (start, *start.parents):
+        dot_git = directory / ".git"
+        if dot_git.is_dir():
+            return dot_git
+        if dot_git.is_file():
+            try:
+                text = dot_git.read_text(encoding="utf-8").strip()
+            except OSError:
+                return None
+            if text.startswith("gitdir:"):
+                git_dir = Path(text[len("gitdir:"):].strip())
+                return git_dir if git_dir.is_absolute() else (directory / git_dir).resolve()
+            return None
+    return None
+
+
+def _default_lock_dir(journal_path: Path) -> Path:
+    """``<git-dir>/effects-journal``, else ``<tmp>/effects-journal`` (D4). Never tracked."""
+    git_dir = _git_dir_for(journal_path.parent)
+    if git_dir is not None and git_dir.is_dir():
+        return git_dir / "effects-journal"
+    return Path(tempfile.gettempdir()) / "effects-journal"
+
+
+# ---------------------------------------------------------------- journal
+
+
+def _utc_now() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+
+
+class EffectsJournal:
+    """Reader and single writer of one ``effects.jsonl`` (design D1, D4, D7).
+
+    Every write appends at most one line under a short append lock, fsyncs it,
+    and refuses when the journal is corrupt or full. Reads fold the whole file
+    and never create or modify it.
+    """
+
+    def __init__(
+        self,
+        path: Path | str,
+        *,
+        registry: EffectKindRegistry = DEFAULT_REGISTRY,
+        lock_dir: Path | str | None = None,
+        clock: Callable[[], str] | None = None,
+    ) -> None:
+        self.path = Path(path)
+        self.registry = registry
+        self._clock = clock or _utc_now
+        real = os.path.realpath(self.path)
+        self._lock_dir = Path(lock_dir) if lock_dir is not None else _default_lock_dir(
+            Path(real)
+        )
+        digest = hashlib.sha256(real.encode("utf-8")).hexdigest()[:16]
+        self._lock_stem = f"{self.path.parent.name or 'journal'}-{digest}"
+
+    @classmethod
+    def for_change(cls, change_dir: Path | str, **kwargs: Any) -> EffectsJournal:
+        """The journal of one change: ``<change_dir>/effects.jsonl``."""
+        return cls(Path(change_dir) / JOURNAL_FILENAME, **kwargs)
+
+    # --- internals
+
+    def _fold(self) -> _Fold:
+        try:
+            data = self.path.read_bytes()
+        except FileNotFoundError:
+            return _Fold()
+        return _fold_bytes(data)
+
+    def _lock_path(self, suffix: str) -> Path:
+        self._lock_dir.mkdir(parents=True, exist_ok=True)
+        return self._lock_dir / f"{self._lock_stem}{suffix}"
+
+    @contextlib.contextmanager
+    def _append_lock(self) -> Iterator[None]:
+        fd = os.open(self._lock_path(".append.lock"), os.O_RDWR | os.O_CREAT, 0o644)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            yield
+        finally:
+            os.close(fd)
+
+    def _write(
+        self, decide: Callable[[_Fold], Mapping[str, Any] | None]
+    ) -> Mapping[str, Any] | None:
+        """Fold under the append lock, let ``decide`` pick the line, append it durably.
+
+        ``decide`` raises to refuse (nothing is appended) or returns None for a
+        no-op. A torn tail is cut back to the last complete line before the
+        append, so the new line starts on a fresh line.
+        """
+        with self._append_lock():
+            fold = self._fold()
+            entry = decide(fold)
+            if entry is None:
+                return None
+            line = _encode_entry(entry)
+            if fold.line_count >= MAX_JOURNAL_LINES:
+                raise JournalFull(
+                    f"{self.path} holds {fold.line_count} lines; the limit is {MAX_JOURNAL_LINES}"
+                )
+            creating = not self.path.exists()
+            fd = os.open(self.path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
+            try:
+                if fold.torn:
+                    os.ftruncate(fd, fold.good_end)
+                view = memoryview(line)
+                while view:
+                    written = os.write(fd, view)
+                    view = view[written:]
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+            if creating:
+                dir_fd = os.open(self.path.parent, os.O_RDONLY)
+                try:
+                    os.fsync(dir_fd)
+                finally:
+                    os.close(dir_fd)
+        return entry
+
+    # --- reads (never create or modify the file)
+
+    def lookup(self, key: str) -> EffectRecord | None:
+        rec = self._fold().records.get(key)
+        return rec.freeze() if rec is not None else None
+
+    def effects(self) -> list[EffectRecord]:
+        return [rec.freeze() for rec in self._fold().records.values()]
+
+    def effects_for_scope(self, scope: EffectScope) -> list[EffectRecord]:
+        return [record for record in self.effects() if record.scope == scope]
+
+    def unresolved(self) -> list[EffectRecord]:
+        """Effects whose state is ``started`` or ``indeterminate``."""
+        return [record for record in self.effects() if record.state in _UNRESOLVED]
+
+    def warnings(self) -> list[str]:
+        """``torn_tail`` and ``merge_anomaly`` warnings of the current fold."""
+        return list(self._fold().warnings)
