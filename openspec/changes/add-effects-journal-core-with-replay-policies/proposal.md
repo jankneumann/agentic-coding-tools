@@ -149,7 +149,7 @@ projection through the observer seam this plan leaves in place.
 
 ### Selected Approach
 
-**Approach 1 — Provisional: Claude's recommendation, awaiting Jan's confirmation.**
+**Approach 1 — Approved by Jan on 2026-12-10 at Gate 2; open-question defaults he did not change are kept as written.**
 
 Gate 1 was not answered interactively. All later artifacts (specs, design, tasks,
 contracts, work packages) are written against Approach 1. Not selected:
