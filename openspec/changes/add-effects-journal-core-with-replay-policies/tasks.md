@@ -40,7 +40,7 @@ Packages: `wp-contracts` (1), `wp-journal-core` (2–8), `wp-park-hook` (9), `wp
   **Dependencies**: 1.1
   **Files**: `openspec/schemas/effects-journal-entry.schema.json`
 
-- [ ] 1.3 Add the shared fixture corpus for schema conformance (S)
+- [x] 1.3 Add the shared fixture corpus for schema conformance (S)
   **Spec scenarios**: effects-journal / "Validator and schema agree on invalid fixtures"
   **Contracts**: contracts/schemas/effects-journal-entry.schema.json
   **Design decisions**: D11
@@ -52,7 +52,7 @@ Packages: `wp-contracts` (1), `wp-journal-core` (2–8), `wp-park-hook` (9), `wp
     ten structurally invalid fixtures. The test validates the corpus against the schema only;
     task 3.1 reuses the same corpus against the module validator.
 
-- [ ] Checkpoint A: run `uv run pytest tests/shared/test_effects_journal_schema_copies.py tests/shared/test_effects_journal_schema_corpus.py -q`, review diff, verify scope
+- [x] Checkpoint A: run `uv run pytest tests/shared/test_effects_journal_schema_copies.py tests/shared/test_effects_journal_schema_corpus.py -q`, review diff, verify scope
 
 ## 2. Identity (wp-journal-core)
 

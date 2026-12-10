@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "key": "ek1_90a64a411223e33e0495b36c1c8693e8420132312596c5348dfa1dcb174d5464",
+  "event": "started",
+  "change_id": "Demo-Change",
+  "phase": "SUBMIT_PR",
+  "transition_sequence": 7,
+  "effect_kind": "pr_create",
+  "target": "openspec/demo-change",
+  "operation_digest": "sha256:b3b2944f400b569ca063d6b4e91dc80b6e05894309dbc858bfdebeb88d0afa53",
+  "at": "2026-12-10T12:00:00Z",
+  "policy": "verify_then_skip",
+  "attempt": 1
+}
