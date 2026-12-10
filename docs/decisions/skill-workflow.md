@@ -5,6 +5,28 @@
 
 ---
 
+## 2026-12-10 — audit-decision-trails-cross-model-against-the-transcript
+
+### Phase: Plan
+
+**Tighten audit-choices and session-log; no new skill** — The roadmap constraint prefers tightening existing skills; the ledger, evidence bundle and CLI already exist and only need an independence check, resolvable evidence and a transcript comparison.
+
+- Status: `active`
+- Source: [openspec/changes/audit-decision-trails-cross-model-against-the-transcript/session-log.md](/openspec/changes/audit-decision-trails-cross-model-against-the-transcript/session-log.md) (D2)
+
+---
+
+## 2026-12-10 — audit-decision-trails-cross-model-against-the-transcript
+
+### Phase: Plan
+
+**One shared cross-family rule in `skills/shared/model_independence.py`** — ri-10 reuses it; `verdict_binding.family_of` now delegates to it, so merge-verdict independence and audit independence cannot drift apart.
+
+- Status: `active`
+- Source: [openspec/changes/audit-decision-trails-cross-model-against-the-transcript/session-log.md](/openspec/changes/audit-decision-trails-cross-model-against-the-transcript/session-log.md) (D3)
+
+---
+
 ## 2026-10-11 — 2026-10-11-amend-skill-workflow-spec-for-policy-authorized-sync-windows
 
 ### Phase: Plan Iteration 1
