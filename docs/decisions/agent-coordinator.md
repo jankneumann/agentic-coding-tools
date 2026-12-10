@@ -5,6 +5,50 @@
 
 ---
 
+## 2026-12-10 — team-work-queue
+
+### Phase: Plan Review
+
+**ready() reads a server-side claimable listing that calls the same SQL predicate as claim_task and returns one entry per serial group** — Revision 2 filtered the listing by state only and listed serial-group peers of claimed or in-flight work as ready. Design D16; port rule R6 tightened to "what successive claims would return".
+
+- Status: `active`
+- Source: [openspec/changes/team-work-queue/session-log.md](/openspec/changes/team-work-queue/session-log.md) (D3)
+
+---
+
+## 2026-12-10 — team-work-queue
+
+### Phase: Plan
+
+**Reconcile never releases a live claim because of elapsed time** — A crashed claimant and a claimant whose commit is not yet visible are indistinguishable to the coordinator; claims end on canonical evidence, claimant-driven recovery, or explicit release.
+
+- Status: `active`
+- Source: [openspec/changes/team-work-queue/session-log.md](/openspec/changes/team-work-queue/session-log.md) (D4)
+
+---
+
+## 2026-12-10 — team-work-queue
+
+### Phase: Plan
+
+**roadmap_item rows use a constant work_queue.priority and order by published rank** — Copying item priority into the leading ORDER BY column would let item priority override the cross-principal policy; ordinary rows keep priority, created_at order exactly.
+
+- Status: `active`
+- Source: [openspec/changes/team-work-queue/session-log.md](/openspec/changes/team-work-queue/session-log.md) (D5)
+
+---
+
+## 2026-12-10 — team-work-queue
+
+### Phase: Plan Review
+
+**The coordinator gains a head-snapshot read, GET /work/team-queue/head, on all four transports** — Head and entry states must come from one consistent, unlimited read; the listing is capped at 500 entries and a truncated base would hide a regression. Reconcile itself refuses no regression.
+
+- Status: `active`
+- Source: [openspec/changes/team-work-queue/session-log.md](/openspec/changes/team-work-queue/session-log.md) (D5)
+
+---
+
 ## 2026-09-25 — 2026-09-25-restructure-openbao-per-agent-secrets
 
 ### Phase: Implementation
