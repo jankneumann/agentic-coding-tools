@@ -151,9 +151,9 @@ Packages: `wp-contracts` (1), `wp-journal-core` (2–8), `wp-park-hook` (9), `wp
   **Dependencies**: 5.1
   **Files**: `skills/shared/effects_journal.py`
 
-- [ ] Checkpoint C: run `uv run pytest tests/shared -k effects_journal -q`, review diff, verify scope
+- [x] Checkpoint C: run `uv run pytest tests/shared -k effects_journal -q`, review diff, verify scope
 
-- [ ] 5.3 Write the resolution tests (M)
+- [x] 5.3 Write the resolution tests (M)
   **Spec scenarios**: effects-journal / "Stricter policy wins on resolve",
   "Kind unknown at resolve time is never replayed", "Verify-then-skip re-runs when the probe finds nothing",
   "Inconclusive probe quarantines", "Replay budget exhausted", "Old-scope effects are still resolved",
@@ -163,7 +163,7 @@ Packages: `wp-contracts` (1), `wp-journal-core` (2–8), `wp-park-hook` (9), `wp
   **Dependencies**: 5.2
   **Files**: `skills/tests/shared/test_effects_journal_resolution.py`
 
-- [ ] 5.4 Implement `resolve_interrupted` with `Escalation` (M)
+- [x] 5.4 Implement `resolve_interrupted` with `Escalation` (M)
   **Dependencies**: 5.3
   **Files**: `skills/shared/effects_journal.py`
 

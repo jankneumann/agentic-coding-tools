@@ -23,7 +23,7 @@ import json
 import os
 import re
 import tempfile
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -31,6 +31,7 @@ from types import MappingProxyType
 from typing import Any, Literal
 
 __all__ = [
+    "DEFAULT_REPLAY_BUDGET",
     "JOURNAL_FILENAME",
     "KEY_VERSION",
     "MAX_JOURNAL_LINES",
@@ -50,8 +51,12 @@ __all__ = [
     "IllegalTransition",
     "JournalCorrupt",
     "JournalFull",
+    "ParkHook",
+    "Probe",
+    "ProbeResult",
     "ReasonCode",
     "ReplayPolicy",
+    "Resolution",
     "UnknownEffectKind",
     "effect_key",
     "operation_digest",
@@ -61,6 +66,7 @@ SCHEMA_VERSION = 1
 KEY_VERSION = 1
 MAX_LINE_BYTES = 4096
 MAX_JOURNAL_LINES = 2000
+DEFAULT_REPLAY_BUDGET = 3
 JOURNAL_FILENAME = "effects.jsonl"
 
 EffectState = Literal[
@@ -613,6 +619,44 @@ class BeginDecision:
     warnings: tuple[str, ...]
 
 
+@dataclass(frozen=True)
+class Resolution:
+    """The outcome of resolving one interrupted effect; ``rerun`` appends nothing."""
+
+    action: Literal["rerun", "completed", "quarantined", "in_flight"]
+    record: EffectRecord
+    escalation: Escalation | None
+    warnings: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class ProbeResult:
+    """A probe's answer about the world: ``present`` (with its result), ``absent``, ``unknown``."""
+
+    status: Literal["present", "absent", "unknown"]
+    result: Mapping[str, Any] | None = None
+
+    def __post_init__(self) -> None:
+        if self.status not in ("present", "absent", "unknown"):
+            raise EntryInvalid(f"probe status {self.status!r} is not present/absent/unknown")
+
+    @classmethod
+    def present(cls, result: Mapping[str, Any] | None = None) -> ProbeResult:
+        return cls("present", result if result is not None else {})
+
+    @classmethod
+    def absent(cls) -> ProbeResult:
+        return cls("absent")
+
+    @classmethod
+    def unknown(cls) -> ProbeResult:
+        return cls("unknown")
+
+
+Probe = Callable[[EffectRecord], ProbeResult]
+ParkHook = Callable[[Escalation], None]
+
+
 @dataclass
 class _Rec:
     identity: dict[str, Any]
@@ -800,8 +844,12 @@ class EffectsJournal:
         registry: EffectKindRegistry = DEFAULT_REGISTRY,
         lock_dir: Path | str | None = None,
         clock: Callable[[], str] | None = None,
+        replay_budget: int = DEFAULT_REPLAY_BUDGET,
     ) -> None:
+        if not _is_int(replay_budget) or replay_budget < 1:
+            raise EntryInvalid("replay_budget must be an integer >= 1")
         self.path = Path(path)
+        self.replay_budget = replay_budget
         self.registry = registry
         self._clock = clock or _utc_now
         real = os.path.realpath(self.path)
@@ -1042,6 +1090,140 @@ class EffectsJournal:
             raise EntryInvalid(f"cancel reason {reason_code!r} is not one of {list(_CANCEL_REASONS)}")
         self._append_event(key, "cancelled", ("requested",), reason_code=reason_code)
 
+    def resolve_interrupted(
+        self,
+        *,
+        probes: Mapping[str, Probe] | None = None,
+        keys: Iterable[str] | None = None,
+        scope: EffectScope | None = None,
+        park: ParkHook | None = None,
+    ) -> list[Resolution]:
+        """Resolve every ``started``/``indeterminate`` effect by policy (design D5, D6, D9).
+
+        Never executes an effect. Appends only ``completed`` (a probe answered
+        ``present``) or ``quarantined``. Considers every unresolved effect in
+        the journal unless ``keys`` or ``scope`` filter explicitly; an
+        escalation moves the loop to a new transition, so the interrupted
+        effect usually belongs to an older scope. ``probes`` are keyed by
+        effect kind. ``park`` is called once per newly quarantined effect,
+        after the ``quarantined`` line is durable; its failure is a warning.
+        """
+        wanted = set(keys) if keys is not None else None
+        resolutions: list[Resolution] = []
+        for rec in self._fold().records.values():
+            if rec.state not in _UNRESOLVED:
+                continue
+            if wanted is not None and rec.identity["key"] not in wanted:
+                continue
+            if scope is not None and rec.freeze().scope != scope:
+                continue
+            resolutions.append(self._resolve_one(rec.identity["key"], probes or {}, park))
+        return resolutions
+
+    def _resolve_one(
+        self, key: str, probes: Mapping[str, Probe], park: ParkHook | None
+    ) -> Resolution:
+        fd = None if self._held is not None else self._try_effect_lock()
+        if fd is None:
+            rec = self._fold().records[key]
+            return Resolution("in_flight", rec.freeze(), None, ())
+        try:
+            rec = self._fold().records[key]
+            if rec.state == "completed":
+                return Resolution("completed", rec.freeze(), None, ())
+            if rec.state == "quarantined":
+                escalation = _escalation(rec.identity, rec.policy, rec.reason_code or "")
+                return Resolution("quarantined", rec.freeze(), escalation, ())
+            if rec.state not in _UNRESOLVED:
+                return Resolution("in_flight", rec.freeze(), None, ())
+            action, policy, reason, result = self._decide(rec, probes)
+            if action == "completed":
+                try:
+                    self._append_event(
+                        key, "completed", _UNRESOLVED, result=result, resolution="verified"
+                    )
+                except EntryInvalid:
+                    action, reason = "quarantined", "probe_unknown"
+                else:
+                    return Resolution("completed", self._fold().records[key].freeze(), None, ())
+            if action == "rerun":
+                return Resolution("rerun", rec.freeze(), None, ())
+            assert reason is not None
+            self._append_event(
+                key, "quarantined", _UNRESOLVED, reason_code=reason, policy=policy.wire
+            )
+        finally:
+            os.close(fd)
+        record = self._fold().records[key].freeze()
+        escalation = _escalation(rec.identity, policy, reason)
+        warnings: list[str] = []
+        if park is not None:
+            try:
+                park(escalation)
+            except Exception as exc:  # a hook failure never undoes the quarantine
+                warnings.append(f"park_hook_failed: {type(exc).__name__}: {exc}")
+        return Resolution("quarantined", record, escalation, tuple(warnings))
+
+    def _decide(
+        self, rec: _Rec, probes: Mapping[str, Probe]
+    ) -> tuple[str, ReplayPolicy, str | None, Mapping[str, Any] | None]:
+        """``(action, effective policy, reason code, verified result)`` for one effect."""
+        kind = rec.identity["effect_kind"]
+        if not self.registry.knows(kind):
+            return "quarantined", ReplayPolicy.NEVER_REPLAY, "unknown_kind", None
+        recorded = rec.started_policy or ReplayPolicy.NEVER_REPLAY
+        policy = max(recorded, self.registry.policy_for(kind))
+        if policy is ReplayPolicy.NEVER_REPLAY:
+            return "quarantined", policy, "never_replay_interrupted", None
+        if policy is ReplayPolicy.VERIFY_THEN_SKIP:
+            probe = probes.get(kind)
+            if probe is None:
+                return "quarantined", policy, "probe_missing", None
+            try:
+                answer = probe(rec.freeze())
+            except Exception:  # a raising probe is an inconclusive probe
+                return "quarantined", policy, "probe_unknown", None
+            if not isinstance(answer, ProbeResult) or answer.status == "unknown":
+                return "quarantined", policy, "probe_unknown", None
+            if answer.status == "present":
+                return "completed", policy, None, answer.result or {}
+        if rec.attempts >= self.replay_budget:
+            return "quarantined", policy, "replay_budget_exhausted", None
+        return "rerun", policy, None, None
+
+    def _restart(self, key: str, *, expected_attempts: int) -> bool:
+        """Append ``started`` attempt n+1 for an effect resolved as ``rerun``.
+
+        Takes and keeps the effect lock. Returns False, appending nothing, when
+        the lock is held or the effect moved since it was resolved.
+        """
+        if self._held is not None:
+            return False
+        fd = self._try_effect_lock()
+        if fd is None:
+            return False
+
+        def decide(fold: _Fold) -> Mapping[str, Any]:
+            rec = fold.records.get(key)
+            if rec is None or rec.state not in _UNRESOLVED or rec.attempts != expected_attempts:
+                raise _StateChanged
+            policy = max(rec.started_policy or ReplayPolicy.NEVER_REPLAY,
+                         self.registry.policy_for(rec.identity["effect_kind"]))
+            return self._entry(
+                "started", rec.identity, policy=policy.wire, attempt=rec.attempts + 1
+            )
+
+        try:
+            self._write(decide)
+        except _StateChanged:
+            os.close(fd)
+            return False
+        except BaseException:
+            os.close(fd)
+            raise
+        self._held = (fd, key)
+        return True
+
     # --- reads (never create or modify the file)
 
     def lookup(self, key: str) -> EffectRecord | None:
@@ -1057,6 +1239,14 @@ class EffectsJournal:
     def unresolved(self) -> list[EffectRecord]:
         """Effects whose state is ``started`` or ``indeterminate``."""
         return [record for record in self.effects() if record.state in _UNRESOLVED]
+
+    def blocking_escalations(self) -> list[Escalation]:
+        """One escalation per quarantined effect, including fold-detected merge anomalies."""
+        return [
+            _escalation(rec.identity, rec.policy, rec.reason_code or "merge_anomaly")
+            for rec in self._fold().records.values()
+            if rec.state == "quarantined"
+        ]
 
     def warnings(self) -> list[str]:
         """``torn_tail`` and ``merge_anomaly`` warnings of the current fold."""
