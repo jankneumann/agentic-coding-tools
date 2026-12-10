@@ -147,7 +147,7 @@ Packages: `wp-contracts` (1), `wp-journal-core` (2–8), `wp-park-hook` (9), `wp
   **Dependencies**: 4.3
   **Files**: `skills/tests/shared/test_effects_journal_registry.py`
 
-- [ ] 5.2 Implement `ReplayPolicy`, `EffectKindRegistry`, `DEFAULT_REGISTRY` (S)
+- [x] 5.2 Implement `ReplayPolicy`, `EffectKindRegistry`, `DEFAULT_REGISTRY` (S)
   **Dependencies**: 5.1
   **Files**: `skills/shared/effects_journal.py`
 

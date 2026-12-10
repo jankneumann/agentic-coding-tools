@@ -15,11 +15,13 @@ Design: ``openspec/changes/add-effects-journal-core-with-replay-policies/design.
 
 from __future__ import annotations
 
+import enum
 import hashlib
 import json
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
+from types import MappingProxyType
 from pathlib import Path
 from typing import Any
 
@@ -27,9 +29,13 @@ __all__ = [
     "KEY_VERSION",
     "MAX_LINE_BYTES",
     "SCHEMA_VERSION",
+    "DEFAULT_REGISTRY",
+    "EffectKindRegistry",
     "EffectScope",
     "EffectsJournalError",
     "EntryInvalid",
+    "ReplayPolicy",
+    "UnknownEffectKind",
     "effect_key",
     "operation_digest",
 ]
@@ -112,6 +118,83 @@ class EffectsJournalError(Exception):
 
 class EntryInvalid(EffectsJournalError, ValueError):
     """An input or a journal entry violates the entry contract; nothing was appended."""
+
+
+class UnknownEffectKind(EffectsJournalError, KeyError):
+    """The registry has no policy for an effect kind; nothing was appended (fail closed)."""
+
+
+# ---------------------------------------------------------------- policies
+
+
+class ReplayPolicy(enum.IntEnum):
+    """Ordered from least to most strict; ``max()`` of two policies is the stricter (D5)."""
+
+    REPLAYABLE = 1
+    VERIFY_THEN_SKIP = 2
+    NEVER_REPLAY = 3
+
+    @property
+    def wire(self) -> str:
+        """The policy's name in journal lines (``replayable`` ...)."""
+        return self.name.lower()
+
+    @classmethod
+    def from_wire(cls, name: str) -> ReplayPolicy:
+        for policy in cls:
+            if policy.wire == name:
+                return policy
+        raise EntryInvalid(f"unknown replay policy {name!r}")
+
+
+@dataclass(frozen=True)
+class EffectKindRegistry:
+    """Immutable effect-kind -> replay-policy mapping passed to a journal (D5).
+
+    ``with_kinds`` returns an extended copy; there is no module-level mutable
+    registry. Unknown kinds fail closed.
+    """
+
+    kinds: Mapping[str, ReplayPolicy]
+
+    def __post_init__(self) -> None:
+        frozen: dict[str, ReplayPolicy] = {}
+        for kind, policy in dict(self.kinds).items():
+            if not isinstance(kind, str) or not _KIND_RE.fullmatch(kind):
+                raise EntryInvalid(f"invalid effect kind {kind!r}")
+            if not isinstance(policy, ReplayPolicy):
+                raise EntryInvalid(f"policy for {kind!r} must be a ReplayPolicy")
+            frozen[kind] = policy
+        object.__setattr__(self, "kinds", MappingProxyType(frozen))
+
+    def policy_for(self, effect_kind: str) -> ReplayPolicy:
+        try:
+            return self.kinds[effect_kind]
+        except KeyError:
+            raise UnknownEffectKind(effect_kind) from None
+
+    def knows(self, effect_kind: str) -> bool:
+        return effect_kind in self.kinds
+
+    def with_kinds(self, kinds: Mapping[str, ReplayPolicy]) -> EffectKindRegistry:
+        return EffectKindRegistry({**self.kinds, **kinds})
+
+
+# Seed catalog (design D5). ri-02 may loosen a policy only together with the
+# probe or proof that justifies it.
+DEFAULT_REGISTRY = EffectKindRegistry(
+    {
+        "git_push": ReplayPolicy.VERIFY_THEN_SKIP,
+        "pr_create": ReplayPolicy.VERIFY_THEN_SKIP,
+        "pr_merge": ReplayPolicy.VERIFY_THEN_SKIP,
+        "pr_update": ReplayPolicy.REPLAYABLE,
+        "deploy": ReplayPolicy.NEVER_REPLAY,
+        "teardown": ReplayPolicy.NEVER_REPLAY,
+        "issue_comment": ReplayPolicy.NEVER_REPLAY,
+        "coordinator_mutation": ReplayPolicy.NEVER_REPLAY,
+        "notification": ReplayPolicy.NEVER_REPLAY,
+    }
+)
 
 
 # ---------------------------------------------------------------- identity
