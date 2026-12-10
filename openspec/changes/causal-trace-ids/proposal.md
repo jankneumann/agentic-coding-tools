@@ -240,7 +240,7 @@ principal chain as baggage.
 
 **Approach 1 — audit log as the causal spine, with an ambient trace context.**
 
-*Provisional: Claude's recommendation, awaiting Jan's confirmation.* Jan was not present for
+*Approved by Jan on 2026-12-10 at Gate 2; open-question defaults he did not change are kept as written.* Jan was not present for
 Gate 1, so this selection has not been approved by him. The specs, design, tasks, contracts
 and work packages in this change are all derived from Approach 1 and from the assumed defaults
 above; changing the approach or a default at Gate 1 means regenerating them.
