@@ -20,7 +20,8 @@
     "inline-implement-sequential",
     "inline-impl-iterate",
     "inline-impl-review-skipped",
-    "inline-validate"
+    "inline-validate",
+    "pr-784"
   ],
   "phase_history": [
     {
@@ -68,9 +69,14 @@
       "at": "2026-12-10T11:03:56.656760+00:00",
       "outcome": "passed",
       "phase": "VALIDATE"
+    },
+    {
+      "at": "2026-12-10T11:04:24.035083+00:00",
+      "outcome": "created",
+      "phase": "SUBMIT_PR"
     }
   ],
-  "last_handoff_id": "inline-validate",
+  "last_handoff_id": "pr-784",
   "started_at": "2026-12-10T10:33:51.907609+00:00",
   "phase_started_at": "2026-12-10T11:03:56.874010+00:00",
   "previous_phase": "INIT",
@@ -163,11 +169,30 @@
       "timeout_seconds": null
     },
     {
-      "gate": "pr_creation",
-      "outcome": "proceed",
-      "resolution": "auto",
+      "approval_id": null,
       "authorizing_disposition": "auto",
+      "default_action": null,
+      "disposition": "auto",
+      "gate": "pr_creation",
+      "notified": null,
+      "outcome": "proceed",
+      "phase": "SUBMIT_PR",
+      "posture_present": true,
+      "provenance": {
+        "posture_digest": "e8262346bb6004a61154ca0832650ed5ec4fa6a4d9b5cde30302333c0f067a24",
+        "source": "posture"
+      },
       "reason": "gate 'pr_creation' auto-approved by trust posture",
+      "recorded_at": "2026-12-10T11:04:03.462833+00:00",
+      "resolution": "auto",
+      "timeout_seconds": null
+    },
+    {
+      "gate": "merge",
+      "outcome": "blocked",
+      "resolution": "posture_block",
+      "authorizing_disposition": "block",
+      "reason": "gate 'merge' parked: trust posture disposition is block",
       "approval_id": null,
       "default_action": null,
       "posture_present": true,
@@ -177,12 +202,31 @@
         "source": "posture",
         "posture_digest": "e8262346bb6004a61154ca0832650ed5ec4fa6a4d9b5cde30302333c0f067a24"
       },
-      "disposition": "auto",
+      "disposition": "block",
       "phase": "SUBMIT_PR",
-      "recorded_at": "2026-12-10T11:04:03.462833+00:00"
+      "recorded_at": "2026-12-10T11:04:27.326065+00:00"
     }
   ],
-  "pending_gate": null,
+  "pending_gate": {
+    "schema_version": 1,
+    "change_id": "land-verified-stack-prefixes-via-gate-merge",
+    "gate": "merge",
+    "phase": "SUBMIT_PR",
+    "requested_at": "2026-12-10T11:04:27.327154+00:00",
+    "prompt": "Authorize merging this pull request? (autopilot records the authorization only; /cleanup-feature merges)",
+    "context": {
+      "pr_url": "https://github.com/jankneumann/agentic-coding-tools/pull/784",
+      "verified_head_sha": "1584e63ca58264946f2e8dbe461e10194e88d845",
+      "verified_patch_id": "c5ea23507e80df4925f0aa86425f8c62bf43273a",
+      "verified_base": "origin/main",
+      "verified_bound_at": "2026-12-10T11:04:24.226084+00:00"
+    },
+    "posture": {
+      "disposition": "block",
+      "posture_present": true,
+      "posture_digest": "e8262346bb6004a61154ca0832650ed5ec4fa6a4d9b5cde30302333c0f067a24"
+    }
+  },
   "goal_gate": null,
   "park": null,
   "degradations": [
