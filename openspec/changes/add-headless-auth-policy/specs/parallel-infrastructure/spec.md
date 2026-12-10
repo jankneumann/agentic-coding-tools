@@ -14,7 +14,9 @@ After a policy exclusion the vendor's remaining lanes (SDK, `api_key` CLI, OpenA
 SHALL be considered in the existing tier order, and when none can dispatch the vendor SHALL be
 skipped. No environment variable or command-line option SHALL re-enable an excluded lane.
 `--check-vendors` SHALL report an excluded lane under `unverified` with the same reason and SHALL
-NOT count it toward `--min-vendors`.
+NOT count it toward `--min-vendors`. The gate SHALL apply only to vendor CLI processes the
+dispatcher starts; it SHALL NOT inspect, block, or alter coordinator work-queue claims made by a
+session a human started.
 
 #### Scenario: A denied subscription lane falls through to the vendor's SDK lane
 - **WHEN** `claude-local` declares `auth: subscription`, `claude` is not in the allow list, the `claude` binary is on `PATH`, and `claude-remote` has an SDK block whose API key resolves
@@ -41,6 +43,11 @@ NOT count it toward `--min-vendors`.
 #### Scenario: Check-vendors does not count a policy-excluded lane
 - **WHEN** `--check-vendors --json --min-vendors 2` runs with one allowed lane verified and one lane excluded by policy
 - **THEN** the excluded lane SHALL appear under `unverified` with reason `policy_subscription_headless_denied` and the process SHALL exit 2
+
+#### Scenario: A manually started subscription session is unaffected
+- **WHEN** a human has started a `claude` session that claims work-queue tasks, and `claude` is not in the allow list
+- **THEN** the session's claims SHALL succeed exactly as without this policy
+- **AND** `discover_reviewers` SHALL still exclude `claude-local` from dispatcher-started review
 
 ### Requirement: Credential Isolation by Lane Auth
 
@@ -92,8 +99,8 @@ existing L2 method.
 
 `review_dispatcher.py` SHALL accept `--handoff`. When set, for each lane excluded with reason
 `policy_subscription_headless_denied` it SHALL write `handoffs/<agent_id>-<mode>.md` under the
-change or output directory containing the full prompt, the exact command a human would run, and a
-statement that results are not ingested automatically. It SHALL NOT start the lane's CLI. A handoff
+change or output directory containing the full prompt, the exact command a human would run, the findings
+schema the output must satisfy, and the path to save the output to. It SHALL NOT start the lane's CLI. A handoff
 SHALL NOT count toward quorum and SHALL NOT appear as a reviewer result; the manifest SHALL list
 written handoffs under `handoffs` as `{vendor, mode, path}`. Without `--handoff` no handoff file
 SHALL be written.
@@ -110,6 +117,36 @@ SHALL be written.
 #### Scenario: No handoff without the flag
 - **WHEN** `--handoff` is not set and a lane is excluded by policy
 - **THEN** no file SHALL be written under `handoffs/`
+
+### Requirement: Advisory Ingestion of Manual Handoff Results
+
+`review_dispatcher.py` SHALL accept `--ingest-handoff <result-file> --vendor <agent_id>`. The file
+SHALL be validated against the review findings schema and rejected, with a non-zero exit and no
+findings stored, when it is invalid, when no handoff was written for that lane in the current
+round, or when it names a different round. Accepted findings SHALL be stored with
+`advisory: true` and `source: "manual_handoff"` and SHALL keep their vendor attribution. Advisory
+findings SHALL be presented with the round's findings and SHALL be excluded from quorum, from the
+reviewer count, and from consensus agreement counts.
+
+#### Scenario: A valid handoff result is ingested as advisory
+- **WHEN** a handoff was written for `claude-local` in the current round and `--ingest-handoff` is given a schema-valid result for it
+- **THEN** its findings SHALL be stored with `advisory: true`, `source: "manual_handoff"`, and vendor `claude-local`
+
+#### Scenario: Ingested findings do not satisfy quorum
+- **WHEN** one lane dispatched successfully, one handoff result was ingested, and `min_quorum` is 2
+- **THEN** the round SHALL be reported below quorum
+
+#### Scenario: An advisory finding does not raise agreement
+- **WHEN** one dispatched reviewer and one ingested handoff report the same finding
+- **THEN** the consensus synthesizer SHALL report that finding with an agreement count of 1 and list the handoff as advisory corroboration
+
+#### Scenario: An invalid result is rejected
+- **WHEN** `--ingest-handoff` is given a file that fails schema validation
+- **THEN** the command SHALL exit non-zero and store no findings
+
+#### Scenario: A result without a matching handoff is rejected
+- **WHEN** `--ingest-handoff` names a lane for which no handoff was written in the current round
+- **THEN** the command SHALL exit non-zero and store no findings
 
 ## MODIFIED Requirements
 

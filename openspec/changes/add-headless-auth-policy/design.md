@@ -77,6 +77,10 @@ policies:
 warning, not a denial: terms going stale should prompt a re-read, not break dispatch
 mid-run.
 
+`codex` is on the allow list by maintainer decision (2026-12-10) although the terms
+are read as silent, not as granting permission. Its `basis` states that, so the entry
+is distinguishable from one resting on an express permission. Task 1.1 may revise it.
+
 ### D4 — Tier order stays; the gate is a filter in front of tier 1
 
 Reordering tiers globally (SDK before CLI) would also demote `codex`, `grok` and `pi`,
@@ -114,17 +118,28 @@ recomputed on every discovery, and must not expire after a TTL.
   Vendor deduplication counts these as vendor `pi`/`openrouter`, so they add capacity
   but not a distinct vendor for quorum; `openrouter-review-lane` addresses that.
 
-### D7 — Manual handoff
+### D7 — Manual handoff with advisory ingestion
 
 `review_dispatcher.py --handoff` and `/quick-task --handoff` write, for each
-policy-denied lane, `handoffs/<agent_id>-<mode>.md` containing the prompt and the
-exact argv. The human runs it in their own terminal. The file states that results are
-not ingested automatically. Handoffs never count toward quorum, so a round cannot be
-made to pass by producing files.
+policy-denied lane, `handoffs/<agent_id>-<mode>.md` containing the prompt, the exact
+argv, the findings schema the output must satisfy, and the path to save the output to.
+The human runs it in their own terminal.
+
+`review_dispatcher.py --ingest-handoff <result-file> --vendor <agent_id>` reads a saved
+result. It is validated against `review-findings.schema.json` like any vendor result;
+an invalid file is rejected. Accepted findings are stored with `advisory: true` and
+`source: "manual_handoff"` and keep their vendor attribution. They are shown alongside
+the round's findings but are excluded from quorum, from the reviewer count, and from
+consensus agreement counts, so a round cannot be made to pass by producing files.
+Ingestion is tied to the round the handoff was written for; a result for a different
+round id is rejected.
 
 *Alternative: detect a TTY and allow the denied CLI when a human is present.*
 Rejected. The orchestrating agent, not the human, would still be the one spawning the
 process, which is the pattern in question.
+
+*Alternative: let an ingested handoff count as a reviewer.* Rejected. The dispatcher
+cannot verify what produced the file.
 
 ### D8 — Probe auth follows the lane's credential
 
@@ -132,6 +147,18 @@ For an `api_key` CLI lane, L2 is `auth_ok` when the declared variable is set and
 `auth_failed` otherwise; the lane's `auth_status_args` are not run, because they
 report on the stored subscription login. The variable's value is never read into
 output.
+
+### D9 — The gate covers dispatcher-started processes only
+
+The gate filters lanes the dispatcher would start as subprocesses. A subscription CLI
+session that a human starts by hand is outside it, however long it runs and whether or
+not it claims coordinator work-queue tasks (maintainer decision 2026-12-10). The
+dispatcher does not start, restart, or supervise such sessions, and nothing in this
+change inspects work-queue claims.
+
+The boundary is who starts the process. If a later change has an agent launch queue
+workers on a subscription CLI, that launch is a dispatcher-started process and falls
+under the gate.
 
 ## Sequence
 
@@ -169,17 +196,18 @@ sequenceDiagram
 
 ## Migration
 
-1. Add `auth` to all eight `cli` blocks and the policy block (allow list empty).
-2. Land the gate. All subscription CLI lanes are now denied; SDK, pi and
-   OpenAI-compatible lanes carry review.
-3. After task 1.1, add `codex` and `grok` to the allow list with their basis.
+1. Add `auth` to all eight `cli` blocks and the policy block, with `codex` and `grok`
+   on the allow list (D3).
+2. Land the gate. `claude-local` and `antigravity-local` are now denied for headless
+   dispatch; their SDK lanes, pi and OpenAI-compatible lanes carry that work.
+3. After task 1.1, update each allow entry's `basis` and `reviewed`, or remove it.
 4. Re-run `install.sh` so runtime skill copies in consumer repositories pick up the
    new dispatcher.
 
-## Open Questions
+## Resolved Questions
 
-1. Do coordinator work-queue workers that run as long-lived subscription CLI sessions
-   need the same gate, or are they human-started sessions outside this policy?
-2. Should a manually completed handoff be ingestible as a non-quorum advisory finding?
-3. Is `codex` allowed on the strength of silence in the terms, or held to the same
-   standard as an explicit permission?
+Decided by the maintainer on 2026-12-10:
+
+1. Manually started long-running subscription CLI jobs stay outside the gate (D9).
+2. `codex` stays on the allow list for now (D3).
+3. A completed manual handoff is ingestible as advisory, non-quorum findings (D7).
