@@ -77,6 +77,10 @@ class EvidenceBundle:
     session_log_excerpt: str = ""
     impl_findings_excerpt: str = ""
     known_decisions: list[dict[str, str]] = field(default_factory=list)
+    # Present only when a session transcript was supplied to the audit.
+    transcript_info: dict[str, Any] | None = None
+    transcript_decisions: list[dict[str, str]] = field(default_factory=list)
+    transcript_event_ids: set[str] = field(default_factory=set)
 
     @property
     def known_commits(self) -> set[str]:
@@ -102,6 +106,14 @@ class EvidenceBundle:
             "session_log_excerpt": self.session_log_excerpt,
             "impl_findings_excerpt": self.impl_findings_excerpt,
             "known_decisions": list(self.known_decisions),
+            **(
+                {
+                    "transcript": dict(self.transcript_info),
+                    "transcript_decisions": list(self.transcript_decisions),
+                }
+                if self.transcript_info is not None
+                else {}
+            ),
         }
 
 
@@ -267,12 +279,21 @@ def resolve_self_reported(
 
 
 def collect_evidence(
-    repo_root: Path, *, change_id: str, base_sha: str, head_sha: str
+    repo_root: Path,
+    *,
+    change_id: str,
+    base_sha: str,
+    head_sha: str,
+    transcript: Any = None,
 ) -> EvidenceBundle:
     """Assemble the read-only evidence bundle for a change-id or commit
     range. Never writes anything; a missing session-log.md (or any other
     missing artifact) degrades gracefully to an empty excerpt rather than
-    raising."""
+    raising.
+
+    *transcript* is an optional ``transcript_trail.Transcript``. When given,
+    the bundle also carries the decisions stated in it and its event ids, so
+    the auditor can cite ``transcript:<event-id>`` evidence."""
     change_dir = repo_root / "openspec" / "changes" / change_id
 
     commits = collect_commits(repo_root, base_sha, head_sha)
@@ -280,11 +301,30 @@ def collect_evidence(
     diff_stat = collect_diff_stat(repo_root, base_sha, head_sha)
 
     session_log_text = _read_excerpt(change_dir / "session-log.md", limit=_SESSION_LOG_CHARS)
+    # Decisions are parsed from the whole log, not the prompt excerpt: a
+    # decision past the excerpt cut-off is still on the trail, and comparing
+    # a transcript against a truncated trail would report it missing.
+    try:
+        full_session_log = (change_dir / "session-log.md").read_text()
+    except OSError:
+        full_session_log = ""
     known_decisions = (
-        parse_session_log_decisions(session_log_text, change_id=change_id)
-        if session_log_text
+        parse_session_log_decisions(full_session_log, change_id=change_id)
+        if full_session_log
         else []
     )
+
+    transcript_info: dict[str, Any] | None = None
+    transcript_decisions: list[dict[str, str]] = []
+    transcript_event_ids: set[str] = set()
+    if transcript is not None:
+        if str(_THIS_DIR) not in sys.path:
+            sys.path.insert(0, str(_THIS_DIR))
+        import transcript_trail
+
+        transcript_info = transcript.info()
+        transcript_decisions = transcript_trail.extract_decisions(transcript)
+        transcript_event_ids = transcript.event_ids
 
     return EvidenceBundle(
         change_id=change_id,
@@ -299,6 +339,9 @@ def collect_evidence(
         session_log_excerpt=session_log_text,
         impl_findings_excerpt=_read_excerpt(change_dir / "impl-findings.md"),
         known_decisions=known_decisions,
+        transcript_info=transcript_info,
+        transcript_decisions=transcript_decisions,
+        transcript_event_ids=transcript_event_ids,
     )
 
 
@@ -313,13 +356,28 @@ def _cli() -> int:
     p.add_argument("--base-sha", required=True)
     p.add_argument("--head-sha", required=True)
     p.add_argument("--repo-root", default=".")
+    p.add_argument("--transcript", help="normalized-event JSONL to compare the trail against")
+    p.add_argument("--transcript-harness", help="raw harness name (collect-transcripts adapter)")
+    p.add_argument("--transcript-session", help="session id for --transcript-harness")
+    p.add_argument("--transcript-base-dir", help="adapter base directory override")
     args = p.parse_args()
 
+    if str(_THIS_DIR) not in sys.path:
+        sys.path.insert(0, str(_THIS_DIR))
+    import transcript_trail
+
+    transcript = transcript_trail.load_from_args(
+        path=args.transcript,
+        harness=args.transcript_harness,
+        session_id=args.transcript_session,
+        base_dir=args.transcript_base_dir,
+    )
     bundle = collect_evidence(
         Path(args.repo_root).resolve(),
         change_id=args.change_id,
         base_sha=args.base_sha,
         head_sha=args.head_sha,
+        transcript=transcript,
     )
     print(json.dumps(bundle.to_prompt_dict(), indent=2))
     return 0

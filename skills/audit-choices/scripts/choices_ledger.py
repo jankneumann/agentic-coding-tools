@@ -23,6 +23,16 @@ Design decisions (openspec/changes/add-decision-choices-ledger/design.md):
          validates and drops hallucinated entries (see
          `filter_valid_provenance`) and persists only what survives
          validation. The sub-agent itself never writes files.
+
+Additions from audit-decision-trails-cross-model-against-the-transcript:
+    * Evidence pointers — an entry's optional ``evidence`` cells must each be
+      a resolvable ``transcript:<event-id>``, ``commit:<sha>`` or
+      ``file:<path>:<line>`` pointer. ``filter_resolvable_evidence`` drops any
+      entry carrying free text or a pointer that does not resolve.
+    * Attention section — ``render_markdown`` always ends with
+      ``## Attention``: who reviewed (and whether that reviewer was
+      independent of the author), which entries to read first, and the
+      transcript/trail disagreements.
 """
 from __future__ import annotations
 
@@ -130,6 +140,7 @@ class Entry:
     self_reported: bool
     stable_id: str | None = None
     session_log_ref: str | None = None
+    evidence: list[str] | None = None
 
     def __post_init__(self) -> None:
         if isinstance(self.provenance, dict):
@@ -160,6 +171,8 @@ class Entry:
         }
         if self.session_log_ref:
             out["session_log_ref"] = self.session_log_ref
+        if self.evidence:
+            out["evidence"] = list(self.evidence)
         return out
 
     @classmethod
@@ -179,6 +192,7 @@ class Entry:
             self_reported=d["self_reported"],
             stable_id=d.get("stable_id"),
             session_log_ref=d.get("session_log_ref"),
+            evidence=list(d["evidence"]) if d.get("evidence") else None,
         )
 
 
@@ -243,6 +257,89 @@ def filter_valid_provenance(
     return kept, dropped
 
 
+# ─────────────────────────────────────────────────────────────────────────
+# Evidence pointers: free text is not evidence
+# ─────────────────────────────────────────────────────────────────────────
+
+EVIDENCE_POINTER = re.compile(
+    r"^(?:transcript:(?P<event>\S+)"
+    r"|commit:(?P<sha>[0-9a-f]{7,40})"
+    r"|file:(?P<path>[^\s:]+):(?P<line>[1-9][0-9]*))$"
+)
+
+
+@dataclass
+class EvidenceResolver:
+    """Resolve evidence pointers against what the audited range really holds.
+
+    ``known_commits`` are the full SHAs in the range; ``file_line_counts``
+    maps a path to its line count at the head commit (a path absent from the
+    map does not resolve); ``transcript_event_ids`` are the event ids of the
+    transcript supplied to the audit (empty when none was supplied, so every
+    ``transcript:`` pointer fails to resolve).
+    """
+
+    known_commits: set[str] = field(default_factory=set)
+    file_line_counts: dict[str, int] = field(default_factory=dict)
+    transcript_event_ids: set[str] = field(default_factory=set)
+
+    def why_unresolvable(self, pointer: Any) -> str | None:
+        """Return None when *pointer* resolves, else a one-line reason."""
+        if not isinstance(pointer, str):
+            return f"evidence {pointer!r} is not a string pointer"
+        match = EVIDENCE_POINTER.match(pointer)
+        if not match:
+            return (
+                f"evidence {pointer!r} is free text, not a transcript:<event-id>, "
+                "commit:<sha> or file:<path>:<line> pointer"
+            )
+        if match.group("event") is not None:
+            if match.group("event") not in self.transcript_event_ids:
+                return f"transcript event {match.group('event')!r} is not in the supplied transcript"
+            return None
+        if match.group("sha") is not None:
+            if not _commit_known(match.group("sha"), self.known_commits):
+                return f"commit {match.group('sha')!r} is not in the audited range"
+            return None
+        path, line = match.group("path"), int(match.group("line"))
+        count = self.file_line_counts.get(path)
+        if count is None:
+            return f"file {path!r} does not exist at the audited head"
+        if line > count:
+            return f"line {line} is past the end of {path!r} ({count} lines)"
+        return None
+
+
+def filter_resolvable_evidence(
+    candidates: list[dict[str, Any]], resolver: EvidenceResolver
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Split candidates into (kept, dropped) by whether all their evidence resolves.
+
+    An entry with no ``evidence`` key is kept (the field is optional and the
+    provenance guard already pins it to the range). An entry whose evidence
+    is not a list, or holds any free-text or unresolvable pointer, is dropped
+    with ``_drop_reason`` set on the dropped copy.
+    """
+    kept: list[dict[str, Any]] = []
+    dropped: list[dict[str, Any]] = []
+    for candidate in candidates:
+        if "evidence" not in candidate or candidate.get("evidence") is None:
+            kept.append(candidate)
+            continue
+        evidence = candidate.get("evidence")
+        if not isinstance(evidence, list) or not evidence:
+            reason = "evidence must be a non-empty list of pointers"
+        else:
+            reason = next(
+                (r for r in (resolver.why_unresolvable(p) for p in evidence) if r), None
+            )
+        if reason is None:
+            kept.append(candidate)
+        else:
+            dropped.append({**candidate, "_drop_reason": reason})
+    return kept, dropped
+
+
 def _entry_schema(schema_path: Path = SCHEMA_PATH) -> dict[str, Any]:
     schema = json.loads(schema_path.read_text())
     entry_schema = dict(schema["$defs"]["entry"])
@@ -285,6 +382,8 @@ def build_document(
     audited_range: dict[str, str],
     entries: list[dict[str, Any]],
     auditor: dict[str, Any] | None = None,
+    transcript: dict[str, Any] | None = None,
+    trail_findings: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     doc: dict[str, Any] = {
         "header": header,
@@ -294,6 +393,10 @@ def build_document(
     }
     if auditor:
         doc["auditor"] = auditor
+    if transcript:
+        doc["transcript"] = transcript
+    if trail_findings is not None:
+        doc["trail_findings"] = list(trail_findings)
     return doc
 
 
@@ -335,6 +438,8 @@ def write_ledger(
     audited_range: dict[str, str],
     entries: list[dict[str, Any]],
     auditor: dict[str, Any] | None = None,
+    transcript: dict[str, Any] | None = None,
+    trail_findings: list[dict[str, Any]] | None = None,
     schema_path: Path = SCHEMA_PATH,
 ) -> dict[str, Any]:
     """Write choices.json, merging with any existing ledger at `ledger_path`
@@ -342,12 +447,20 @@ def write_ledger(
     schema before writing; raises on validation failure (callers that must
     never raise should use `run_audit.run_audit`, which catches this)."""
     existing_entries: list[dict[str, Any]] = []
+    existing_doc: dict[str, Any] = {}
     if ledger_path.exists():
         try:
             existing_doc = json.loads(ledger_path.read_text())
             existing_entries = existing_doc.get("entries", [])
         except (json.JSONDecodeError, OSError):
             existing_entries = []
+            existing_doc = {}
+    # A run without a transcript keeps the previous run's transcript
+    # comparison rather than silently erasing its findings.
+    if trail_findings is None and transcript is None and isinstance(existing_doc, dict):
+        if isinstance(existing_doc.get("trail_findings"), list):
+            trail_findings = existing_doc["trail_findings"]
+            transcript = existing_doc.get("transcript")
 
     merged = merge_entries(existing_entries, entries)
     doc = build_document(
@@ -356,6 +469,8 @@ def write_ledger(
         audited_range=audited_range,
         entries=merged,
         auditor=auditor,
+        transcript=transcript,
+        trail_findings=trail_findings,
     )
     validate_document(doc, schema_path=schema_path)
 
@@ -408,7 +523,7 @@ def render_markdown(doc: dict[str, Any]) -> str:
     ranked = rank_entries(entries)
     if not ranked:
         lines.append("_No entries recorded for this audit run._")
-        return "\n".join(lines).rstrip() + "\n"
+        lines.append("")
 
     for entry in ranked:
         lines.append(f"### {entry['choice']}")
@@ -455,10 +570,108 @@ def render_markdown(doc: dict[str, Any]) -> str:
                 "`Decisions` entry in `session-log.md`."
             )
         lines.append("")
+        evidence = entry.get("evidence") or []
+        if evidence:
+            lines.append("#### Evidence")
+            lines.append("")
+            lines.extend(f"- `{pointer}`" for pointer in evidence)
+            lines.append("")
         lines.append("---")
         lines.append("")
 
+    lines.extend(render_attention(doc))
     return "\n".join(lines).rstrip() + "\n"
+
+
+# How many entries the Attention section points a reader at first.
+ATTENTION_LIMIT = 5
+
+
+def _reviewer_line(auditor: dict[str, Any]) -> str:
+    if not auditor:
+        return "- **Reviewer**: unrecorded — the auditor's identity was not supplied."
+    who = auditor.get("vendor") or "unknown vendor"
+    if auditor.get("model"):
+        who += f" / {auditor['model']}"
+    details = []
+    if auditor.get("family"):
+        details.append(f"family {auditor['family']}")
+    if auditor.get("tier"):
+        details.append(f"tier {auditor['tier']}")
+    if auditor.get("archetype"):
+        details.append(f"archetype {auditor['archetype']}")
+    if auditor.get("dispatch_mode"):
+        details.append(f"dispatch {auditor['dispatch_mode']}")
+    suffix = f" ({', '.join(details)})" if details else ""
+    return f"- **Reviewer**: {who}{suffix}"
+
+
+def _independence_line(auditor: dict[str, Any]) -> str:
+    independence = auditor.get("independence") or "unverified"
+    author = auditor.get("author_vendor") or "unrecorded"
+    if auditor.get("author_family"):
+        author += f" (family {auditor['author_family']})"
+    line = f"- **Independence from author**: {independence} — author {author}"
+    if auditor.get("degraded_reason"):
+        line += f". Reason: {auditor['degraded_reason']}"
+    return line
+
+
+def render_attention(doc: dict[str, Any]) -> list[str]:
+    """Render the closing ``## Attention`` section.
+
+    Its sub-parts are bold labels, not ``###`` headings: ``###`` is reserved
+    for entry headlines, which readers and tests enumerate.
+
+    It is always the last section of choices.md, present even when nothing
+    is flagged, so a reader can always find who reviewed and what to read
+    first in the same place.
+    """
+    auditor = doc.get("auditor") or {}
+    lines = ["## Attention", ""]
+    lines.append(_reviewer_line(auditor))
+    lines.append(_independence_line(auditor))
+    transcript = doc.get("transcript")
+    if transcript:
+        source = transcript.get("harness") or "normalized transcript"
+        if transcript.get("session_id"):
+            source += f" session {transcript['session_id']}"
+        lines.append(
+            f"- **Transcript compared**: {source} ({transcript.get('event_count', 0)} events)"
+        )
+    else:
+        lines.append("- **Transcript compared**: none — the trail was checked against the diff only.")
+    lines.append("")
+
+    flagged = [
+        e for e in rank_entries(doc.get("entries", []))
+        if e.get("verdict") in ("needs-user", "unsound") or e.get("confidence") == "low"
+    ][:ATTENTION_LIMIT]
+    lines.append("**Read these first**")
+    lines.append("")
+    if flagged:
+        for e in flagged:
+            lines.append(
+                f"- **{e['choice']}** — {e['verdict']}, {e['confidence']} confidence "
+                f"(`{e['stable_id']}`)"
+            )
+    else:
+        lines.append("- Nothing flagged: no needs-user, unsound or low-confidence entries.")
+    lines.append("")
+
+    findings = doc.get("trail_findings") or []
+    lines.append("**Decision trail vs transcript**")
+    lines.append("")
+    if not transcript and not findings:
+        lines.append("- Not compared: no transcript was supplied to this audit.")
+    elif not findings:
+        lines.append("- No disagreements: every decision in the transcript is in the trail.")
+    for finding in findings:
+        pointers = ", ".join(f"`{p}`" for p in finding.get("evidence", [])) or "(no pointer)"
+        ref = f" [{finding['session_log_ref']}]" if finding.get("session_log_ref") else ""
+        lines.append(f"- **{finding['kind']}**: {finding['decision']}{ref} — {pointers}")
+    lines.append("")
+    return lines
 
 
 def write_ledger_pair(
@@ -469,6 +682,8 @@ def write_ledger_pair(
     audited_range: dict[str, str],
     entries: list[dict[str, Any]],
     auditor: dict[str, Any] | None = None,
+    transcript: dict[str, Any] | None = None,
+    trail_findings: list[dict[str, Any]] | None = None,
     schema_path: Path = SCHEMA_PATH,
 ) -> tuple[Path, Path]:
     """Write choices.json (source of truth) then render choices.md from it.
@@ -482,6 +697,8 @@ def write_ledger_pair(
         audited_range=audited_range,
         entries=entries,
         auditor=auditor,
+        transcript=transcript,
+        trail_findings=trail_findings,
         schema_path=schema_path,
     )
     md_path.write_text(render_markdown(doc))

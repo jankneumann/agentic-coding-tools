@@ -42,8 +42,36 @@
       "properties": {
         "vendor": { "type": "string" },
         "archetype": { "type": "string" },
-        "dispatch_mode": { "type": "string", "enum": ["subagent", "provider-neutral", "inline-fallback"] }
+        "dispatch_mode": { "type": "string", "enum": ["subagent", "provider-neutral", "inline-fallback"] },
+        "model": { "type": "string", "description": "Model the auditor ran on, resolved from the archetypes.yaml tier." },
+        "tier": { "type": "string", "description": "archetypes.yaml tier the auditor model was resolved from." },
+        "family": { "type": "string", "description": "Model family of the auditor (skills/shared/model_independence.py)." },
+        "author_vendor": { "type": "string" },
+        "author_model": { "type": "string" },
+        "author_family": { "type": "string" },
+        "independence": {
+          "type": "string",
+          "description": "cross-family: auditor family differs from the author's. degraded: same family, accepted only as an inline-fallback with degraded_reason. unverified: a family could not be determined.",
+          "enum": ["cross-family", "degraded", "unverified"]
+        },
+        "degraded_reason": { "type": "string", "minLength": 1 }
       }
+    },
+    "transcript": {
+      "type": "object",
+      "description": "The session transcript the audit compared the decision trail against.",
+      "additionalProperties": false,
+      "required": ["event_count"],
+      "properties": {
+        "harness": { "type": "string" },
+        "session_id": { "type": "string" },
+        "event_count": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "trail_findings": {
+      "type": "array",
+      "description": "Disagreements between the transcript and the session-log decision trail.",
+      "items": { "$ref": "#/$defs/trail_finding" }
     },
     "entries": {
       "type": "array",
@@ -115,6 +143,33 @@
         "session_log_ref": {
           "type": "string",
           "description": "Cross-reference to the matching self-reported decision: '<change-id>#D<n>' or phase-qualified '<change-id>#<phase-slug>/D<n>'. Present iff self_reported is true.",
+          "pattern": "^[a-z0-9][a-z0-9-]*#([a-z0-9][a-z0-9-]*/)?D[0-9]+$"
+        },
+        "evidence": {
+          "type": "array",
+          "description": "Resolvable pointers backing the verdict. Free text is not evidence; the script drops entries whose pointers do not resolve.",
+          "items": { "$ref": "#/$defs/evidence_pointer" }
+        }
+      }
+    },
+    "evidence_pointer": {
+      "type": "string",
+      "description": "transcript:<event-id>, commit:<sha>, or file:<path>:<line>.",
+      "pattern": "^(transcript:\\S+|commit:[0-9a-f]{7,40}|file:[^\\s:]+:[1-9][0-9]*)$"
+    },
+    "trail_finding": {
+      "type": "object",
+      "required": ["kind", "decision", "evidence"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "type": "string", "enum": ["missing-from-trail", "missing-from-transcript"] },
+        "decision": { "type": "string", "minLength": 1 },
+        "evidence": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/evidence_pointer" }
+        },
+        "session_log_ref": {
+          "type": "string",
           "pattern": "^[a-z0-9][a-z0-9-]*#([a-z0-9][a-z0-9-]*/)?D[0-9]+$"
         }
       }
