@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "written_at": "2026-12-10T11:08:56.575296+00:00",
+  "coordinator_error": {
+    "error_type": "rpc_failed",
+    "message": "trust_resolution_failed: 500: Trust level unresolvable for registry-declared agent 'claude-remote' (type 'claude_code'): profile lookup failed: [Errno -2] Name or service not known. The agent_profiles projection of agents.yaml is broken; restart the coordinator to re-run profile sync. (HTTP 200)",
+    "http_status": null
+  },
+  "payload": {
+    "agent_name": "claude_code",
+    "session_id": "session_017qfSLYuSiyd2b5URwLucoq",
+    "summary": "Single-vendor (claude_code) inline review of the implementation diff against the spec, design and operator constraints. Converged in one round with no blocking findings. Checked: registry guard is shallow-clone safe (no history lookups outside prove), prove treats only pytest exit 1 plus expected text as proof, invalid waivers suppress nothing, no source file holds a live waiver, no test pins a real change directory, no model ids, CI job follows the runner-lane and timeout guards.",
+    "completed_work": [],
+    "in_progress": [],
+    "decisions": [
+      {
+        "title": "Converge after one round",
+        "rationale": "No blocking findings. Low: proven_failing_commit is not checked to be an ancestor of main (prove checks it exists and fails); left as a documented limitation rather than adding history walks to the guard.",
+        "capability": "enforcement-registry",
+        "supersedes": null
+      },
+      {
+        "title": "Flag the stale skills inventory for the operator instead of regenerating it",
+        "rationale": "The cite-requirements frontmatter changes docs/architecture-analysis/skills-inventory.md, which this run must not commit; validate-context-producers may report it.",
+        "capability": "enforcement-registry",
+        "supersedes": null
+      }
+    ],
+    "next_steps": [
+      "VALIDATE"
+    ],
+    "relevant_files": []
+  }
+}

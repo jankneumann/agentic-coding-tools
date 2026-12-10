@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "written_at": "2026-12-10T11:08:34.065402+00:00",
+  "coordinator_error": {
+    "error_type": "rpc_failed",
+    "message": "trust_resolution_failed: 500: Trust level unresolvable for registry-declared agent 'claude-remote' (type 'claude_code'): profile lookup failed: [Errno -2] Name or service not known. The agent_profiles projection of agents.yaml is broken; restart the coordinator to re-run profile sync. (HTTP 200)",
+    "http_status": null
+  },
+  "payload": {
+    "agent_name": "claude_code",
+    "session_id": "session_017qfSLYuSiyd2b5URwLucoq",
+    "summary": "Inline self-review of the implementation against all 18 spec scenarios; every scenario maps to a test. Two robustness findings fixed: a hung enforcer now reports a not-proven timeout instead of crashing prove --all, and a malformed waivers --today is rejected at parse time (exit 2) instead of a traceback. Remaining findings below threshold.",
+    "completed_work": [
+      "prove_rule timeout handling",
+      "waivers --today parse-time validation + test"
+    ],
+    "in_progress": [],
+    "decisions": [
+      {
+        "title": "Validate --today with an argparse type",
+        "rationale": "Usage errors exit 2 per the CLI contract; a ValueError traceback exited 1 and read as a waiver violation.",
+        "capability": "enforcement-registry",
+        "supersedes": null
+      },
+      {
+        "title": "Keep root scripts' tests under skills/tests/enforcement",
+        "rationale": "AGENTS.md places tests under skills/tests/, and that tree is already in the test-infra-skills CI job and the ci_coverage guard.",
+        "capability": "enforcement-registry",
+        "supersedes": null
+      }
+    ],
+    "next_steps": [
+      "IMPL_REVIEW"
+    ],
+    "relevant_files": []
+  }
+}
