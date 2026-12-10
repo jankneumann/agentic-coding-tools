@@ -40,6 +40,17 @@
 
 ## 2026-12-10 — team-work-queue
 
+### Phase: Plan Review
+
+**A publication is refused only when it would undo state the published queue records; publishers are no longer ordered by git ancestry** — Operator's choice at plan review (revision 4). Revision 3 required the publisher's commit to descend from the published head's commit, with an operator-only --supersede-head after an amend, rebase, squash- or rebase-merge. Almost every merge in this repository is a squash or rebase merge, so that flag would have been routine. The projector now compares its projection with the head's published entry states and refuses with projection_regresses_published_queue, naming the entries, when a completed or failed entry would be reopened, a completion would become a failure, or an entry would be dropped by a checkout that does not account for it. Design D15; requirement Publication Regression Check.
+
+- Status: `active`
+- Source: [openspec/changes/team-work-queue/session-log.md](/openspec/changes/team-work-queue/session-log.md) (D1)
+
+---
+
+## 2026-12-10 — team-work-queue
+
 ### Phase: Plan
 
 **Priority policy lives in openspec/queue-policy.yaml and only owner-accepted revisions on the canonical ref take effect** — Cross-principal order is an intent decision (P3); reading the newest owner-accepted revision fails closed when a non-owner edits the file.
@@ -73,6 +84,17 @@
 
 ## 2026-12-10 — team-work-queue
 
+### Phase: Plan Review
+
+**A removal is not a regression when the publisher's commit accounts for it** — The shipped failure path parks a failed item's dependents as blocked or replan_required, which removes their entries in normal operation, and archiving a roadmap removes its terminal entries. Both are recognized from git state (an excluded disposition on the item; an archived checkpoint with the matching terminal record), so neither needs a flag. An entry whose roadmap or item the checkout does not have, or shows as candidate, is refused.
+
+- Status: `active`
+- Source: [openspec/changes/team-work-queue/session-log.md](/openspec/changes/team-work-queue/session-log.md) (D2)
+
+---
+
+## 2026-12-10 — team-work-queue
+
 ### Phase: Plan
 
 **One state predicate in the projector; the coordinator stores state and never computes it** — ri-09 (parked -> held) and ri-11 (contract_complete readiness) then change one function and no SQL.
@@ -84,9 +106,31 @@
 
 ## 2026-12-10 — team-work-queue
 
+### Phase: Plan Review
+
+**A deliberate reopen or removal takes --allow-regression <entry_key>, one entry per use, operator-only** — No blanket switch: it would be passed whenever a publication is refused. An allowance that names a non-regressing entry is refused, the flag never changes the document, no skill passes it, and the reconcile that follows is authorized and audited like any other.
+
+- Status: `active`
+- Source: [openspec/changes/team-work-queue/session-log.md](/openspec/changes/team-work-queue/session-log.md) (D3)
+
+---
+
+## 2026-12-10 — team-work-queue
+
 ### Phase: Plan
 
 **Tracker selection is a closed table in a tracked file with a default row, not an environment variable, flag or plugin discovery** — Which tracker a repository uses should be a reviewed one-line change; the request was for a quick swap, not a plugin framework.
+
+- Status: `active`
+- Source: [openspec/changes/team-work-queue/session-log.md](/openspec/changes/team-work-queue/session-log.md) (D4)
+
+---
+
+## 2026-12-10 — team-work-queue
+
+### Phase: Plan Review
+
+**TrackerHead carries the published state of every entry instead of the head's source commit** — The regression check needs what the base recorded; nothing on the client reads a source commit any more. The check stays in the projector, once for every tracker, and a tracker still never judges a state transition (R1). TRACKER_PORT_VERSION stays 1 because nothing was implemented.
 
 - Status: `active`
 - Source: [openspec/changes/team-work-queue/session-log.md](/openspec/changes/team-work-queue/session-log.md) (D4)

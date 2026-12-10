@@ -38,6 +38,17 @@
 
 ---
 
+## 2026-12-10 — team-work-queue
+
+### Phase: Plan Review
+
+**The coordinator gains a head-snapshot read, GET /work/team-queue/head, on all four transports** — Head and entry states must come from one consistent, unlimited read; the listing is capped at 500 entries and a truncated base would hide a regression. Reconcile itself refuses no regression.
+
+- Status: `active`
+- Source: [openspec/changes/team-work-queue/session-log.md](/openspec/changes/team-work-queue/session-log.md) (D5)
+
+---
+
 ## 2026-09-25 — 2026-09-25-restructure-openbao-per-agent-secrets
 
 ### Phase: Implementation
