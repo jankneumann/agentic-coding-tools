@@ -120,3 +120,51 @@ def test_identical_lines_on_both_branches_merge_cleanly(tmp_path: Path) -> None:
     repo = _merged_repo(tmp_path, BASE, OURS, OURS)
     merged = (repo / JOURNAL).read_text().splitlines(keepends=True)
     assert set(merged) == set(BASE + OURS)
+
+
+# ------------------------------------------------------------ fold with the real module
+
+
+def _fold(path: Path, lock_dir: Path) -> dict[str, str]:
+    import sys
+
+    shared = str(Path(__file__).resolve().parents[2] / "shared")
+    if shared not in sys.path:
+        sys.path.insert(0, shared)
+    import effects_journal as ej
+
+    journal = ej.EffectsJournal(path, lock_dir=lock_dir)
+    return {record.key: record.state for record in journal.effects()}
+
+
+def test_merged_journal_folds_to_the_union_of_both_branches(tmp_path: Path) -> None:
+    repo = _merged_repo(tmp_path, BASE, OURS, THEIRS)
+    branch_files = {}
+    for name, lines in (("ours", BASE + OURS), ("theirs", BASE + THEIRS)):
+        branch_files[name] = tmp_path / f"{name}.jsonl"
+        branch_files[name].write_text("".join(lines))
+
+    ours = _fold(branch_files["ours"], tmp_path / "locks")
+    theirs = _fold(branch_files["theirs"], tmp_path / "locks")
+    merged = _fold(repo / JOURNAL, tmp_path / "locks")
+
+    teardown_key = _TEARDOWN["key"]
+    pr_key = json.loads(BASE[0])["key"]
+    assert ours == {pr_key: "completed"}
+    assert theirs == {pr_key: "started", teardown_key: "indeterminate"}
+    assert merged == {pr_key: "completed", teardown_key: "indeterminate"}
+
+
+def test_interleaved_events_for_one_effect_fold_conservatively(tmp_path: Path) -> None:
+    # Both branches resolved the same interrupted pr_create differently.
+    repo = _merged_repo(
+        tmp_path, BASE, OURS, [_line("failed_unknown", at="2026-12-10T12:03:00Z")]
+    )
+    pr_key = json.loads(BASE[0])["key"]
+    assert _fold(repo / JOURNAL, tmp_path / "locks") == {pr_key: "completed"}
+
+
+def test_identical_lines_fold_once(tmp_path: Path) -> None:
+    repo = _merged_repo(tmp_path, BASE, OURS, OURS)
+    pr_key = json.loads(BASE[0])["key"]
+    assert _fold(repo / JOURNAL, tmp_path / "locks") == {pr_key: "completed"}

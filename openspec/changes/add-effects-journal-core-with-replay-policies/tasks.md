@@ -308,7 +308,7 @@ Packages: `wp-contracts` (1), `wp-journal-core` (2–8), `wp-park-hook` (9), `wp
 
 ## 11. Integration (wp-integration)
 
-- [ ] 11.1 Run the merged-journal fold check against the union-merge fixture using the real module (S)
+- [x] 11.1 Run the merged-journal fold check against the union-merge fixture using the real module (S)
   **Spec scenarios**: effects-journal / "Two branches append and merge cleanly"
   **Design decisions**: D8
   **Dependencies**: 8.3, 9.2, 10.5
