@@ -25,6 +25,8 @@ from typing import Any
 
 __all__ = [
     "KEY_VERSION",
+    "MAX_LINE_BYTES",
+    "SCHEMA_VERSION",
     "EffectScope",
     "EffectsJournalError",
     "EntryInvalid",
@@ -32,11 +34,73 @@ __all__ = [
     "operation_digest",
 ]
 
+SCHEMA_VERSION = 1
 KEY_VERSION = 1
+MAX_LINE_BYTES = 4096
 
 _CHANGE_ID_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,127}")
 _PHASE_RE = re.compile(r"[A-Z][A-Z0-9_]{0,63}|skill:[a-z0-9][a-z0-9-]{0,63}")
 _SKILL_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
+_KEY_RE = re.compile(r"ek1_[0-9a-f]{64}")
+_DIGEST_RE = re.compile(r"sha256:[0-9a-f]{64}")
+_KIND_RE = re.compile(r"[a-z][a-z0-9_]{0,63}")
+_RESULT_KEY_RE = re.compile(r"[a-z][a-z0-9_]{0,31}")
+_ERROR_CODE_RE = re.compile(r"[a-z][a-z0-9_]{0,63}")
+_AT_RE = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?(Z|[+-]\d{2}:\d{2})")
+# URL userinfo (scheme://user[:password]@host) never reaches a tracked file.
+_USERINFO_RE = re.compile(r"://[^/\s@]*@")
+
+_EVENTS = ("requested", "started", "completed", "failed", "cancelled", "quarantined")
+_POLICY_NAMES = ("replayable", "verify_then_skip", "never_replay")
+_QUARANTINE_REASONS = (
+    "never_replay_interrupted",
+    "probe_unknown",
+    "probe_missing",
+    "replay_budget_exhausted",
+    "unknown_kind",
+    "merge_anomaly",
+)
+_CANCEL_REASONS = ("aborted", "superseded", "operator_cancelled")
+_RESOLUTIONS = ("executed", "verified", "operator")
+_OUTCOMES = ("not_performed", "unknown")
+_IDENTITY_FIELDS = (
+    "schema_version",
+    "key",
+    "event",
+    "change_id",
+    "phase",
+    "transition_sequence",
+    "effect_kind",
+    "target",
+    "operation_digest",
+    "at",
+)
+_OPTIONAL_FIELDS = (
+    "policy",
+    "attempt",
+    "result",
+    "resolution",
+    "outcome",
+    "error",
+    "reason_code",
+    "decided_by",
+)
+# Per event: (required optional-fields, allowed optional-fields). Mirrors the
+# schema's allOf branches (design D11).
+_EVENT_FIELDS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
+    "requested": (frozenset({"policy"}), frozenset({"policy"})),
+    "started": (frozenset({"policy", "attempt"}), frozenset({"policy", "attempt"})),
+    "completed": (
+        frozenset({"result", "resolution"}),
+        frozenset({"result", "resolution", "decided_by"}),
+    ),
+    "failed": (
+        frozenset({"outcome", "error"}),
+        frozenset({"outcome", "error", "resolution", "decided_by"}),
+    ),
+    "cancelled": (frozenset({"reason_code"}), frozenset({"reason_code"})),
+    "quarantined": (frozenset({"reason_code", "policy"}), frozenset({"reason_code", "policy"})),
+}
 
 
 # ---------------------------------------------------------------- errors
@@ -157,3 +221,185 @@ class EffectScope:
         if not isinstance(skill, str) or not _SKILL_RE.fullmatch(skill):
             raise EntryInvalid(f"invalid skill name {skill!r}")
         return cls(change_id, f"skill:{skill}", 0)
+
+
+# ---------------------------------------------------------------- entries
+
+
+def _identity_fields(
+    scope: EffectScope, effect_kind: str, target: str, digest: str
+) -> dict[str, Any]:
+    """The identity part of every line for one effect, including its key."""
+    return {
+        "key": effect_key(scope, effect_kind, target, digest),
+        "change_id": scope.change_id,
+        "phase": scope.phase,
+        "transition_sequence": scope.transition_sequence,
+        "effect_kind": effect_kind,
+        "target": target,
+        "operation_digest": digest,
+    }
+
+
+def _check_single_line(value: str, what: str, max_length: int, min_length: int = 0) -> None:
+    if len(value) < min_length or len(value) > max_length:
+        raise EntryInvalid(f"{what} must be {min_length}..{max_length} characters")
+    if "\n" in value or "\r" in value:
+        raise EntryInvalid(f"{what} must be a single line")
+    if _USERINFO_RE.search(value):
+        raise EntryInvalid(f"{what} contains URL userinfo; credentials are never recorded")
+
+
+def _check_pattern(entry: Mapping[str, Any], field: str, pattern: re.Pattern[str]) -> None:
+    value = entry[field]
+    if not isinstance(value, str) or not pattern.fullmatch(value):
+        raise EntryInvalid(f"{field} {value!r} does not match {pattern.pattern}")
+
+
+def _check_result(result: Any) -> None:
+    if not isinstance(result, Mapping):
+        raise EntryInvalid("result must be an object")
+    if len(result) > 8:
+        raise EntryInvalid("result holds more than 8 entries")
+    for key, value in result.items():
+        if not isinstance(key, str) or not _RESULT_KEY_RE.fullmatch(key):
+            raise EntryInvalid(f"result key {key!r} does not match {_RESULT_KEY_RE.pattern}")
+        if isinstance(value, str):
+            _check_single_line(value, f"result value {key!r}", 512)
+        elif not (value is None or isinstance(value, bool) or _is_int(value)):
+            raise EntryInvalid(
+                f"result value {key!r} must be a string, integer, boolean or null"
+            )
+
+
+def _check_error(error: Any) -> None:
+    if not isinstance(error, Mapping):
+        raise EntryInvalid("error must be an object")
+    extra = set(error) - {"code", "exit_code"}
+    if extra:
+        raise EntryInvalid(f"error carries unexpected fields {sorted(extra)}")
+    code = error.get("code")
+    if not isinstance(code, str) or not _ERROR_CODE_RE.fullmatch(code):
+        raise EntryInvalid(f"error code {code!r} does not match {_ERROR_CODE_RE.pattern}")
+    exit_code = error.get("exit_code")
+    if exit_code is not None and not _is_int(exit_code):
+        raise EntryInvalid("error exit_code must be an integer or null")
+
+
+def _check_enum(entry: Mapping[str, Any], field: str, allowed: tuple[str, ...]) -> None:
+    if field in entry and entry[field] not in allowed:
+        raise EntryInvalid(f"{field} {entry[field]!r} is not one of {list(allowed)}")
+
+
+def _validate_entry(entry: Any) -> None:
+    """Structural validation of one journal line; mirrors the JSON Schema (D11).
+
+    Key-to-identity consistency and the line byte limit are module-only rules,
+    checked by ``_check_key_matches_identity`` and ``_encode_entry``.
+    """
+    if not isinstance(entry, Mapping):
+        raise EntryInvalid("entry must be a JSON object")
+    unknown = set(entry) - set(_IDENTITY_FIELDS) - set(_OPTIONAL_FIELDS)
+    if unknown:
+        raise EntryInvalid(f"entry carries unknown fields {sorted(unknown)}")
+    missing = [f for f in _IDENTITY_FIELDS if f not in entry]
+    if missing:
+        raise EntryInvalid(f"entry is missing fields {missing}")
+    if entry["schema_version"] != SCHEMA_VERSION or not _is_int(entry["schema_version"]):
+        raise EntryInvalid(f"schema_version must be {SCHEMA_VERSION}")
+    event = entry["event"]
+    if event not in _EVENTS:
+        raise EntryInvalid(f"event {event!r} is not one of {list(_EVENTS)}")
+    _check_pattern(entry, "key", _KEY_RE)
+    _check_pattern(entry, "change_id", _CHANGE_ID_RE)
+    _check_pattern(entry, "phase", _PHASE_RE)
+    sequence = entry["transition_sequence"]
+    if not _is_int(sequence) or sequence < 0:
+        raise EntryInvalid("transition_sequence must be a non-negative integer")
+    _check_pattern(entry, "effect_kind", _KIND_RE)
+    if not isinstance(entry["target"], str):
+        raise EntryInvalid("target must be a string")
+    _check_single_line(entry["target"], "target", 256, min_length=1)
+    _check_pattern(entry, "operation_digest", _DIGEST_RE)
+    _check_pattern(entry, "at", _AT_RE)
+
+    required, allowed = _EVENT_FIELDS[event]
+    present = set(entry) & set(_OPTIONAL_FIELDS)
+    if required - present:
+        raise EntryInvalid(f"{event} entry is missing {sorted(required - present)}")
+    if present - allowed:
+        raise EntryInvalid(f"{event} entry may not carry {sorted(present - allowed)}")
+
+    _check_enum(entry, "policy", _POLICY_NAMES)
+    _check_enum(entry, "resolution", _RESOLUTIONS)
+    _check_enum(entry, "outcome", _OUTCOMES)
+    if event == "cancelled":
+        _check_enum(entry, "reason_code", _CANCEL_REASONS)
+    if event == "quarantined":
+        _check_enum(entry, "reason_code", _QUARANTINE_REASONS)
+    if "attempt" in entry and (not _is_int(entry["attempt"]) or entry["attempt"] < 1):
+        raise EntryInvalid("attempt must be an integer >= 1")
+    if "result" in entry:
+        _check_result(entry["result"])
+    if "error" in entry:
+        _check_error(entry["error"])
+
+    operator = entry.get("resolution") == "operator"
+    if operator and "decided_by" not in entry:
+        raise EntryInvalid("an operator resolution requires decided_by")
+    if not operator and "decided_by" in entry:
+        raise EntryInvalid("decided_by is allowed only with resolution operator")
+    if "decided_by" in entry:
+        decided_by = entry["decided_by"]
+        if not isinstance(decided_by, str):
+            raise EntryInvalid("decided_by must be a string")
+        _check_single_line(decided_by, "decided_by", 128, min_length=1)
+    if event == "failed" and "resolution" in entry:
+        if not operator or entry["outcome"] != "not_performed":
+            raise EntryInvalid(
+                "a failed entry with a resolution must be an operator not_performed release"
+            )
+
+
+def _check_key_matches_identity(entry: Mapping[str, Any]) -> None:
+    """Recompute the key from the line's identity fields (detects hand edits)."""
+    scope = EffectScope(entry["change_id"], entry["phase"], entry["transition_sequence"])
+    expected = effect_key(scope, entry["effect_kind"], entry["target"], entry["operation_digest"])
+    if entry["key"] != expected:
+        raise EntryInvalid("key does not match the line's identity fields")
+
+
+def _build_entry(
+    event: str, identity: Mapping[str, Any], at: str, **fields: Any
+) -> dict[str, Any]:
+    """Assemble and validate one line: identity fields first, then event fields."""
+    entry: dict[str, Any] = {
+        "schema_version": SCHEMA_VERSION,
+        "key": identity["key"],
+        "event": event,
+        "change_id": identity["change_id"],
+        "phase": identity["phase"],
+        "transition_sequence": identity["transition_sequence"],
+        "effect_kind": identity["effect_kind"],
+        "target": identity["target"],
+        "operation_digest": identity["operation_digest"],
+        "at": at,
+    }
+    for name in _OPTIONAL_FIELDS:
+        if name in fields:
+            value = fields.pop(name)
+            entry[name] = dict(value) if isinstance(value, Mapping) else value
+    if fields:
+        raise EntryInvalid(f"unknown entry fields {sorted(fields)}")
+    _validate_entry(entry)
+    return entry
+
+
+def _encode_entry(entry: Mapping[str, Any]) -> bytes:
+    """One ASCII JSON line with its newline, at most ``MAX_LINE_BYTES`` bytes."""
+    line = (json.dumps(entry, separators=(",", ":"), ensure_ascii=True) + "\n").encode("ascii")
+    if len(line) > MAX_LINE_BYTES:
+        raise EntryInvalid(
+            f"entry serializes to {len(line)} bytes; the limit is {MAX_LINE_BYTES}"
+        )
+    return line

@@ -78,7 +78,7 @@ Packages: `wp-contracts` (1), `wp-journal-core` (2–8), `wp-park-hook` (9), `wp
 
 ## 3. Entries and storage (wp-journal-core)
 
-- [ ] 3.1 Write the entry validation tests (S)
+- [x] 3.1 Write the entry validation tests (S)
   **Spec scenarios**: effects-journal / "Result stores observable identifiers",
   "Multi-line result value is rejected", "Oversized entry is rejected",
   "Credential-bearing URL is rejected", "Module output validates against the schema",
@@ -88,7 +88,7 @@ Packages: `wp-contracts` (1), `wp-journal-core` (2–8), `wp-park-hook` (9), `wp
   **Dependencies**: 1.3, 2.2
   **Files**: `skills/tests/shared/test_effects_journal_entries.py`
 
-- [ ] 3.2 Implement the entry builder with the standard-library validator (M)
+- [x] 3.2 Implement the entry builder with the standard-library validator (M)
   **Dependencies**: 3.1
   **Files**: `skills/shared/effects_journal.py`
 
