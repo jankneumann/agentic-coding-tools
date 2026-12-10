@@ -187,8 +187,10 @@ directory `fsync` on creation). A torn final line can then only be a partial las
 - If it was a terminal event, the key stays `started` and is resolved by policy, which is
   safe.
 
-So a torn tail is skipped with a `torn_tail` warning and the next append starts with a
-newline. Any other invalid line raises `JournalCorrupt` with the line number; the module
+So a torn tail is skipped with a `torn_tail` warning, and the next append, holding the
+append lock, truncates the file back to the end of the last complete line before it writes.
+Starting the next append on a new line instead would turn the fragment into an invalid
+interior line, and every later read would then fail closed. Any other invalid line raises `JournalCorrupt` with the line number; the module
 refuses all writes and never repairs from another artifact, as `state-artifacts.md`
 requires of canonical state.
 

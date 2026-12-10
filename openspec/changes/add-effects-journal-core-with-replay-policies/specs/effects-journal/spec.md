@@ -369,7 +369,9 @@ journal.
 ### Requirement: Corruption and Merge Handling
 
 The system SHALL tolerate a torn final line (unparsable and without a trailing newline) by
-skipping it, reporting a `torn_tail` warning, and starting the next append on a new line.
+skipping it and reporting a `torn_tail` warning. The next append SHALL first cut the file
+back to the end of the last complete line, under the append lock, so the fragment never
+becomes an interior line.
 Any other invalid line (unparsable JSON, schema violation, or a key that does not match the
 line's identity fields) MUST raise `JournalCorrupt` naming the line number, MUST refuse all
 writes, and MUST NOT be repaired from any other artifact. The repository SHALL declare
@@ -381,7 +383,8 @@ for a key SHALL resolve that key to `quarantined` with reason code `merge_anomal
 
 - **WHEN** the journal's last line is a truncated JSON fragment with no newline
 - **THEN** reads succeed with a `torn_tail` warning
-- **AND** the next append begins on a fresh line and is parsed correctly afterwards
+- **AND** the next append removes the fragment before writing
+- **AND** a read after that append parses every line without `JournalCorrupt`
 
 #### Scenario: Invalid interior line fails closed
 
