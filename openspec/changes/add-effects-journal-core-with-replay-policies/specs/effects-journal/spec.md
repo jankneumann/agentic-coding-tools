@@ -1,0 +1,524 @@
+## ADDED Requirements
+
+### Requirement: Effects Journal Artifact
+
+The system SHALL record irreversible or externally visible actions of a change in an
+append-only JSONL file at `openspec/changes/<change-id>/effects.jsonl`, one JSON object per
+line. `skills/shared/effects_journal.py` SHALL be the only writer. Existing lines MUST NOT
+be rewritten, reordered or deleted by the module. The journal SHALL be authoritative for the
+question "did this effect happen?" and for no other question; it MUST NOT be used to derive
+the current phase, package status or roadmap position. An absent journal file SHALL be valid
+and SHALL mean that no effect has been recorded. The journal path SHALL be injectable so a
+caller can open a journal that is not under a change directory.
+
+#### Scenario: First effect creates the journal
+
+- **WHEN** `begin` is called for a change whose directory has no `effects.jsonl`
+- **THEN** the file is created with exactly one line whose `event` is `started`
+- **AND** the line is flushed with `fsync` before `begin` returns
+
+#### Scenario: Absent journal reads as empty
+
+- **WHEN** `lookup` or `resolve_interrupted` is called and `effects.jsonl` does not exist
+- **THEN** the call succeeds and reports no effects
+- **AND** no file is created
+
+#### Scenario: Earlier lines are never modified
+
+- **WHEN** any sequence of `request`, `begin`, `complete`, `fail`, `cancel`, `resolve_interrupted` and `release_quarantine` calls runs against a journal
+- **THEN** the bytes of every line that existed before each call are unchanged after it
+
+#### Scenario: Journal opened at an explicit path
+
+- **WHEN** a journal is constructed with an explicit file path outside `openspec/changes/`
+- **THEN** all lifecycle operations work against that path
+
+### Requirement: Deterministic Idempotency Keys
+
+The system SHALL derive each effect's idempotency key as a SHA-256 over the canonical JSON
+encoding of `(key_version, change_id, phase, transition_sequence, effect_kind, target,
+operation_digest)`. `operation_digest` SHALL be a SHA-256 over the canonical JSON encoding
+(sorted keys, compact separators, ASCII-escaped) of the effect's intended payload. The key
+derivation MUST NOT read the clock, the process ID, the hostname, the working directory or
+any random source. Payload values SHALL be limited to strings, integers, booleans, null,
+lists and string-keyed objects; a floating-point value MUST be rejected. The payload itself
+MUST NOT be written to the journal. `transition_sequence` SHALL be the loop state's
+`total_iterations` value for the phase, the same value the work-queue projection key uses.
+
+#### Scenario: Same inputs give the same key across runs
+
+- **WHEN** the key is derived for identical inputs in two separate processes that differ in clock time, process ID and working directory
+- **THEN** both processes produce the identical key
+
+#### Scenario: Key path contains no wall-clock component
+
+- **WHEN** the key and digest functions are inspected by the AST guard test
+- **THEN** they reference no name from `time`, `datetime`, `uuid`, `random`, `os.getpid` or `socket`
+
+#### Scenario: Distinct payloads on one target get distinct keys
+
+- **WHEN** two `issue_comment` effects in the same phase and transition target the same issue with different comment bodies
+- **THEN** their keys differ
+
+#### Scenario: Successive pushes to one ref get distinct keys
+
+- **WHEN** two `git_push` effects in the same phase and transition target the same ref with different commit SHAs in the payload
+- **THEN** their keys differ
+
+#### Scenario: Retry of the same effect reuses its key
+
+- **WHEN** `begin` is called twice with the same scope, kind, target and payload
+- **THEN** both calls resolve to the same key
+
+#### Scenario: Floating-point payload is rejected
+
+- **WHEN** a payload contains a floating-point value
+- **THEN** the call raises a validation error and appends nothing
+
+#### Scenario: Scope from loop state matches the projection key
+
+- **WHEN** `EffectScope.from_loop_state` reads a loop state with `current_phase` `SUBMIT_PR` and `total_iterations` 7
+- **THEN** the scope is phase `SUBMIT_PR` with transition sequence 7
+- **AND** the loop state file is not modified
+
+#### Scenario: Standalone scope for skills without loop state
+
+- **WHEN** `EffectScope.standalone` is called with a change id and the skill name `cleanup-feature`
+- **THEN** the scope is phase `skill:cleanup-feature` with transition sequence 0
+
+### Requirement: Effect Lifecycle
+
+The system SHALL expose `request`, `begin`, `complete`, `fail` and `cancel`. `begin` SHALL
+append a `started` event before the caller executes the effect and SHALL return a decision
+of `execute`, `skip`, `resolve_first`, `in_flight` or `blocked`. `complete` SHALL append a
+`completed` event carrying the observable result. `fail` SHALL append a `failed` event with
+an outcome of `not_performed` or `unknown`; an `unknown` outcome SHALL leave the effect
+unresolved exactly as an interrupted `started` entry. `request` SHALL append a `requested`
+event without starting the effect, and `cancel` SHALL be accepted only for an effect whose
+state is `requested`. An illegal transition MUST raise an error and append nothing.
+
+#### Scenario: Started is durable before execution
+
+- **WHEN** `begin` returns the decision `execute`
+- **THEN** the journal already contains the `started` line for that key on disk
+
+#### Scenario: Begin on a completed effect skips
+
+- **WHEN** `begin` is called for a key whose state is `completed`
+- **THEN** the decision is `skip` and carries the recorded result
+- **AND** no line is appended
+
+#### Scenario: Begin on an unresolved effect requires resolution
+
+- **WHEN** `begin` is called for a key whose state is `started` or `indeterminate` and no live process holds the effect lock
+- **THEN** the decision is `resolve_first`
+- **AND** no line is appended
+
+#### Scenario: Definitive failure allows a retry
+
+- **WHEN** `fail` records outcome `not_performed` and `begin` is then called for the same key
+- **THEN** the decision is `execute` and the new `started` event has `attempt` 2
+
+#### Scenario: Unknown failure stays unresolved
+
+- **WHEN** `fail` records outcome `unknown`
+- **THEN** the effect's state is `indeterminate`
+- **AND** `resolve_interrupted` treats it as an interrupted effect
+
+#### Scenario: Requested effect can be cancelled
+
+- **WHEN** `request` is followed by `cancel` with a reason code
+- **THEN** the effect's state is `cancelled`
+
+#### Scenario: Cancel after start is refused
+
+- **WHEN** `cancel` is called for a key whose state is `started`
+- **THEN** an illegal-transition error is raised and nothing is appended
+
+#### Scenario: Complete without start is refused
+
+- **WHEN** `complete` is called for a key with no `started` event
+- **THEN** an illegal-transition error is raised and nothing is appended
+
+### Requirement: Replay Policy Registry
+
+The system SHALL define three replay policies, ordered from least to most strict:
+`replayable`, `verify_then_skip`, `never_replay`. Every effect kind SHALL map to exactly one
+policy in a registry object passed to the journal. The default registry SHALL contain the
+seed catalog `git_push`, `pr_create`, `pr_merge` (`verify_then_skip`), `pr_update`
+(`replayable`), and `deploy`, `teardown`, `issue_comment`, `coordinator_mutation`,
+`notification` (`never_replay`). `begin` and `request` for a kind that the registry does not
+know MUST raise an error and append nothing. The policy in force at `begin` SHALL be
+recorded on the `started` event. When resolving, the system SHALL apply the stricter of the
+recorded policy and the registry's current policy, and SHALL treat a recorded kind that the
+current registry does not know as `never_replay`.
+
+#### Scenario: Unknown kind fails closed at begin
+
+- **WHEN** `begin` is called with an effect kind absent from the registry
+- **THEN** an unknown-kind error is raised and nothing is appended
+
+#### Scenario: Seed catalog policies
+
+- **WHEN** the default registry is queried for each seed kind
+- **THEN** it returns the policy listed in this requirement for that kind
+
+#### Scenario: Registering an additional kind
+
+- **WHEN** a registry is extended with a new kind and policy and passed to a journal
+- **THEN** `begin` accepts that kind and records its policy
+
+#### Scenario: Stricter policy wins on resolve
+
+- **WHEN** a `started` event recorded policy `replayable` and the current registry maps the kind to `never_replay`
+- **THEN** `resolve_interrupted` applies `never_replay`
+
+#### Scenario: Kind unknown at resolve time is never replayed
+
+- **WHEN** an interrupted effect's kind is absent from the registry used for resolution
+- **THEN** `resolve_interrupted` quarantines it with reason code `unknown_kind`
+
+### Requirement: Interrupted Effect Resolution
+
+The system SHALL expose `resolve_interrupted`, which examines every effect whose state is
+`started` or `indeterminate` and returns one resolution per effect. `resolve_interrupted`
+MUST NOT execute any effect itself. For `replayable` it SHALL return the action `rerun`.
+For `verify_then_skip` it SHALL call the supplied probe: a `present` answer SHALL append
+`completed` with resolution `verified` and the probed result; an `absent` answer SHALL
+return `rerun`; an `unknown` answer, a raised probe or a missing probe SHALL quarantine the
+effect. For `never_replay` it SHALL quarantine the effect. An effect whose lock is held by a
+live process SHALL be reported as `in_flight` and left untouched. An effect whose `started`
+count has reached the replay budget (default 3) SHALL be quarantined instead of re-run.
+Resolution SHALL consider every unresolved effect in the journal regardless of the caller's
+current phase or transition sequence, unless the caller filters explicitly.
+
+#### Scenario: Replayable effect is re-run once after a kill
+
+- **WHEN** a process is killed with `SIGKILL` after `started` is durable and before `complete` for a `replayable` effect, and a new process calls `run_effect` for the same effect
+- **THEN** the execute callable runs exactly once in the new process
+- **AND** the journal ends with a `completed` event for that key
+
+#### Scenario: Verify-then-skip finds the existing result
+
+- **WHEN** a process is killed after performing a `verify_then_skip` effect and before `complete`, and a new process resolves it with a probe that answers `present` with a PR URL
+- **THEN** a `completed` event with resolution `verified` and that PR URL is appended
+- **AND** the execute callable is not invoked
+
+#### Scenario: Verify-then-skip re-runs when the probe finds nothing
+
+- **WHEN** an interrupted `verify_then_skip` effect is resolved with a probe that answers `absent`
+- **THEN** the resolution action is `rerun`
+
+#### Scenario: Inconclusive probe quarantines
+
+- **WHEN** an interrupted `verify_then_skip` effect is resolved with a probe that answers `unknown`, raises, or is not supplied
+- **THEN** a `quarantined` event is appended with reason code `probe_unknown` or `probe_missing`
+- **AND** the execute callable is not invoked
+
+#### Scenario: Never-replay effect is quarantined and nothing runs
+
+- **WHEN** a process is killed between `started` and `complete` for a `never_replay` effect and a new process calls `run_effect` for the same effect
+- **THEN** a `quarantined` event with reason code `never_replay_interrupted` is appended
+- **AND** neither the execute callable nor any probe is invoked
+- **AND** `run_effect` raises `EffectQuarantined` carrying the escalation
+
+#### Scenario: Live effect is not resolved
+
+- **WHEN** `resolve_interrupted` runs while another live process holds the lock for a `started` effect
+- **THEN** that effect's resolution is `in_flight`
+- **AND** nothing is appended for it
+
+#### Scenario: Replay budget exhausted
+
+- **WHEN** a `replayable` effect has three `started` events and is interrupted again
+- **THEN** it is quarantined with reason code `replay_budget_exhausted`
+
+#### Scenario: Old-scope effects are still resolved
+
+- **WHEN** the loop state has advanced to a later transition sequence and the journal holds a `started` effect from an earlier one
+- **THEN** `resolve_interrupted` called without a filter returns a resolution for that effect
+
+### Requirement: Quarantine Escalation and Parking
+
+A quarantined effect SHALL carry a named escalation `effect_quarantined` that states the
+effect kind, the target, the first 12 characters of the key and a reason code. The
+`quarantined` event SHALL be durable before any park hook is called. While an effect is
+quarantined, `begin` for that key SHALL return `blocked` and `blocking_escalations` SHALL
+list it. When a park hook is supplied, the system SHALL call it once per newly quarantined
+effect; a hook failure MUST NOT remove or alter the `quarantined` event. The autopilot park
+hook SHALL park the run through the existing `runner.py escalate` path with the escalation
+text as the reason and MUST NOT write `loop-state.json` by any other path. A quarantine
+SHALL be left only through `release_quarantine` with a verdict of `happened` or
+`not_performed` and a non-empty `decided_by`.
+
+#### Scenario: Escalation names the effect
+
+- **WHEN** a `deploy` effect targeting `staging` is quarantined
+- **THEN** the escalation text contains `effect_quarantined`, `deploy`, `staging`, the 12-character key prefix and the reason code
+
+#### Scenario: Quarantined effect blocks begin
+
+- **WHEN** `begin` is called for a quarantined key
+- **THEN** the decision is `blocked` and carries the escalation
+- **AND** nothing is appended
+
+#### Scenario: Autopilot park hook escalates the run
+
+- **WHEN** an effect is quarantined for a change that has a loop state and the autopilot park hook is supplied
+- **THEN** the loop state's `current_phase` becomes `ESCALATE` and `escalation_reason` equals the escalation text
+
+#### Scenario: Park hook failure keeps the quarantine
+
+- **WHEN** the park hook raises
+- **THEN** the `quarantined` event remains in the journal
+- **AND** the caller receives `EffectQuarantined` with the hook failure reported as a warning
+
+#### Scenario: No loop state, no hook
+
+- **WHEN** an effect is quarantined in a journal opened by a standalone skill with no park hook
+- **THEN** `run_effect` raises `EffectQuarantined` and `blocking_escalations` lists the effect
+
+#### Scenario: Operator releases a quarantine as happened
+
+- **WHEN** `release_quarantine` is called with verdict `happened`, a result and `decided_by`
+- **THEN** a `completed` event with resolution `operator` is appended
+- **AND** a later `begin` for that key returns `skip`
+
+#### Scenario: Operator releases a quarantine as not performed
+
+- **WHEN** `release_quarantine` is called with verdict `not_performed` and `decided_by`
+- **THEN** a `failed` event with outcome `not_performed` and resolution `operator` is appended
+- **AND** a later `begin` for that key returns `execute`
+
+#### Scenario: Release without a decider is refused
+
+- **WHEN** `release_quarantine` is called with an empty `decided_by`
+- **THEN** a validation error is raised and nothing is appended
+
+### Requirement: Bounded Entries Without Transcripts
+
+Every journal line SHALL be at most 4096 bytes including its newline. `target` SHALL be a
+single-line string of at most 256 characters. A `result` SHALL be a flat object of at most
+8 entries whose keys match `^[a-z][a-z0-9_]{0,31}$` and whose values are single-line strings
+of at most 512 characters, integers, booleans or null. An `error` SHALL consist of a code
+matching `^[a-z][a-z0-9_]{0,63}$` and an optional integer exit code, and MUST NOT carry
+free-text output. Any string that contains URL userinfo (`scheme://user@host`) MUST be
+rejected. A journal SHALL hold at most 2000 lines; an append that would exceed the limit
+MUST raise `JournalFull` and append nothing.
+
+#### Scenario: Result stores observable identifiers
+
+- **WHEN** `complete` is called with `{"url": "<pr url>", "commit_sha": "<sha>"}`
+- **THEN** the `completed` line contains exactly those two result entries
+
+#### Scenario: Multi-line result value is rejected
+
+- **WHEN** `complete` is called with a result value containing a newline
+- **THEN** a validation error is raised and nothing is appended
+
+#### Scenario: Oversized entry is rejected
+
+- **WHEN** an event would serialize to more than 4096 bytes
+- **THEN** a validation error is raised and nothing is appended
+
+#### Scenario: Credential-bearing URL is rejected
+
+- **WHEN** a target or result value contains `https://user:secret@host/`
+- **THEN** a validation error is raised and nothing is appended
+
+#### Scenario: Payload is not stored
+
+- **WHEN** an `issue_comment` effect is begun with a comment body in its payload
+- **THEN** no journal line contains the comment body
+- **AND** the `started` line contains the `operation_digest`
+
+#### Scenario: Full journal fails closed
+
+- **WHEN** an append is attempted on a journal that already holds 2000 lines
+- **THEN** `JournalFull` is raised and the file is unchanged
+
+### Requirement: Coordinator Independence
+
+The journal SHALL operate with the coordinator unreachable and MUST NOT import or call the
+coordination bridge. The module SHALL accept an optional `on_append` observer that is
+invoked after each line is durable. An observer failure MUST NOT fail the journal operation
+and SHALL be reported as a warning on the operation's result. The module MUST NOT contain
+any path that writes data received from an observer or from the coordinator into the
+journal.
+
+#### Scenario: Journal works with no coordinator
+
+- **WHEN** the full lifecycle runs in an environment where the coordinator URL is unreachable
+- **THEN** every operation succeeds and the journal content is identical to a run with no observer
+
+#### Scenario: Observer failure does not fail the append
+
+- **WHEN** the `on_append` observer raises for every line
+- **THEN** `begin` and `complete` still succeed and each result carries an `observer_failed` warning
+
+#### Scenario: Observer runs after durability
+
+- **WHEN** the observer is invoked for a line
+- **THEN** that line is already present in the file on disk
+
+#### Scenario: Module has no coordinator dependency
+
+- **WHEN** the import guard test parses `skills/shared/effects_journal.py`
+- **THEN** every import resolves to the Python standard library
+
+### Requirement: Corruption and Merge Handling
+
+The system SHALL tolerate a torn final line (unparsable and without a trailing newline) by
+skipping it, reporting a `torn_tail` warning, and starting the next append on a new line.
+Any other invalid line (unparsable JSON, schema violation, or a key that does not match the
+line's identity fields) MUST raise `JournalCorrupt` naming the line number, MUST refuse all
+writes, and MUST NOT be repaired from any other artifact. The repository SHALL declare
+`merge=union` for `openspec/changes/**/effects.jsonl`. When folding, a duplicate identical
+line SHALL be ignored, `completed` SHALL be absorbing, and an event sequence that is illegal
+for a key SHALL resolve that key to `quarantined` with reason code `merge_anomaly`.
+
+#### Scenario: Torn tail is skipped
+
+- **WHEN** the journal's last line is a truncated JSON fragment with no newline
+- **THEN** reads succeed with a `torn_tail` warning
+- **AND** the next append begins on a fresh line and is parsed correctly afterwards
+
+#### Scenario: Invalid interior line fails closed
+
+- **WHEN** line 3 of a 5-line journal is not valid JSON
+- **THEN** every read and write raises `JournalCorrupt` naming line 3
+
+#### Scenario: Tampered identity is detected
+
+- **WHEN** a line's `target` is edited so that its `key` no longer matches its identity fields
+- **THEN** reads raise `JournalCorrupt` naming that line
+
+#### Scenario: Two branches append and merge cleanly
+
+- **WHEN** two branches each append effects with different keys to the same journal and are merged with git
+- **THEN** the merge completes without conflict
+- **AND** the merged journal folds to the union of both branches' effects
+
+#### Scenario: Completed absorbs a later conflicting event
+
+- **WHEN** a merged journal contains a `completed` event followed by a `failed` event with outcome `not_performed` for the same key
+- **THEN** the key's state is `completed` and a `merge_anomaly` warning is reported
+
+#### Scenario: Illegal merged sequence quarantines
+
+- **WHEN** a merged journal contains a `cancelled` event followed by a `completed` event for the same key with no `started` event
+- **THEN** the key's state is `quarantined` with reason code `merge_anomaly`
+
+### Requirement: Journal Entry Schema
+
+The system SHALL publish `openspec/schemas/effects-journal-entry.schema.json` (JSON Schema
+Draft 2020-12, `schema_version` 1) describing one journal line. Every object in the schema
+MUST reject unknown properties. The module's built-in validator and the schema SHALL accept
+and reject the same structural fixture corpus; key-to-identity consistency and the line byte
+limit are checked by the module only. The canonical schema SHALL be byte-identical to the
+draft in this change's `contracts/schemas/` directory until the change is archived, and the
+drift test MUST locate the change directory with `change_dir()` rather than a literal path.
+
+#### Scenario: Module output validates against the schema
+
+- **WHEN** every line produced by a full lifecycle run is validated against the schema
+- **THEN** all lines are valid
+
+#### Scenario: Validator and schema agree on invalid fixtures
+
+- **WHEN** each fixture in the invalid corpus is checked by the module validator and by the schema
+- **THEN** both reject every fixture
+
+#### Scenario: Schema copies stay identical
+
+- **WHEN** the drift test compares the canonical schema with the change-local draft
+- **THEN** the two files are byte-identical
+
+### Requirement: State Artifact Registration
+
+`docs/guides/state-artifacts.md` SHALL list the effects journal in its artifact inventory
+with a non-empty holder, canonical writer, authority, consumers and missing-or-stale cell.
+The authority cell SHALL state that the journal answers "did this effect happen?" and
+nothing else. The guide SHALL state that the journal is consulted only immediately before
+performing an effect or when resolving an interrupted effect, after loop state has
+identified the phase, and the eight numbered rehydration steps SHALL remain unchanged.
+`docs/guides/effects-journal.md` SHALL describe the supervisor's `application_journal` as
+the first specialized instance of the pattern and SHALL map its states onto the journal's
+lifecycle. The documentation index SHALL link the new guide.
+
+#### Scenario: Inventory row is complete
+
+- **WHEN** the guide test parses the inventory table
+- **THEN** exactly one row names `effects.jsonl` and each of its six cells is non-empty
+
+#### Scenario: Authority is scoped
+
+- **WHEN** the guide test reads the effects-journal row
+- **THEN** the authority cell contains "did this effect happen?" and states that phase, package status and roadmap position are not derived from it
+
+#### Scenario: Rehydration order is unchanged
+
+- **WHEN** the existing state-artifacts guide tests run
+- **THEN** they pass without modification
+
+#### Scenario: Application journal documented as an instance
+
+- **WHEN** the guide test reads `docs/guides/effects-journal.md`
+- **THEN** it finds a section naming `application_journal` and mapping `effects_applied` to `completed`
+
+### Requirement: Effect Wrapper
+
+The system SHALL expose `run_effect`, which performs `begin`, resolves an unresolved effect
+by policy, invokes the supplied execute callable at most once per call, and records
+`completed` or `failed`. `run_effect` SHALL hold the effect lock from `started` until the
+terminal event. An exception from the execute callable SHALL be recorded as `failed` with
+outcome `unknown` unless the callable raises `EffectNotPerformed`, which SHALL be recorded
+as outcome `not_performed`; the original exception SHALL propagate.
+
+#### Scenario: Clean run records started then completed
+
+- **WHEN** `run_effect` is called for a new effect and the execute callable returns a result
+- **THEN** the journal gains a `started` line then a `completed` line with that result
+
+#### Scenario: Second call skips
+
+- **WHEN** `run_effect` is called again for the same effect after it completed
+- **THEN** the execute callable is not invoked and the recorded result is returned
+
+#### Scenario: Ambiguous exception leaves the effect unresolved
+
+- **WHEN** the execute callable raises a timeout error
+- **THEN** a `failed` event with outcome `unknown` is appended and the exception propagates
+
+#### Scenario: Definitive non-performance is recorded
+
+- **WHEN** the execute callable raises `EffectNotPerformed` with an error code
+- **THEN** a `failed` event with outcome `not_performed` and that code is appended
+
+### Requirement: Operator Command Line
+
+The module SHALL provide a command line with `status` and `release` subcommands. `status`
+SHALL be read-only, SHALL support `--json`, and SHALL exit 0 when no effect is unresolved or
+quarantined, 3 when at least one effect is unresolved, 4 when at least one effect is
+quarantined, and 2 on a usage error or a corrupt journal. `release` SHALL call
+`release_quarantine` and SHALL require `--key`, `--verdict` and `--decided-by`.
+
+#### Scenario: Clean journal status
+
+- **WHEN** `status` runs on a journal whose effects are all `completed`
+- **THEN** it exits 0
+
+#### Scenario: Quarantined status
+
+- **WHEN** `status --json` runs on a journal with one quarantined effect
+- **THEN** it exits 4 and the JSON lists that effect's kind, target, key and reason code
+
+#### Scenario: Release from the command line
+
+- **WHEN** `release --key <key> --verdict not_performed --decided-by <name>` runs on a quarantined effect
+- **THEN** it exits 0 and a later `status` exits 0
+
+#### Scenario: Corrupt journal status
+
+- **WHEN** `status` runs on a journal with an invalid interior line
+- **THEN** it exits 2 and names the line number on stderr
