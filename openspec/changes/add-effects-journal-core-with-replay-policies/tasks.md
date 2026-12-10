@@ -212,7 +212,7 @@ Packages: `wp-contracts` (1), `wp-journal-core` (2–8), `wp-park-hook` (9), `wp
 
 ## 7. Seams and guards (wp-journal-core)
 
-- [ ] 7.1 Write the guard tests: observer, stdlib imports, API conformance (M)
+- [x] 7.1 Write the guard tests: observer, stdlib imports, API conformance (M)
   **Spec scenarios**: effects-journal / "Journal works with no coordinator",
   "Observer failure does not fail the append", "Observer runs after durability",
   "Module has no coordinator dependency"
@@ -228,11 +228,11 @@ Packages: `wp-contracts` (1), `wp-journal-core` (2–8), `wp-park-hook` (9), `wp
   **Dependencies**: 7.1
   **Files**: `skills/shared/effects_journal.py`
 
-- [ ] Checkpoint E: run `uv run pytest tests/shared -k effects_journal -q`, review diff, verify scope
+- [x] Checkpoint E: run `uv run pytest tests/shared -k effects_journal -q`, review diff, verify scope
 
 ## 8. Operator CLI (wp-journal-core)
 
-- [ ] 8.1 Write the CLI tests (S)
+- [x] 8.1 Write the CLI tests (S)
   **Spec scenarios**: effects-journal / "Clean journal status", "Quarantined status",
   "Release from the command line", "Corrupt journal status"
   **Contracts**: contracts/README.md ("CLI contract")
@@ -240,15 +240,15 @@ Packages: `wp-contracts` (1), `wp-journal-core` (2–8), `wp-park-hook` (9), `wp
   **Dependencies**: 7.2
   **Files**: `skills/tests/shared/test_effects_journal_cli.py`
 
-- [ ] 8.2 Implement `main` with `status` (S)
+- [x] 8.2 Implement `main` with `status` (S)
   **Dependencies**: 8.1
   **Files**: `skills/shared/effects_journal.py`
 
-- [ ] 8.3 Implement the `release` subcommand (XS)
+- [x] 8.3 Implement the `release` subcommand (XS)
   **Dependencies**: 8.2
   **Files**: `skills/shared/effects_journal.py`
 
-- [ ] Checkpoint F: run `uv run pytest tests/shared -k effects_journal -q` then `uv run ruff check shared tests/shared`, review diff, verify scope
+- [x] Checkpoint F: run `uv run pytest tests/shared -k effects_journal -q` then `uv run ruff check shared tests/shared`, review diff, verify scope
 
 ## 9. Autopilot park hook (wp-park-hook)
 

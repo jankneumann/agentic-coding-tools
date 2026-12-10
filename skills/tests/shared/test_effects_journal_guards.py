@@ -7,6 +7,8 @@ change's ``contracts/api/`` directory.
 from __future__ import annotations
 
 import ast
+import enum
+import inspect
 import json
 import os
 import sys
@@ -145,3 +147,142 @@ def test_module_has_no_third_party_or_coordinator_dependency() -> None:
     assert "coordination_bridge" not in source
     assert "urllib" not in source and "http.client" not in source
 
+
+
+# ------------------------------------------------------------ API conformance
+
+CHANGE_ID = "add-effects-journal-core-with-replay-policies"
+
+
+def _stub_tree() -> ast.Module:
+    from openspec_paths import change_dir, repo_root_from
+
+    stub = (
+        change_dir(repo_root_from(__file__, 3), CHANGE_ID)
+        / "contracts" / "api" / "effects_journal.pyi"
+    )
+    if not stub.is_file():  # archived and pruned: the module is then the contract
+        pytest.skip("the effects_journal.pyi planning stub is no longer present")
+    return ast.parse(stub.read_text())
+
+
+def _public_stub_names(tree: ast.Module) -> set[str]:
+    names: set[str] = set()
+    for node in tree.body:
+        if isinstance(node, (ast.ClassDef, ast.FunctionDef)):
+            names.add(node.name)
+        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+            names.add(node.target.id)
+        elif isinstance(node, ast.Assign):
+            names.update(t.id for t in node.targets if isinstance(t, ast.Name))
+    return {name for name in names if not name.startswith("_")}
+
+
+_KINDS = {
+    "posonly": inspect.Parameter.POSITIONAL_ONLY,
+    "args": inspect.Parameter.POSITIONAL_OR_KEYWORD,
+    "vararg": inspect.Parameter.VAR_POSITIONAL,
+    "kwonly": inspect.Parameter.KEYWORD_ONLY,
+    "kwarg": inspect.Parameter.VAR_KEYWORD,
+}
+
+
+def _stub_params(func: ast.FunctionDef, *, drop_first: bool) -> list[tuple[str, object]]:
+    a = func.args
+    params = [(p.arg, _KINDS["posonly"]) for p in a.posonlyargs]
+    params += [(p.arg, _KINDS["args"]) for p in a.args]
+    if a.vararg:
+        params.append((a.vararg.arg, _KINDS["vararg"]))
+    params += [(p.arg, _KINDS["kwonly"]) for p in a.kwonlyargs]
+    if a.kwarg:
+        params.append((a.kwarg.arg, _KINDS["kwarg"]))
+    return params[1:] if drop_first else params
+
+
+def _module_params(obj: object) -> list[tuple[str, object]]:
+    return [(p.name, p.kind) for p in inspect.signature(obj).parameters.values()]  # type: ignore[arg-type]
+
+
+def _is_dataclass_stub(node: ast.ClassDef) -> bool:
+    for deco in node.decorator_list:
+        target = deco.func if isinstance(deco, ast.Call) else deco
+        if isinstance(target, ast.Name) and target.id == "dataclass":
+            return True
+    return False
+
+
+def test_public_names_match_the_contract() -> None:
+    stub_names = _public_stub_names(_stub_tree())
+    exported = set(ej.__all__)
+    assert sorted(stub_names - exported) == [], "contract names missing from __all__"
+    assert sorted(exported - stub_names) == [], "__all__ exports names the contract lacks"
+    for name in stub_names:
+        assert hasattr(ej, name), name
+
+
+def test_constants_match_the_contract() -> None:
+    assert (ej.SCHEMA_VERSION, ej.KEY_VERSION) == (1, 1)
+    assert (ej.MAX_LINE_BYTES, ej.MAX_JOURNAL_LINES) == (4096, 2000)
+    assert ej.DEFAULT_REPLAY_BUDGET == 3
+    assert ej.JOURNAL_FILENAME == "effects.jsonl"
+
+
+def test_function_and_method_parameters_match_the_contract() -> None:
+    checked = 0
+    for node in _stub_tree().body:
+        if isinstance(node, ast.FunctionDef):
+            assert _module_params(getattr(ej, node.name)) == _stub_params(
+                node, drop_first=False
+            ), node.name
+            checked += 1
+        elif isinstance(node, ast.ClassDef):
+            cls = getattr(ej, node.name)
+            for item in node.body:
+                if not isinstance(item, ast.FunctionDef) or item.name.startswith("_") and (
+                    item.name != "__init__"
+                ):
+                    continue
+                decorators = {d.id for d in item.decorator_list if isinstance(d, ast.Name)}
+                bound = getattr(cls, item.name)
+                # classmethods come back bound; for instance methods drop ``self``.
+                expected = _stub_params(item, drop_first=True)
+                actual = _module_params(bound)
+                if "classmethod" not in decorators:
+                    actual = actual[1:]
+                assert actual == expected, f"{node.name}.{item.name}"
+                checked += 1
+    assert checked >= 20
+
+
+def test_dataclass_fields_and_bases_match_the_contract() -> None:
+    import dataclasses
+
+    for node in _stub_tree().body:
+        if not isinstance(node, ast.ClassDef):
+            continue
+        cls = getattr(ej, node.name)
+        for base in node.bases:
+            base_name = base.attr if isinstance(base, ast.Attribute) else getattr(base, "id", "")
+            expected_base = getattr(ej, base_name, None) or {
+                "Exception": Exception,
+                "ValueError": ValueError,
+                "KeyError": KeyError,
+                "IntEnum": enum.IntEnum,
+            }[base_name]
+            assert issubclass(cls, expected_base), f"{node.name} must subclass {base_name}"
+        if _is_dataclass_stub(node):
+            stub_fields = [
+                item.target.id
+                for item in node.body
+                if isinstance(item, ast.AnnAssign) and isinstance(item.target, ast.Name)
+            ]
+            assert dataclasses.is_dataclass(cls), node.name
+            assert [f.name for f in dataclasses.fields(cls)] == stub_fields, node.name
+            assert cls.__dataclass_params__.frozen, f"{node.name} must be frozen"  # type: ignore[attr-defined]
+        if node.name == "ReplayPolicy":
+            members = {
+                item.targets[0].id: item.value.value  # type: ignore[attr-defined]
+                for item in node.body
+                if isinstance(item, ast.Assign)
+            }
+            assert {m.name: m.value for m in ej.ReplayPolicy} == members

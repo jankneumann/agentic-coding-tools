@@ -15,6 +15,7 @@ Design: ``openspec/changes/add-effects-journal-core-with-replay-policies/design.
 
 from __future__ import annotations
 
+import argparse
 import contextlib
 import enum
 import fcntl
@@ -22,13 +23,14 @@ import hashlib
 import json
 import os
 import re
+import sys
 import tempfile
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, Literal
+from typing import Any, Literal, NoReturn
 
 __all__ = [
     "DEFAULT_REPLAY_BUDGET",
@@ -62,6 +64,7 @@ __all__ = [
     "Resolution",
     "UnknownEffectKind",
     "AppendObserver",
+    "main",
     "run_effect",
     "effect_key",
     "operation_digest",
@@ -387,7 +390,11 @@ class EffectScope:
             raise EntryInvalid(f"loop state {loop_state_path} is not valid JSON: {exc}") from exc
         if not isinstance(raw, dict):
             raise EntryInvalid(f"loop state {loop_state_path} is not a JSON object")
-        return cls(raw.get("change_id"), raw.get("current_phase"), raw.get("total_iterations"))
+        # Untyped on purpose: __post_init__ validates each value and raises EntryInvalid.
+        change_id: Any = raw.get("change_id")
+        phase: Any = raw.get("current_phase")
+        sequence: Any = raw.get("total_iterations")
+        return cls(change_id, phase, sequence)
 
     @classmethod
     def standalone(cls, change_id: str, skill: str) -> EffectScope:
@@ -1087,7 +1094,9 @@ class EffectsJournal:
                 escalation = _escalation(rec.identity, rec.policy, rec.reason_code or "")
                 return BeginDecision("blocked", key, None, None, escalation, warnings)
             if state in _UNRESOLVED:
-                action = "resolve_first" if self._effect_lock_is_free() else "in_flight"
+                action: Literal["resolve_first", "in_flight"] = (
+                    "resolve_first" if self._effect_lock_is_free() else "in_flight"
+                )
                 return BeginDecision(action, key, None, None, None, warnings)
             if self._held is not None:
                 return BeginDecision("in_flight", key, None, None, None, warnings)
@@ -1441,3 +1450,192 @@ def run_effect(
                 continue
         return _execute(journal, decision.key, execute)
     raise EffectInFlight(f"effect {decision.key[:12]} kept changing state; try again")
+
+
+# ---------------------------------------------------------------- operator CLI
+
+
+class _UsageError(Exception):
+    """A command-line mistake: reported on stderr with exit 2."""
+
+
+class _Parser(argparse.ArgumentParser):
+    def error(self, message: str) -> NoReturn:
+        raise _UsageError(f"{self.prog}: {message}")
+
+
+def _cli_journal_path(args: argparse.Namespace) -> Path:
+    if args.journal is not None:
+        return Path(args.journal)
+    change_id = args.change_id
+    if not _CHANGE_ID_RE.fullmatch(change_id):
+        raise _UsageError(f"--change-id {change_id!r} is not a change id")
+    changes = Path("openspec") / "changes"
+    active = changes / change_id
+    if active.is_dir():
+        return active / JOURNAL_FILENAME
+    archived = sorted(changes.glob(f"archive/????-??-??-{change_id}"))
+    if archived:
+        return archived[-1] / JOURNAL_FILENAME
+    raise _UsageError(f"no change directory for {change_id!r} under {changes}/ (active or archived)")
+
+
+def _cli_item(record: EffectRecord) -> dict[str, Any]:
+    return {
+        "key": record.key,
+        "effect_kind": record.effect_kind,
+        "target": record.target,
+        "state": record.state,
+        "policy": record.policy.wire if record.policy is not None else None,
+        "attempts": record.attempts,
+        "reason_code": record.reason_code,
+    }
+
+
+def _cli_status(journal: EffectsJournal, as_json: bool) -> int:
+    fold = journal._fold()  # one read, so the report is one consistent snapshot
+    records = [rec.freeze() for rec in fold.records.values()]
+    unresolved = [_cli_item(r) for r in records if r.state in _UNRESOLVED]
+    quarantined = [_cli_item(r) for r in records if r.state == "quarantined"]
+    warnings = list(fold.warnings)
+    if as_json:
+        report = {
+            "effects": len(records),
+            "unresolved": unresolved,
+            "quarantined": quarantined,
+            "warnings": warnings,
+        }
+        print(json.dumps(report, indent=2, sort_keys=False))
+    else:
+        noun = "effect" if len(records) == 1 else "effects"
+        print(
+            f"{journal.path}: {len(records)} {noun}, {len(unresolved)} unresolved, "
+            f"{len(quarantined)} quarantined"
+        )
+        for label, items in (("quarantined", quarantined), ("unresolved", unresolved)):
+            for item in items:
+                reason = f"  reason={item['reason_code']}" if item["reason_code"] else ""
+                print(
+                    f"  {label:<11} {item['effect_kind']} on {item['target']}  "
+                    f"key={item['key']}  attempts={item['attempts']}{reason}"
+                )
+        for warning in warnings:
+            print(f"  warning: {warning}")
+    if quarantined:
+        return 4
+    if unresolved:
+        return 3
+    return 0
+
+
+def _cli_result(pairs: list[str] | None) -> dict[str, Any] | None:
+    if pairs is None:
+        return None
+    result: dict[str, Any] = {}
+    for pair in pairs:
+        name, sep, value = pair.partition("=")
+        if not sep or not _RESULT_KEY_RE.fullmatch(name):
+            raise _UsageError(f"--result {pair!r} is not key=value with a lower_snake_case key")
+        result[name] = int(value) if re.fullmatch(r"-?[0-9]{1,15}", value) else value
+    return result
+
+
+def _cli_resolve_key(journal: EffectsJournal, key: str) -> str | None:
+    """A full key, or the unique key starting with an escalation's 12-character prefix."""
+    if _KEY_RE.fullmatch(key):
+        return key
+    if not key.startswith("ek1_") or len(key) < 12:
+        raise _UsageError(f"--key {key!r} is not a key or a key prefix of at least 12 characters")
+    matches = [k for k in journal._fold().records if k.startswith(key)]
+    if len(matches) > 1:
+        raise _UsageError(f"--key {key!r} matches {len(matches)} effects; give more of the key")
+    return matches[0] if matches else None
+
+
+def _cli_release(journal: EffectsJournal, args: argparse.Namespace) -> int:
+    result = _cli_result(args.result)
+    key = _cli_resolve_key(journal, args.key)
+    if key is None:
+        print(f"no effect with key {args.key} is recorded, so it is not quarantined",
+              file=sys.stderr)
+        return 1
+    record = journal.lookup(key)
+    if record is None or record.state != "quarantined":
+        state = record.state if record is not None else "absent"
+        print(f"effect {key[:12]} is not quarantined (state {state})", file=sys.stderr)
+        return 1
+    try:
+        journal.release_quarantine(
+            key, verdict=args.verdict, decided_by=args.decided_by, result=result
+        )
+    except IllegalTransition as exc:  # moved between the check and the append
+        print(f"effect {key[:12]} is not quarantined: {exc}", file=sys.stderr)
+        return 1
+    released = journal.lookup(key)
+    assert released is not None
+    print(
+        f"released {record.effect_kind} on {record.target} (key {key[:12]}) as "
+        f"{args.verdict}; state is now {released.state}"
+    )
+    return 0
+
+
+def _cli_parser() -> argparse.ArgumentParser:
+    parser = _Parser(
+        prog="effects_journal.py",
+        description="Inspect an effects journal or release a quarantined effect.",
+    )
+    commands = parser.add_subparsers(dest="command", required=True, parser_class=_Parser)
+
+    def journal_args(sub: argparse.ArgumentParser) -> None:
+        where = sub.add_mutually_exclusive_group(required=True)
+        where.add_argument("--change-id", help="resolved under openspec/changes/ (active or archived)")
+        where.add_argument("--journal", help="path of an effects.jsonl file")
+
+    status = commands.add_parser(
+        "status",
+        help="read-only summary; exit 0 clean, 3 unresolved, 4 quarantined, 2 usage/corrupt",
+    )
+    status.add_argument("--json", action="store_true", help="print a JSON report")
+    journal_args(status)
+
+    release = commands.add_parser(
+        "release",
+        help="record a human verdict on a quarantined effect; exit 0 released, 1 not quarantined",
+    )
+    release.add_argument("--key", required=True, help="full key, or the 12-character prefix")
+    release.add_argument("--verdict", required=True, choices=("happened", "not_performed"))
+    release.add_argument("--decided-by", required=True, help="the person who decided")
+    release.add_argument(
+        "--result",
+        action="append",
+        metavar="KEY=VALUE",
+        help="observable result for a happened verdict (repeatable; integers stay integers)",
+    )
+    journal_args(release)
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """CLI: ``status [--json]`` | ``release --key --verdict --decided-by [--result k=v ...]``.
+
+    Journal selection: ``--change-id <id>`` (resolved under ``openspec/changes/``,
+    relative to the working directory) or ``--journal <path>``. ``status`` exits
+    0 clean, 3 unresolved, 4 quarantined, 2 on a usage error or corrupt journal;
+    ``release`` exits 0 released, 1 not quarantined, 2 usage error or corrupt journal.
+    """
+    try:
+        args = _cli_parser().parse_args(argv)
+        journal = EffectsJournal(_cli_journal_path(args))
+        if args.command == "status":
+            return _cli_status(journal, args.json)
+        return _cli_release(journal, args)
+    except SystemExit as exc:  # --help
+        return exc.code if isinstance(exc.code, int) else 0
+    except (_UsageError, EntryInvalid, JournalCorrupt, JournalFull) as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())
