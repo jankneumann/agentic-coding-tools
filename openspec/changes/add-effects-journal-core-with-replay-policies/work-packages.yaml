@@ -324,6 +324,7 @@ packages:
         - "**"
     context_impact:
       surfaces:
+        - "documentation"
         - "semantic_code"
     worktree:
       name: add-effects-journal-core-wp-integration
