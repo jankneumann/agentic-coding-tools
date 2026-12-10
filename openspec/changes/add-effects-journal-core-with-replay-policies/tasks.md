@@ -116,7 +116,7 @@ Packages: `wp-contracts` (1), `wp-journal-core` (2–8), `wp-park-hook` (9), `wp
 
 ## 4. Lifecycle (wp-journal-core)
 
-- [ ] 4.1 Write the lifecycle tests (M)
+- [x] 4.1 Write the lifecycle tests (M)
   **Spec scenarios**: effects-journal / "Started is durable before execution",
   "Begin on a completed effect skips", "Begin on an unresolved effect requires resolution",
   "Definitive failure allows a retry", "Unknown failure stays unresolved",
@@ -128,18 +128,18 @@ Packages: `wp-contracts` (1), `wp-journal-core` (2–8), `wp-park-hook` (9), `wp
   **Files**: `skills/tests/shared/test_effects_journal_lifecycle.py`
   - The in-flight case holds the effect lock from a helper subprocess.
 
-- [ ] 4.2 Implement the effect lock (S)
+- [x] 4.2 Implement the effect lock (S)
   **Dependencies**: 4.1
   **Files**: `skills/shared/effects_journal.py`
   - Sidecar lock under the per-worktree git directory, temp-directory fallback, `lock_dir` override.
 
-- [ ] 4.3 Implement `request`, `begin`, `complete`, `fail`, `cancel` (M)
+- [x] 4.3 Implement `request`, `begin`, `complete`, `fail`, `cancel` (M)
   **Dependencies**: 4.2
   **Files**: `skills/shared/effects_journal.py`
 
 ## 5. Policies and resolution (wp-journal-core)
 
-- [ ] 5.1 Write the registry tests (S)
+- [x] 5.1 Write the registry tests (S)
   **Spec scenarios**: effects-journal / "Unknown kind fails closed at begin",
   "Seed catalog policies", "Registering an additional kind"
   **Contracts**: contracts/api/effects_journal.pyi (`ReplayPolicy`, `EffectKindRegistry`, `DEFAULT_REGISTRY`)

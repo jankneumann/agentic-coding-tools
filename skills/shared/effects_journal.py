@@ -36,6 +36,7 @@ __all__ = [
     "MAX_JOURNAL_LINES",
     "MAX_LINE_BYTES",
     "SCHEMA_VERSION",
+    "BeginDecision",
     "CancelReason",
     "DEFAULT_REGISTRY",
     "EffectKindRegistry",
@@ -45,6 +46,8 @@ __all__ = [
     "EffectsJournal",
     "EffectsJournalError",
     "EntryInvalid",
+    "Escalation",
+    "IllegalTransition",
     "JournalCorrupt",
     "JournalFull",
     "ReasonCode",
@@ -165,6 +168,10 @@ class JournalCorrupt(EffectsJournalError):
 
 class JournalFull(EffectsJournalError):
     """The journal already holds ``MAX_JOURNAL_LINES`` lines; nothing was appended."""
+
+
+class IllegalTransition(EffectsJournalError):
+    """The requested event is not legal from the effect's current state; nothing was appended."""
 
 
 class UnknownEffectKind(EffectsJournalError, KeyError):
@@ -566,6 +573,46 @@ class EffectRecord:
     reason_code: str | None
 
 
+@dataclass(frozen=True)
+class Escalation:
+    """The named escalation a quarantined effect carries (design D9)."""
+
+    name: Literal["effect_quarantined"]
+    key: str
+    effect_kind: str
+    target: str
+    policy: ReplayPolicy
+    reason_code: ReasonCode
+    text: str
+
+
+def _escalation(
+    identity: Mapping[str, Any], policy: ReplayPolicy | None, reason_code: str
+) -> Escalation:
+    kind, target, key = identity["effect_kind"], identity["target"], identity["key"]
+    return Escalation(
+        name="effect_quarantined",
+        key=key,
+        effect_kind=kind,
+        target=target,
+        policy=policy or ReplayPolicy.NEVER_REPLAY,
+        reason_code=reason_code,  # type: ignore[arg-type]
+        text=f"effect_quarantined: {kind} on {target} (key {key[:12]}): {reason_code}",
+    )
+
+
+@dataclass(frozen=True)
+class BeginDecision:
+    """What ``begin`` decided; only ``execute`` appended a ``started`` line."""
+
+    action: Literal["execute", "skip", "resolve_first", "in_flight", "blocked"]
+    key: str
+    attempt: int | None
+    result: Mapping[str, Any] | None
+    escalation: Escalation | None
+    warnings: tuple[str, ...]
+
+
 @dataclass
 class _Rec:
     identity: dict[str, Any]
@@ -731,6 +778,13 @@ def _utc_now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
 
+class _StateChanged(Exception):
+    """Internal: the state moved between the unlocked fold and the locked append."""
+
+
+_STARTABLE = (None, "requested", "cancelled", "failed")
+
+
 class EffectsJournal:
     """Reader and single writer of one ``effects.jsonl`` (design D1, D4, D7).
 
@@ -756,6 +810,9 @@ class EffectsJournal:
         )
         digest = hashlib.sha256(real.encode("utf-8")).hexdigest()[:16]
         self._lock_stem = f"{self.path.parent.name or 'journal'}-{digest}"
+        # (fd, key) of the effect lock this instance holds between begin and
+        # the effect's terminal event (design D4).
+        self._held: tuple[int, str] | None = None
 
     @classmethod
     def for_change(cls, change_dir: Path | str, **kwargs: Any) -> EffectsJournal:
@@ -822,6 +879,168 @@ class EffectsJournal:
                 finally:
                     os.close(dir_fd)
         return entry
+
+    def _try_effect_lock(self) -> int | None:
+        """Take the journal-wide effect lock without blocking; None when it is held."""
+        fd = os.open(self._lock_path(".lock"), os.O_RDWR | os.O_CREAT, 0o644)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            os.close(fd)
+            return None
+        return fd
+
+    def _effect_lock_is_free(self) -> bool:
+        """Positive evidence that no live process in this worktree runs an effect (D4)."""
+        if self._held is not None:
+            return False
+        fd = self._try_effect_lock()
+        if fd is None:
+            return False
+        os.close(fd)
+        return True
+
+    def _release_effect_lock(self, key: str) -> None:
+        if self._held is not None and self._held[1] == key:
+            os.close(self._held[0])
+            self._held = None
+
+    def _entry(self, event: str, identity: Mapping[str, Any], **fields: Any) -> dict[str, Any]:
+        return _build_entry(event, identity, self._clock(), **fields)
+
+    def _identity(
+        self, scope: EffectScope, effect_kind: str, target: str, payload: Mapping[str, Any]
+    ) -> tuple[dict[str, Any], ReplayPolicy]:
+        policy = self.registry.policy_for(effect_kind)
+        if not isinstance(scope, EffectScope):
+            raise EntryInvalid("scope must be an EffectScope")
+        if not isinstance(target, str):
+            raise EntryInvalid("target must be a string")
+        _check_single_line(target, "target", 256, min_length=1)
+        return _identity_fields(scope, effect_kind, target, operation_digest(payload)), policy
+
+    def _record_for_write(self, fold: _Fold, key: str) -> _Rec:
+        rec = fold.records.get(key)
+        if rec is None:
+            raise IllegalTransition(f"no effect with key {key[:12]} is recorded")
+        return rec
+
+    def _append_event(
+        self, key: str, event: str, allowed_states: tuple[str | None, ...], **fields: Any
+    ) -> Mapping[str, Any]:
+        def decide(fold: _Fold) -> Mapping[str, Any]:
+            rec = self._record_for_write(fold, key)
+            if rec.state not in allowed_states:
+                raise IllegalTransition(
+                    f"{event} is not legal for {key[:12]} in state {rec.state}"
+                )
+            return self._entry(event, rec.identity, **fields)
+
+        entry = self._write(decide)
+        assert entry is not None
+        return entry
+
+    # --- writes (each appends at most one line, fsynced before return)
+
+    def request(
+        self, scope: EffectScope, effect_kind: str, target: str, payload: Mapping[str, Any]
+    ) -> str:
+        """Record a ``requested`` effect without starting it; idempotent while requested."""
+        identity, policy = self._identity(scope, effect_kind, target, payload)
+
+        def decide(fold: _Fold) -> Mapping[str, Any] | None:
+            rec = fold.records.get(identity["key"])
+            state = rec.state if rec is not None else None
+            if state == "requested":
+                return None
+            if state not in (None, "cancelled"):
+                raise IllegalTransition(
+                    f"request is not legal for {identity['key'][:12]} in state {state}"
+                )
+            return self._entry("requested", identity, policy=policy.wire)
+
+        self._write(decide)
+        return identity["key"]
+
+    def begin(
+        self, scope: EffectScope, effect_kind: str, target: str, payload: Mapping[str, Any]
+    ) -> BeginDecision:
+        """Decide whether the caller may execute the effect now (design D1, D4).
+
+        ``execute`` means a ``started`` line is durable and this instance holds
+        the effect lock until ``complete`` or ``fail``. ``skip`` carries the
+        recorded result; ``resolve_first`` means an interrupted attempt must be
+        resolved by policy; ``in_flight`` means a live process holds the effect
+        lock; ``blocked`` carries the quarantine escalation. Only ``execute``
+        appends.
+        """
+        identity, policy = self._identity(scope, effect_kind, target, payload)
+        key = identity["key"]
+        for _ in range(3):
+            fold = self._fold()
+            rec = fold.records.get(key)
+            state = rec.state if rec is not None else None
+            warnings = tuple(fold.warnings)
+            if rec is not None and state == "completed":
+                return BeginDecision("skip", key, None, rec.freeze().result, None, warnings)
+            if rec is not None and state == "quarantined":
+                escalation = _escalation(rec.identity, rec.policy, rec.reason_code or "")
+                return BeginDecision("blocked", key, None, None, escalation, warnings)
+            if state in _UNRESOLVED:
+                action = "resolve_first" if self._effect_lock_is_free() else "in_flight"
+                return BeginDecision(action, key, None, None, None, warnings)
+            if self._held is not None:
+                return BeginDecision("in_flight", key, None, None, None, warnings)
+            fd = self._try_effect_lock()
+            if fd is None:
+                return BeginDecision("in_flight", key, None, None, None, warnings)
+            try:
+                entry = self._write(lambda locked: self._start_entry(locked, identity, policy))
+            except _StateChanged:
+                os.close(fd)
+                continue
+            except BaseException:
+                os.close(fd)
+                raise
+            assert entry is not None
+            self._held = (fd, key)
+            return BeginDecision("execute", key, entry["attempt"], None, None, warnings)
+        return BeginDecision("in_flight", key, None, None, None, ())
+
+    def _start_entry(
+        self, fold: _Fold, identity: Mapping[str, Any], policy: ReplayPolicy
+    ) -> Mapping[str, Any]:
+        rec = fold.records.get(identity["key"])
+        if rec is not None and rec.state not in _STARTABLE:
+            raise _StateChanged
+        attempts = rec.attempts if rec is not None else 0
+        return self._entry("started", identity, policy=policy.wire, attempt=attempts + 1)
+
+    def complete(self, key: str, result: Mapping[str, Any]) -> None:
+        """Record the effect's observable result (PR URL, commit SHA); never transcripts."""
+        self._append_event(key, "completed", _UNRESOLVED, result=result, resolution="executed")
+        self._release_effect_lock(key)
+
+    def fail(
+        self,
+        key: str,
+        *,
+        code: str,
+        outcome: Literal["not_performed", "unknown"],
+        exit_code: int | None = None,
+    ) -> None:
+        """``not_performed`` allows a retry; ``unknown`` leaves the effect unresolved."""
+        if outcome not in _OUTCOMES:
+            raise EntryInvalid(f"outcome {outcome!r} is not one of {list(_OUTCOMES)}")
+        error = {"code": code, "exit_code": exit_code}
+        self._append_event(key, "failed", _UNRESOLVED, outcome=outcome, error=error)
+        self._release_effect_lock(key)
+
+    def cancel(self, key: str, *, reason_code: CancelReason) -> None:
+        """Cancel an effect that is ``requested`` and was never started."""
+        if reason_code not in _CANCEL_REASONS:
+            raise EntryInvalid(f"cancel reason {reason_code!r} is not one of {list(_CANCEL_REASONS)}")
+        self._append_event(key, "cancelled", ("requested",), reason_code=reason_code)
 
     # --- reads (never create or modify the file)
 
