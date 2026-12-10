@@ -21,7 +21,7 @@
   - Requirement: Declarative Lane Auth and Subscription Headless Policy
   - Files: `agent-coordinator/src/agents_config.py`
   - Dependencies: 2.1
-- [ ] 2.3 Add `auth` to all eight `cli` blocks (`pi-local`: `api_key`; `ocr-local`: `none`; the rest `subscription`) and add `policies.subscription_headless` with an empty allow list.
+- [ ] 2.3 Add `auth` to all eight `cli` blocks (`pi-local`: `api_key`; `ocr-local`: `none`; the rest `subscription`) and add `policies.subscription_headless` allowing `codex` (basis: maintainer decision 2026-12-10, terms silent) and `grok`.
   - Requirement: Declarative Lane Auth and Subscription Headless Policy
   - Files: `agent-coordinator/agents.yaml`
   - Dependencies: 2.2
@@ -52,6 +52,14 @@
   - Requirement: Manual Handoff for Policy-Excluded Lanes
   - Files: `skills/tests/parallel-infrastructure/test_headless_handoff.py`, `skills/parallel-infrastructure/scripts/review_dispatcher.py`
   - Dependencies: 3.4
+- [ ] 3.7 Tests then implementation: `--ingest-handoff` validation, round and lane matching, `advisory`/`source` marking, exclusion from quorum, reviewer count and agreement counts.
+  - Requirement: Advisory Ingestion of Manual Handoff Results
+  - Files: `skills/tests/parallel-infrastructure/test_headless_handoff.py`, `skills/parallel-infrastructure/scripts/review_dispatcher.py`, `skills/parallel-infrastructure/scripts/consensus_synthesizer.py`
+  - Dependencies: 3.6
+- [ ] 3.8 Test: a work-queue claim from a manually started session of a denied vendor is unaffected by the policy.
+  - Requirement: Subscription Headless Dispatch Gate (scenario: manually started session)
+  - Files: `agent-coordinator/tests/test_agents_config_headless_auth.py`
+  - Dependencies: 2.2
 
 ## 4. Metered replacement lanes
 
@@ -67,7 +75,7 @@
   - Requirement: Credential Isolation by Lane Auth
   - Files: `openspec/changes/add-headless-auth-policy/design.md`, `agent-coordinator/agents.yaml`
   - Dependencies: 4.2
-- [ ] 4.4 After 1.1, add the confirmed vendors to `policies.subscription_headless.allow` with `basis` and `reviewed`.
+- [ ] 4.4 After 1.1, update each `policies.subscription_headless.allow` entry's `basis` and `reviewed` from the primary sources, or remove the entry.
   - Requirement: Declarative Lane Auth and Subscription Headless Policy
   - Files: `agent-coordinator/agents.yaml`
   - Dependencies: 1.1, 4.3
@@ -89,7 +97,7 @@
 
 ## 6. Documentation and rollout
 
-- [ ] 6.1 Document the operating model (interactive on subscription, automated on allowed CLIs / API keys / gateway, manual handoff) and extend the data-sharing grant to name the Anthropic and Google APIs.
+- [ ] 6.1 Document the operating model (interactive on subscription, automated on allowed CLIs / API keys / gateway, manual handoff with advisory ingestion, manually started sessions outside the gate) and extend the data-sharing grant to name the Anthropic and Google APIs.
   - Requirement: Manual Handoff for Policy-Excluded Lanes
   - Files: `docs/guides/workflow.md`, `AGENTS.md`
   - Dependencies: 4.4
