@@ -146,6 +146,14 @@ the coordinator has recorded, the coordinator MUST take `correlation_id` and `ho
 recorded action and MUST reject a conflicting `X-Correlation-Id` with HTTP 422 and error code
 `trace_mismatch`. The HTTP response SHALL carry `X-Correlation-Id` and `X-Action-Id`.
 
+Every record of one invocation (audit entries, approval and handoff envelopes, event traces)
+MUST carry the same `correlation_id`, the same cause and the same `hop`, not only the same
+`action_id`. When an operation's cause is determined by the record it acts on (an approval
+decision, a handoff write that supplies an envelope), the coordinator SHALL re-parent the
+invocation's context onto that cause before the operation's first database write, audit entry
+or event, SHALL recompute `hop` as the cause's `hop` plus 1 and apply the causal loop guard to
+it, and SHALL report the re-parented `correlation_id` in `X-Correlation-Id`.
+
 #### Scenario: Header-less request starts a root
 
 - **WHEN** a request arrives with no trace headers
@@ -174,6 +182,20 @@ recorded action and MUST reject a conflicting `X-Correlation-Id` with HTTP 422 a
 
 - **WHEN** one request writes two audit entries and one approval row
 - **THEN** all three carry the same `action_id` and `correlation_id`
+
+#### Scenario: Re-parented operation has one set of causal fields
+
+- **WHEN** an operation established as a root with `correlation_id` R is re-parented onto a
+  cause with `action_id` S, `correlation_id` C and `hop` n before its first write
+- **THEN** every audit entry, stored envelope and event trace of that operation has
+  `correlation_id` C, cause S and `hop` n + 1, and none has `correlation_id` R
+- **AND** the response's `X-Correlation-Id` is C
+
+#### Scenario: Re-parenting after a write is refused
+
+- **WHEN** code attempts to re-parent an operation that has already captured its context into
+  an audit entry
+- **THEN** `TraceReparentError` is raised and the ambient context is unchanged
 
 ### Requirement: Audit Entries Carry Trace
 
@@ -220,6 +242,14 @@ decision SHALL store the envelope of the deciding action in `decision_trace`. Th
 does not supply it. Expiry by the coordinator SHALL record a `decision_trace` attributed to the
 operator principal.
 
+A decision made through `decide_request()` SHALL be re-parented as an operation, not only in
+its stored envelope: the audit entries and the event trace of the deciding action MUST carry
+the same `correlation_id`, cause and `hop` as `decision_trace`, whatever trace headers the
+deciding client sent or omitted, and `decision_trace.hop` MUST be the submission's `hop` plus
+1. A decision whose `hop` would exceed the configured maximum SHALL be rejected by the causal
+loop guard before the approval row changes. A request whose stored `trace` is null SHALL be
+decided under the context the request boundary established.
+
 #### Scenario: Submission records its trace
 
 - **WHEN** an agent submits an approval request
@@ -230,6 +260,36 @@ operator principal.
 - **WHEN** a human decides a request whose submission has `action_id` S and `correlation_id` C
 - **THEN** `decision_trace.causation_id` is S, `decision_trace.correlation_id` is C and the
   last entry of `decision_trace.on_behalf_of` is the deciding human
+
+#### Scenario: Header-less decision is recorded consistently
+
+- **WHEN** a client that sends no trace headers decides a request whose submission has
+  `action_id` S, `correlation_id` C and `hop` n
+- **THEN** `decision_trace`, the audit entry of the decision and the trace of the event
+  emitted for the approval row all have `correlation_id` C and `hop` n + 1
+- **AND** the audit entry has `causation_id` S and the same `action_id` as `decision_trace`,
+  and the event's `trace.causation_id` is that `action_id`
+
+#### Scenario: Decision with foreign trace headers is re-parented
+
+- **WHEN** the deciding client sends `X-Correlation-Id` D and an `X-Causation-Id` naming an
+  action other than the submission
+- **THEN** the decision's audit entry and `decision_trace` both have the submission's
+  `correlation_id` and name the submission's `action_id` as `causation_id`
+
+#### Scenario: Continuing from a decision is accepted
+
+- **WHEN** an agent reads `decision_trace` from `GET /approvals/{id}` and sends a request
+  with `X-Causation-Id` equal to `decision_trace.action_id` and `X-Correlation-Id` equal to
+  `decision_trace.correlation_id`
+- **THEN** the request is accepted without `trace_mismatch` and runs at
+  `decision_trace.hop` + 1
+
+#### Scenario: Decision beyond the hop limit rejected
+
+- **WHEN** a client decides a request whose submission `hop` equals the configured maximum
+- **THEN** the response is HTTP 409 with error code `causal_loop_guard` and the approval row
+  is unchanged
 
 #### Scenario: Expired request attributed to the operator
 
@@ -244,11 +304,56 @@ otherwise, and `read()` SHALL return it. A supplied envelope MUST validate again
 and its human principal MUST pass the same validation as an asserted chain. The stored
 procedure signature change MUST NOT leave two overloads of `write_handoff` or `read_handoff`.
 
+When the writer supplies an envelope, the supplied action SHALL itself be recorded in the
+audit spine: after the handoff is stored, the coordinator SHALL write one audit entry with
+operation `trace.action_recorded` that carries the supplied envelope's `action_id`,
+`correlation_id`, `causation_id`, `hop` and `on_behalf_of`, and the writing request's own
+action SHALL be re-parented onto the supplied action. A supplied envelope whose
+`causation_id` names a recorded action MUST have that action's `correlation_id` and its `hop`
+plus 1, and SHALL otherwise be rejected with HTTP 422 and error code `trace_mismatch` before
+anything is stored; a supplied `hop` above the configured maximum SHALL be rejected by the
+causal loop guard.
+
 #### Scenario: Handoff stores a supplied trace
 
 - **WHEN** a phase record writes a handoff with a `trace` whose `action_id` is P
 - **THEN** the stored handoff's `trace.action_id` is P and the audit entry for the write has
   `causation_id` P
+
+#### Scenario: Supplied phase action is recorded in the spine
+
+- **WHEN** a handoff write with a supplied `trace` whose `action_id` is P, `correlation_id`
+  is C and `hop` is n succeeds
+- **THEN** an audit entry with operation `trace.action_recorded` exists with `action_id` P,
+  `correlation_id` C, `hop` n and P's `on_behalf_of`
+- **AND** the audit entry for the write itself has `correlation_id` C and `hop` n + 1, also
+  when the request carried no trace headers
+
+#### Scenario: Supplied phase action is queryable
+
+- **WHEN** a client calls `GET /trace/{action_id}/chain` for P after that write
+- **THEN** the response is HTTP 200 and the first node has `action_id` P
+
+#### Scenario: Chain walks through uploaded phase records
+
+- **WHEN** two consecutive phase records of one change, with actions P1 (a root) and P2
+  (caused by P1), were each uploaded as a handoff, and a client queries the chain for the
+  action that uploaded P2
+- **THEN** the result lists the upload action, P2 and P1 in that order with `complete` true
+
+#### Scenario: Supplied trace contradicting its recorded cause rejected
+
+- **WHEN** a handoff write supplies a `trace` whose `causation_id` names a recorded action
+  with `correlation_id` C while the supplied `correlation_id` is D
+- **THEN** the response is HTTP 422 with error code `trace_mismatch`, no handoff is stored
+  and no `trace.action_recorded` entry is written
+
+#### Scenario: Earlier phase never uploaded leaves an honest gap
+
+- **WHEN** a handoff supplies a `trace` whose `causation_id` names an action the coordinator
+  has never recorded
+- **THEN** the write succeeds and the chain for the supplied action has `complete` false and
+  `reason` `unknown_cause`
 
 #### Scenario: Handoff without a supplied trace uses the ambient one
 

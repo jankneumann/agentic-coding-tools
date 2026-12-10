@@ -88,6 +88,9 @@ DROP FUNCTION IF EXISTS read_handoff(TEXT, INTEGER, BOOLEAN);
 -- Recursive CTE over audit_log grouped by action_id, following causation_id, with a
 -- visited-array cycle check and the depth bound. STABLE. Returns zero rows for an
 -- unknown action_id.
+-- The function walks audit_log only. A phase-record action supplied on a handoff write is
+-- in audit_log because the coordinator logs a 'trace.action_recorded' entry under it
+-- (design D17); the function does not read handoff_documents.trace or approval_queue.trace.
 
 -- 5. Events ------------------------------------------------------------------------
 

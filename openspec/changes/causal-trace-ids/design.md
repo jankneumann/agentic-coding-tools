@@ -95,7 +95,11 @@ own is self-describing; they are not walked.
 
 Every traced record write also produces an audit entry under the same action (handoff writes
 already do; approval submit and decide gain one in the API layer where they do not exist), so
-each action that touches a record is present in the spine.
+each action that touches a record is present in the spine. The rule is about the action named
+in the record's own envelope: a handoff stored with a supplied envelope P (D5) belongs to
+action P, not to the request that uploaded it, so `HandoffService.write()` also writes one
+audit entry under P itself (D17). Without it every uploaded phase action would be absent from
+the spine and the gap would be systematic, not the exceptional one described next.
 
 The honest limits of this choice are surfaced, not hidden: audit inserts are asynchronous and
 may fail, and rows expire after `AUDIT_RETENTION_DAYS`. A chain that reaches a missing cause
@@ -131,6 +135,12 @@ def ensure_trace(*, origin_kind: str = "unknown") -> TraceContext   # current or
 `log_operation()` gains one optional keyword, `trace: TraceContext | None = None`. No existing
 call site changes.
 
+An operation has one context, and that context has one set of causal fields. When a service
+learns the operation's real cause only after the boundary established the context (a handoff
+write that carries a body `trace`, an approval decision), it replaces the ambient context
+with `reparent_current(cause)` before its first write; it never keeps a second, corrected
+copy for one record (D17).
+
 *Rejected:* threading a `trace` argument through every service method. It would touch 36 call
 sites and every service signature, and a forgotten argument would silently produce an
 unattributed row, which is the same failure the ambient approach has but in 36 places.
@@ -151,7 +161,10 @@ environment, `TRACE_CAUSATION_ID` and `TRACE_HOP` likewise describe the parent; 
 
 A body `trace` on a handoff write wins over headers for the stored handoff row; the request's
 own action is then a child of the supplied action, so the audit entry for the write names the
-phase record's `action_id` as its cause.
+phase record's `action_id` as its cause. "Is then a child" is done to the ambient context
+itself with `reparent_current()` (D17), whatever the headers said, and the supplied action
+gets its own audit entry (`trace.action_recorded`, D17) so that the cause the write names is
+present in the spine and `GET /trace/{P}/chain` resolves.
 
 ### D6 — Resolving the human: precedence, validation, and the two modes
 
@@ -245,6 +258,10 @@ authoritative, so a client cannot understate its depth. A cause the coordinator 
 (minted offline, or expired) falls back to the client's hop. The rejection is audited under
 the offending `correlation_id` with operation `trace.loop_guard_rejected`, attributed to the
 resolved chain, at `hop = max_hops + 1`, and is itself exempt from the guard.
+
+The same guard runs a second time when an operation is re-parented (D17): the recomputed
+`hop` is checked against `max_hops` before the operation's first write, with the same 409,
+the same audited rejection and the same `TRACE_ENFORCEMENT` switch.
 
 Guard, skills side: `TraceContext.child()` raises `CausalLoopError` beyond `TRACE_MAX_HOPS`.
 
@@ -387,12 +404,27 @@ collision with `ri-08`.
 
 ### D13 — Approvals
 
-`submit_request()` stores `trace` from the ambient context. `decide_request()` stores
-`decision_trace`: the ambient envelope re-parented so that `causation_id` is the submission's
-`action_id` and `correlation_id` is the submission's, regardless of what the deciding client
-sent, because a decision is by definition caused by its request. `decided_by` defaults to the
-chain's human id when the caller omits it and is otherwise stored as given. `expire_stale_requests()`
-writes a `decision_trace` under a scheduled root attributed to the operator.
+`submit_request()` stores `trace` from the ambient context. `decide_request()` re-parents
+the deciding operation onto the submission, regardless of what the deciding client sent,
+because a decision is by definition caused by its request. It does this to the ambient
+context, not to a copy: after loading the request row and before the decision update it calls
+`reparent_current(submission_trace)` (D17), so `causation_id` is the submission's
+`action_id`, `correlation_id` and `origin` are the submission's and `hop` is the submission's
+`hop + 1`, guarded. `decision_trace` is then simply the ambient envelope. Everything else the
+operation writes reads the same context afterwards: the `app.trace` setting of the decision
+update and therefore the trigger-built event (D7), the API-layer audit entry (task 5.2, logged
+after `decide_request()` returns) and the response headers. One decision action therefore has
+one correlation, one cause and one hop in the approval row, in the audit spine and on the
+event, and an agent that continues with `X-Causation-Id` set to the returned
+`decision_trace.action_id` and `X-Correlation-Id` set to its `correlation_id` passes D8's
+recorded-cause check. A request row with a null `trace` (written before the change) is not
+re-parented; the decision keeps the context the boundary established. A decision whose
+recomputed `hop` exceeds the limit is rejected with 409 before the row changes; that follows
+from D8 and is accepted, since an approval requested at the hop limit is the tail of a chain
+the guard exists to stop. `decided_by` defaults to the chain's human id when the caller omits
+it and is otherwise stored as given. `expire_stale_requests()` writes a `decision_trace`
+under a scheduled root attributed to the operator; one expiry run closes many requests under
+one action, so it is not re-parented.
 
 An action performed because an approval was granted should name the decision's `action_id` as
 its cause; `GET /approvals/{id}` returns `decision_trace` so the waiting agent can do so. This
@@ -432,7 +464,65 @@ inventory.
 
 No task is XL. Two tasks are L-adjacent and were split rather than kept: the migration (6.2
 columns/indexes, 6.4 functions) and the API surface (5.2 context establishment, 5.4 chain
-endpoints, 5.6 MCP). The list contains no task title joining two outcomes with "and".
+endpoints, 5.6 MCP). The list contains no task title joining two outcomes with "and". The
+D17 work is two S tasks in phase 3 (3.11, 3.12) plus added cases in the existing test tasks
+4.1, 4.3, 5.1 and 8.1.
+
+### D17 — One context per operation: re-parenting, and recording a supplied action
+
+Added after plan review. Two paths in the first draft corrected a record's envelope without
+correcting the operation's context, or stored an action without putting it in the spine.
+Both are closed by two small rules in `trace_context.py` / `handoffs.py`; no column, route or
+envelope field is added.
+
+**Re-parenting.** `reparent_current(cause: TraceContext) -> TraceContext` replaces the
+ambient context for the remainder of the operation. The new context keeps `action_id`,
+`on_behalf_of` and `attribution_source`, and takes `correlation_id` and `origin` from
+`cause`, `causation_id = cause.action_id` and `hop = cause.hop + 1`. It then applies the D8
+limit to the new `hop` (409 `causal_loop_guard`, audited, honoring `TRACE_ENFORCEMENT`) and
+only then sets the context variable. It sets without a reset token, because the corrected
+context must outlive the service call that made it: the boundary's own `use_trace` reset still
+ends it with the operation. It must be called in the operation's own task and before the
+operation's first database write, audit entry or event; calling it after a record was
+captured under the old fields raises `TraceReparentError`, which is a programming error and
+is covered by a test. `establish_trace()` and `reparent_current()` both publish the effective
+envelope to the request scope, and the middleware reads it when the response starts, so
+`X-Correlation-Id` reports the re-parented correlation.
+
+Callers: `ApprovalService.decide_request()` with the stored submission `trace` (D13), and
+`HandoffService.write()` with a supplied body `trace` (D5). Both run before their own write.
+
+**Recording a supplied action.** When `HandoffService.write()` stores an envelope P whose
+`action_id` is not the ambient one, it validates P and, after the handoff row is written,
+logs one extra audit entry with `log_operation(operation="trace.action_recorded",
+trace=P, ...)`, whose parameters name the `handoff_id`. The entry carries P's fields as
+stored, so the spine holds P with `causation_id` equal to the previous phase action (D11),
+which was recorded the same way when its handoff was uploaded. Then:
+
+- `GET /trace/{P}/chain` returns P (200, not 404);
+- the chain of the upload action W is `W → P → P_prev → … → root` and is `complete` when
+  every phase of the change was uploaded;
+- W's `causation_id` names a recorded action, so D8's lookup is authoritative for anything
+  that later chains to P.
+
+Validation of P before anything is stored, on top of the schema and human checks the spec
+already requires: if P's `causation_id` names a recorded action, P's `correlation_id` must
+equal the recorded one and P's `hop` must equal the recorded `hop + 1`, else 422
+`trace_mismatch`; P's `hop` above the limit is 409 `causal_loop_guard`. An unrecorded cause
+(an earlier phase written offline and never uploaded) is accepted as given, and the chain
+then honestly reports `unknown_cause` at that phase: that is the exceptional gap of D3. A
+repeated upload of the same P adds another `trace.action_recorded` entry under the same
+action, which the chain query groups (D2, D9). If the handoff write fails, no entry is logged
+under P; W's failed-write entry still names P and the chain reports `unknown_cause`.
+
+*Rejected:* extending `get_causal_chain` to resolve `handoff_documents.trace` (and, for
+symmetry, `approval_queue.trace`). It would make the query walk three tables, break D3's
+single-spine rule and D8's single-table cause lookup, and still leave `lookup(P)` blind, so
+a client could understate the depth of anything chained to a phase action.
+
+*Rejected:* re-parenting at the HTTP boundary by loading the approval row inside
+`establish_trace()`. The boundary would need per-route knowledge, and the MCP and internal
+callers of `decide_request()` would keep the defect.
 
 ## Open questions carried to implementation
 
@@ -456,5 +546,6 @@ endpoints, 5.6 MCP). The list contains no task title joining two outcomes with "
 | Wrapping database writes in a transaction changes behavior | Low | Only when an ambient trace exists; single-statement transactions; existing `test_db_postgres` suites run unmodified in the package's verification |
 | The per-request cause lookup adds a query to every request | Low | Only when `X-Causation-Id` is present; indexed; LRU-cached |
 | Chain gaps from failed asynchronous audit inserts | Low | Reported as `unknown_cause`, never as a complete chain; `drain()` is used in tests and shutdown |
+| A service re-parents after a record was already captured, leaving one action with two sets of causal fields | Low | `reparent_current()` raises `TraceReparentError` once the context has been captured (D17); the consistency scenarios compare the approval row, the audit entry and the event of one decision |
 | A team flips to team mode and requests start failing with 422 | Medium | Startup check names the missing operator principal; `TRACE_ENFORCEMENT=off` is the documented escape hatch; the guide has a team-mode checklist |
 | `git:<email>` sentinel principals put an email address in audit rows and session logs | Low | Only when no human is declared; `ownership-runtime` already emits the same value; the guide recommends declaring the human |

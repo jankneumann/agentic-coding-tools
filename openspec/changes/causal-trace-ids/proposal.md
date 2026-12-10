@@ -73,8 +73,12 @@ UUIDs minted by whoever starts the action, so they exist with the coordinator un
   `on_behalf_of` and `attribution_source` columns. `query()` gains a `correlation_id` filter and
   a new `causal_chain()` walks the spine.
 - `approval.py`: submission stores `trace`; a decision stores `decision_trace`, whose
-  chain ends in the deciding human. `decided_by` stays for compatibility.
-- `handoffs.py`: `write()` stores `trace`; `read()` returns it.
+  chain ends in the deciding human. The deciding operation is re-parented onto the submission
+  as a whole, so its audit entry and event carry the same correlation, cause and hop as
+  `decision_trace`. `decided_by` stays for compatibility.
+- `handoffs.py`: `write()` stores `trace`; `read()` returns it. A supplied phase-record
+  envelope is also recorded as its own action in the audit spine, so the chain query reaches
+  it.
 - `event_bus.py`: `CoordinatorEvent` gains a `trace` field (`correlation_id`, `causation_id`,
   `hop`, `on_behalf_of`, `event_id`). Trigger-built payloads take it from a transaction-local
   setting that `coordinator_notify()` reads; Python-built payloads take it from the ambient

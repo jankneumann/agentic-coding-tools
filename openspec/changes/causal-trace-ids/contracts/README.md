@@ -27,6 +27,15 @@ build on.
 - **Positional rule.** `on_behalf_of` ending in a human is enforced by `validate_chain()` in
   both libraries, not by JSON Schema. The fixture set under
   `skills/tests/trace-context/fixtures/chains/` is the shared oracle.
+- **One context per operation.** `reparent_current(cause)` (coordinator `trace_context.py`)
+  is the only way an operation's causal fields change after `establish_trace()`. It is called
+  by `decide_request()` and by a handoff write that supplies an envelope, before their first
+  write; the approval or handoff envelope, the audit entries, the event trace and the
+  response headers then agree (design D17).
+- **Audit operation names added by this change.** `trace.loop_guard_rejected` and
+  `trace.action_recorded`. The second is written once per uploaded handoff that supplies an
+  envelope and carries that envelope's fields, which is what puts phase-record actions in
+  the spine.
 - **Stability.** Within `schema_version: 1` no envelope field is added, removed or renamed
   (the schema is closed, so any field change is a new `schema_version`), and the chain text
   codec (`"agent, agent, human"`) does not change.

@@ -142,7 +142,11 @@ paths:
                   description: >-
                     Envelope of the action that produced the handoff (a phase record). When
                     given, it is stored on the handoff and the request's own action becomes
-                    its child.
+                    its child, whatever the trace headers said. The supplied action is also
+                    recorded in the audit spine (operation trace.action_recorded), so
+                    GET /trace/{action_id}/chain resolves it. If its causation_id names a
+                    recorded action, its correlation_id and hop must agree with that action
+                    (422 trace_mismatch otherwise).
                   oneOf:
                     - {$ref: "#/components/schemas/ActionTrace"}
                     - {type: "null"}
@@ -179,6 +183,14 @@ paths:
     get:
       operationId: checkApproval
       summary: Check an approval request (adds trace and decision_trace)
+      description: >-
+        decision_trace is the envelope of the deciding action exactly as the audit spine
+        records it: the decide operation is re-parented onto the submission (causation_id =
+        trace.action_id, the submission's correlation_id, hop = trace.hop + 1) before it
+        writes anything. A caller acting on the approval may therefore send
+        X-Causation-Id = decision_trace.action_id with X-Correlation-Id =
+        decision_trace.correlation_id without a trace_mismatch. A decide call whose hop
+        would exceed the limit is answered 409 causal_loop_guard.
       security:
         - coordinatorApiKey: []
       parameters:
@@ -223,6 +235,10 @@ components:
   headers:
     CorrelationId:
       schema: {$ref: "#/components/schemas/Uuid"}
+      description: >-
+        Correlation the operation was recorded under. It differs from a sent
+        X-Correlation-Id when the operation was re-parented (an approval decision, a handoff
+        write with a body trace).
     ActionId:
       schema: {$ref: "#/components/schemas/Uuid"}
       description: action_id minted for this operation; name it as X-Causation-Id to chain to it.

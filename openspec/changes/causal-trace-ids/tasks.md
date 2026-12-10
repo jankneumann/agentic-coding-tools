@@ -171,25 +171,56 @@ literal path. Phase numbers match the work packages in `work-packages.yaml`.
       **Dependencies**: 3.2
 - [ ] 3.10 Implement `establish_trace` with the cached cause lookup (M)
       **Dependencies**: 3.9, 3.8
+- [ ] 3.11 Add the `reparent_current` cases to `test_trace_guard.py` (S)
+      Fields kept (`action_id`, `on_behalf_of`, `attribution_source`) versus taken from the
+      cause (`correlation_id`, `origin`, `causation_id`, `hop + 1`); the context stays
+      re-parented after the calling coroutine returns; later `log_operation()` rows carry the
+      new fields; limit boundary, 409 over the limit, enforcement off; `TraceReparentError`
+      once an audit entry captured the old context.
+      **Spec scenarios**: causal-trace / "Re-parented operation has one set of causal fields",
+      "Re-parenting after a write is refused"
+      **Design decisions**: D4, D8, D17
+      **Dependencies**: 3.9
+- [ ] 3.12 Implement `reparent_current` with its capture check (S)
+      Publishes the effective envelope for the response headers.
+      **Dependencies**: 3.11, 3.10
 - [ ] Checkpoint: run tests, review diff, verify scope
 
 ## Phase 4 — Coordinator records (wp-coordinator-records)
 
 - [ ] 4.1 Write `test_trace_approval.py` (S)
+      Includes the decision consistency cases: with a recording stub database, a decision
+      made under a header-less root and one made under foreign trace headers each yield a
+      `decision_trace`, an `app.trace` setting on the decision update and a following
+      `log_operation()` row with identical correlation, cause and hop; a null submission
+      `trace` is not re-parented; a submission at the hop limit is rejected with the row
+      untouched.
       **Spec scenarios**: causal-trace / "Submission records its trace", "Decision chains to
-      the submission", "Expired request attributed to the operator", "Old row reads cleanly"
+      the submission", "Expired request attributed to the operator", "Old row reads cleanly",
+      "Header-less decision is recorded consistently", "Decision with foreign trace headers is
+      re-parented", "Decision beyond the hop limit rejected"
       **Contracts**: db/schema.sql
-      **Design decisions**: D13
-      **Dependencies**: 3.5
+      **Design decisions**: D13, D17
+      **Dependencies**: 3.5, 3.12
 - [ ] 4.2 Extend `approval.py` with `trace` plus `decision_trace` (S)
+      `decide_request()` calls `reparent_current(submission_trace)` before the decision
+      update and stores the ambient envelope.
       **Dependencies**: 4.1
 - [ ] 4.3 Write `test_trace_handoffs.py` (S)
+      Includes the supplied-envelope cases: the `trace.action_recorded` entry under P, the
+      write's own entry re-parented onto P with no trace headers, `trace_mismatch` against a
+      recorded cause with nothing stored, an unrecorded cause accepted, no entry under P when
+      the RPC fails.
       **Spec scenarios**: causal-trace / "Handoff stores a supplied trace", "Handoff without a
-      supplied trace uses the ambient one"
+      supplied trace uses the ambient one", "Supplied phase action is recorded in the spine",
+      "Supplied trace contradicting its recorded cause rejected", "Earlier phase never
+      uploaded leaves an honest gap"
       **Contracts**: db/schema.sql
-      **Design decisions**: D5, D11
-      **Dependencies**: 3.7
+      **Design decisions**: D3, D5, D11, D17
+      **Dependencies**: 3.7, 3.12
 - [ ] 4.4 Extend `handoffs.py` with `trace` on write plus read (S)
+      A supplied envelope is validated, the request is re-parented onto it, and it is
+      recorded with `trace.action_recorded` after the row is stored (D17).
       **Dependencies**: 4.3
 - [ ] Checkpoint: run tests, review diff, verify scope
 - [ ] 4.5 Write `test_trace_events.py` (M)
@@ -223,16 +254,23 @@ literal path. Phase numbers match the work packages in `work-packages.yaml`.
 
 - [ ] 5.1 Write `test_trace_api.py` for context establishment over HTTP (M)
       Header-less root, response headers, asserted chain, 403 / 422 / 409 mappings, an old
-      client writing a handoff, body `trace` on `/handoffs/write`.
+      client writing a handoff, body `trace` on `/handoffs/write`. Over HTTP: a header-less
+      decide call whose API-layer audit entry and `X-Correlation-Id` match the returned
+      `decision_trace`; a follow-up request chained to the decision is accepted; a handoff
+      write with a body `trace` makes `GET /trace/{P}/chain` answer 200.
       **Spec scenarios**: causal-trace / "Header-less request starts a root", "Old client
       writes a handoff", "Assertion contradicting the key-bound human rejected", "Chain over
-      the limit rejected"
+      the limit rejected", "Header-less decision is recorded consistently", "Continuing from a
+      decision is accepted", "Supplied phase action is queryable"
       **Contracts**: openapi/v1.yaml
-      **Design decisions**: D4, D5, D6, D8
-      **Dependencies**: 3.10, 4.4
+      **Design decisions**: D4, D5, D6, D8, D13, D17
+      **Dependencies**: 3.10, 4.4, 4.2
 - [ ] 5.2 Wire the ASGI middleware plus `establish_trace` into `coordination_api.py` (M)
       Includes the audit entries for approval submit / decide, the `/status/report` event, and
-      trace fields in the `/audit`, `/approvals/*`, `/handoffs/read` response bodies.
+      trace fields in the `/audit`, `/approvals/*`, `/handoffs/read` response bodies. The
+      decide audit entry is logged after `decide_request()` returns, so it reads the
+      re-parented context; the middleware takes the response headers from the effective
+      envelope (D17).
       **Dependencies**: 5.1
 - [ ] 5.3 Write `test_trace_chain_api.py` for the chain endpoints (S)
       `GET /audit/{entry_id}/chain`, `GET /trace/{action_id}/chain`, `GET /audit?correlation_id=`,
@@ -328,10 +366,13 @@ literal path. Phase numbers match the work packages in `work-packages.yaml`.
 - [ ] 8.1 Write `tests/integration/test_causal_chain_integration.py` (M)
       Against PostgreSQL: a request chain of three operations plus a triggered event; the
       chain query returns them root-last; a 32-hop chain in a 100,000-row `audit_log` answers
-      within the 250 ms assertion; an echo is identified from the delivered event.
+      within the 250 ms assertion; an echo is identified from the delivered event. Two phase
+      records uploaded as handoffs are walked upload → P2 → P1 by `get_causal_chain`; a
+      header-less decision's `approval_queue` event, audit row and `decision_trace` agree.
       **Spec scenarios**: causal-trace / "Complete chain to a human request", "Trigger-built
-      event carries the causing action", "Echo resolvable by causation ID"
-      **Design decisions**: D3, D7, D9
+      event carries the causing action", "Echo resolvable by causation ID", "Chain walks
+      through uploaded phase records", "Header-less decision is recorded consistently"
+      **Design decisions**: D3, D7, D9, D13, D17
       **Dependencies**: 5.4, 6.4
 - [ ] 8.2 Write the guide link test in `skills/tests/trace-context/test_guide.py` (S)
       **Spec scenarios**: causal-trace / "Guide reachable", "Multiplayer guide stays valid"
