@@ -167,7 +167,7 @@ Packages: `wp-contracts` (1), `wp-journal-core` (2–8), `wp-park-hook` (9), `wp
   **Dependencies**: 5.3
   **Files**: `skills/shared/effects_journal.py`
 
-- [ ] 5.5 Write the quarantine release tests (S)
+- [x] 5.5 Write the quarantine release tests (S)
   **Spec scenarios**: effects-journal / "Operator releases a quarantine as happened",
   "Operator releases a quarantine as not performed", "Release without a decider is refused"
   **Contracts**: contracts/api/effects_journal.pyi (`release_quarantine`, `blocking_escalations`)
@@ -175,11 +175,11 @@ Packages: `wp-contracts` (1), `wp-journal-core` (2–8), `wp-park-hook` (9), `wp
   **Dependencies**: 5.4
   **Files**: `skills/tests/shared/test_effects_journal_release.py`
 
-- [ ] 5.6 Implement `release_quarantine` (S)
+- [x] 5.6 Implement `release_quarantine` (S)
   **Dependencies**: 5.5
   **Files**: `skills/shared/effects_journal.py`
 
-- [ ] Checkpoint D: run `uv run pytest tests/shared -k effects_journal -q`, review diff, verify scope
+- [x] Checkpoint D: run `uv run pytest tests/shared -k effects_journal -q`, review diff, verify scope
 
 ## 6. Wrapper and fault injection (wp-journal-core)
 

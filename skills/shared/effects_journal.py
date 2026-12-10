@@ -1164,6 +1164,47 @@ class EffectsJournal:
                 warnings.append(f"park_hook_failed: {type(exc).__name__}: {exc}")
         return Resolution("quarantined", record, escalation, tuple(warnings))
 
+    def release_quarantine(
+        self,
+        key: str,
+        *,
+        verdict: Literal["happened", "not_performed"],
+        decided_by: str,
+        result: Mapping[str, Any] | None = None,
+    ) -> None:
+        """The only exit from a quarantine: a recorded human verdict (design D9).
+
+        ``happened`` appends ``completed`` (resolution ``operator``) so a later
+        ``begin`` skips; ``not_performed`` appends ``failed`` (outcome
+        ``not_performed``, resolution ``operator``) so the effect may be begun
+        again. ``decided_by`` names the human and is required.
+        """
+        if not isinstance(decided_by, str) or not decided_by.strip():
+            raise EntryInvalid("decided_by must name the person who decided the release")
+        if verdict == "happened":
+            self._append_event(
+                key,
+                "completed",
+                ("quarantined",),
+                result=result if result is not None else {},
+                resolution="operator",
+                decided_by=decided_by,
+            )
+        elif verdict == "not_performed":
+            if result is not None:
+                raise EntryInvalid("a not_performed release carries no result")
+            self._append_event(
+                key,
+                "failed",
+                ("quarantined",),
+                outcome="not_performed",
+                error={"code": "released_not_performed"},
+                resolution="operator",
+                decided_by=decided_by,
+            )
+        else:
+            raise EntryInvalid(f"verdict {verdict!r} is not happened or not_performed")
+
     def _decide(
         self, rec: _Rec, probes: Mapping[str, Probe]
     ) -> tuple[str, ReplayPolicy, str | None, Mapping[str, Any] | None]:
