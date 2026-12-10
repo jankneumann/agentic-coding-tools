@@ -122,3 +122,60 @@ Single-vendor plan review (claude_code only dispatchable; 1 of 2 required vendor
 ### Context
 Implemented the rule-to-enforcer registry inline (sequential tier, single package wp-main): scripts/enforcement_registry.py (check, render, waivers, prove) with a scripts/prove_enforcer.py entry point, docs/enforcement/rules.yaml seeded with six registry-backed rows and two docs rows, the generated AGENTS.md table, line-level expiring waivers wired into the openspec-path-stability guard, self-tests under skills/tests/enforcement, an enforcement-proofs CI job with full history, and docs/enforcement/README.md. prove_enforcer --all proves all six seeded rules locally.
 
+---
+
+## Phase: Implementation Iteration 1 (2026-12-10)
+
+**Agent**: claude_code | **Session**: session_017qfSLYuSiyd2b5URwLucoq
+
+### Decisions
+1. **Validate --today with an argparse type** `architectural: enforcement-registry` — Usage errors exit 2 per the CLI contract; a ValueError traceback exited 1 and read as a waiver violation.
+2. **Keep root scripts' tests under skills/tests/enforcement** `architectural: enforcement-registry` — AGENTS.md places tests under skills/tests/, and that tree is already in the test-infra-skills CI job and the ci_coverage guard.
+
+### Open Questions
+- [ ] 47 local full-suite failures are environmental (cloud-harness isolation env var short-circuits worktree setup, root-owned caches, shared-checkout detection, no rsync fallback) and touch no file in this change; CI is the arbiter.
+
+### Completed Work
+- prove_rule timeout handling
+- waivers --today parse-time validation + test
+
+### Next Steps
+- IMPL_REVIEW
+
+### Context
+Inline self-review of the implementation against all 18 spec scenarios; every scenario maps to a test. Two robustness findings fixed: a hung enforcer now reports a not-proven timeout instead of crashing prove --all, and a malformed waivers --today is rejected at parse time (exit 2) instead of a traceback. Remaining findings below threshold.
+
+---
+
+## Phase: Implementation Review (2026-12-10)
+
+**Agent**: claude_code | **Session**: session_017qfSLYuSiyd2b5URwLucoq
+
+### Decisions
+1. **Converge after one round** `architectural: enforcement-registry` — No blocking findings. Low: proven_failing_commit is not checked to be an ancestor of main (prove checks it exists and fails); left as a documented limitation rather than adding history walks to the guard.
+2. **Flag the stale skills inventory for the operator instead of regenerating it** `architectural: enforcement-registry` — The cite-requirements frontmatter changes docs/architecture-analysis/skills-inventory.md, which this run must not commit; validate-context-producers may report it.
+
+### Trade-offs
+- Accepted single-vendor review over multi-vendor convergence because only claude_code passed the dispatch probe; recorded as single_vendor_review
+
+### Next Steps
+- VALIDATE
+
+### Context
+Single-vendor (claude_code) inline review of the implementation diff against the spec, design and operator constraints. Converged in one round with no blocking findings. Checked: registry guard is shallow-clone safe (no history lookups outside prove), prove treats only pytest exit 1 plus expected text as proof, invalid waivers suppress nothing, no source file holds a live waiver, no test pins a real change directory, no model ids, CI job follows the runner-lane and timeout guards.
+
+---
+
+## Phase: Validation (2026-12-10)
+
+**Agent**: claude_code | **Session**: session_017qfSLYuSiyd2b5URwLucoq
+
+### Decisions
+1. **Treat validation as passed with a DEGRADED context-producer status** `architectural: enforcement-registry` — Every check this change owns is green; the stale inventory is a consequence of a forbidden path and is surfaced, not hidden.
+
+### Next Steps
+- SUBMIT_PR
+
+### Context
+Validation passed locally: openspec strict, registry check, table drift, waiver guard, prove --all (6/6), 2375 targeted tests and ruff green. Full skills suite has 47 environmental failures unrelated to this change. Context producer documentation.inventory is degraded (stale skills inventory) pending an operator decision. See validation-report.md.
+
