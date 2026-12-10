@@ -1,0 +1,136 @@
+"""Verified-head evidence survives autopilot bookkeeping, not code changes.
+
+Answering Gate.MERGE writes ``loop-state.json``. Committing it moves the head
+SHA, so the evidence patch-id must leave that file out, or cleanup would
+refuse every autopilot merge. Any other change must still move it.
+"""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+SCRIPTS = Path(__file__).resolve().parents[2] / "merge-pull-requests" / "scripts"
+if str(SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS))
+
+from merge_evidence import (  # noqa: E402
+    EvidenceUnavailable,
+    bookkeeping_paths,
+    check_evidence,
+    diff_patch_id,
+    head_evidence,
+    strip_paths,
+)
+
+CHANGE = "demo-change"
+CHANGE_DIR = f"openspec/changes/{CHANGE}"
+
+
+def _git(repo: Path, *args: str) -> str:
+    return subprocess.run(
+        ["git", "-C", str(repo), *args],
+        check=True, capture_output=True, text=True,
+    ).stdout
+
+
+def _commit(repo: Path, files: dict[str, str], message: str) -> str:
+    for name, content in files.items():
+        path = repo / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content)
+        _git(repo, "add", name)
+    _git(repo, "commit", "-q", "-m", message)
+    return _git(repo, "rev-parse", "HEAD").strip()
+
+
+@pytest.fixture()
+def repo(tmp_path: Path) -> Path:
+    root = tmp_path / "repo"
+    root.mkdir()
+    _git(root, "init", "-q", "-b", "main")
+    _git(root, "config", "user.email", "t@example.com")
+    _git(root, "config", "user.name", "t")
+    _commit(root, {"src/a.py": "x = 1\n"}, "base")
+    _git(root, "checkout", "-q", "-b", "feature")
+    _commit(root, {
+        "src/a.py": "x = 2\n",
+        f"{CHANGE_DIR}/tasks.md": "- [x] done\n",
+        f"{CHANGE_DIR}/loop-state.json": '{"current_phase": "SUBMIT_PR"}\n',
+    }, "feature")
+    return root
+
+
+# Scenario ID: skill-workflow.merge-evidence-bookkeeping-stable
+def test_committing_only_bookkeeping_keeps_the_patch_id(repo: Path) -> None:
+    before = head_evidence(repo, "main", "HEAD", CHANGE)
+    _commit(repo, {
+        f"{CHANGE_DIR}/loop-state.json": '{"current_phase": "DONE"}\n',
+        f"{CHANGE_DIR}/dispatch-results/r1.json": "{}\n",
+    }, "bookkeeping")
+    after = head_evidence(repo, "main", "HEAD", CHANGE)
+
+    assert after["head_sha"] != before["head_sha"]
+    assert after["patch_id"] == before["patch_id"] is not None
+    assert check_evidence(before, after["head_sha"], after["patch_id"])["currency"] == "rebased"
+
+
+def test_a_code_edit_or_other_change_file_moves_the_patch_id(repo: Path) -> None:
+    before = head_evidence(repo, "main", "HEAD", CHANGE)
+    _commit(repo, {"src/a.py": "x = 3\n"}, "code")
+    code = head_evidence(repo, "main", "HEAD", CHANGE)
+    _commit(repo, {f"{CHANGE_DIR}/tasks.md": "- [ ] reopened\n"}, "tasks")
+    tasks = head_evidence(repo, "main", "HEAD", CHANGE)
+
+    assert len({before["patch_id"], code["patch_id"], tasks["patch_id"]}) == 3
+    verdict = check_evidence(before, code["head_sha"], code["patch_id"])
+    assert verdict["status"] == "mismatch"
+    assert verdict["reason"] == (
+        f"verified head mismatch: authorized {before['head_sha'][:7]} "
+        f"(patch-id {before['patch_id'][:7]}), live {code['head_sha'][:7]} "
+        f"(patch-id {code['patch_id'][:7]})"
+    )
+
+
+def test_live_diff_patch_id_matches_the_recorded_evidence(repo: Path) -> None:
+    evidence = head_evidence(repo, "main", "HEAD", CHANGE)
+    diff = _git(repo, "diff", "main...HEAD")
+
+    assert "loop-state.json" in diff
+    assert diff_patch_id(diff, CHANGE) == evidence["patch_id"]
+    assert diff_patch_id(diff, None) != evidence["patch_id"]
+    assert evidence["excluded"] == list(bookkeeping_paths(CHANGE))
+    assert evidence["base"] == "main"
+
+
+def test_unknown_base_raises_evidence_unavailable(repo: Path) -> None:
+    with pytest.raises(EvidenceUnavailable, match="merge-base"):
+        head_evidence(repo, "origin/nope", "HEAD", CHANGE)
+
+
+def test_not_a_repository_raises_evidence_unavailable(tmp_path: Path) -> None:
+    with pytest.raises(EvidenceUnavailable):
+        head_evidence(tmp_path, "main", "HEAD", CHANGE)
+
+
+def test_strip_paths_keeps_other_changes_with_similar_names() -> None:
+    diff = (
+        "diff --git a/openspec/changes/demo-change-2/loop-state.json "
+        "b/openspec/changes/demo-change-2/loop-state.json\n+x\n"
+        f"diff --git a/{CHANGE_DIR}/loop-state.json b/{CHANGE_DIR}/loop-state.json\n+y\n"
+    )
+    stripped = strip_paths(diff, bookkeeping_paths(CHANGE))
+    assert "demo-change-2" in stripped
+    assert "+y" not in stripped
+
+
+def test_unbound_or_unknown_live_patch_id_is_a_mismatch() -> None:
+    assert check_evidence(None, "a" * 40, None)["status"] == "mismatch"
+    stored = {"head_sha": "a" * 40, "patch_id": "p" * 40}
+    assert check_evidence(stored, "a" * 40, None)["currency"] == "current"
+    verdict = check_evidence(stored, "b" * 40, None)
+    assert verdict["status"] == "mismatch"
+    assert verdict["reason"].endswith("(patch-id unknown)")

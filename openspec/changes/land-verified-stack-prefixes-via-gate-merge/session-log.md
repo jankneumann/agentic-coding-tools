@@ -92,3 +92,39 @@ consistency and testability.
 - proposal.md, design.md (D1-D6), spec deltas for `merge-pull-requests` and
   `skill-workflow`, and tasks.md were refined from the scaffold.
 - `openspec validate --strict` passes.
+
+## Phase: Implementation (2026-12-10)
+
+**Agent**: claude_code | **Session**: session_017qfSLYuSiyd2b5URwLucoq
+
+Sequential tier, inline in this session (`phase_fallback_inline`: no dispatch
+adapter). Multi-vendor IMPL_REVIEW skipped (`review_skipped`: one lane).
+
+### Decisions
+1. **Stored waivers are not consulted for reviewed stack nodes** `architectural: merge-pull-requests`
+   - `execute_node` honours a stored operator waiver only on a replay of the
+     same claim. D1 originally counted a waiver whose `waived_head_sha`
+     matched the live head; that would have promised a landing execution
+     refuses. D1 now ignores stored waivers for reviewed nodes.
+2. **Stack execution never dispatches a review** `architectural: merge-pull-requests`
+   - `land_stack` passes `execute_node` a `review_vendor` that refuses. A
+     verdict that goes stale mid-walk blocks its node instead of silently
+     starting a vendor review. Recorded in D2.
+3. **Unreadable loop state refuses the merge** `architectural: merge-pull-requests`
+   - `merge_pr.py` treats a `loop-state.json` it cannot parse as a mismatch,
+     not as absent evidence, so a corrupted file cannot disable the check.
+4. **A caller-supplied `verified_head_sha` is not recomputed** `architectural: skill-workflow`
+   - `gate-check --gate merge` only computes evidence when the context lacks
+     it, so a host that already bound a head keeps its binding.
+
+### Alternatives Considered
+- Putting `--land-stack` in a new script: rejected, `execute_plan.py` already
+  owns claims, gates and the head-pinned merge.
+
+### Completed Work
+- `merge_evidence.py`, `stack_prefix.py`, `execute_plan.land_stack` and
+  `--land-stack/--dry-run`, `merge_pr.py --loop-state`, autopilot
+  `verified_head_context` and runner merge-gate enrichment.
+- Three references pages; three SKILL.md lines rewritten in place (line
+  counts unchanged, pinned by `test_skill_md_line_budget.py`).
+

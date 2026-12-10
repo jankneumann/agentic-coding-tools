@@ -302,6 +302,9 @@ def _evaluate_gate(args: argparse.Namespace) -> int:
         return 2
 
     gate = Gate(args.gate)
+    if gate is Gate.MERGE and "verified_head_sha" not in context:
+        # D4: the pending request shows the exact head being authorized.
+        context.update(autopilot.verified_head_context(args.change_id, Path.cwd()))
     phase = state.current_phase
     prior = _human_rejection_in_force(state, gate.value)
     if prior is not None:
@@ -555,8 +558,11 @@ def _cmd_gate_answer(args: argparse.Namespace) -> int:
         return 0
 
     if gate is Gate.MERGE:
+        pending_context = pending.get("context") or {}
         autopilot.record_merge_authorization(
-            state, (pending.get("context") or {}).get("pr_url")
+            state,
+            pending_context.get("pr_url"),
+            verified_head=autopilot.verified_head_from_context(pending_context),
         )
 
     edge = pending.get("edge")
