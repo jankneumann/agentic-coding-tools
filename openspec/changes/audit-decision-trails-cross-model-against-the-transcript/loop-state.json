@@ -1,9 +1,9 @@
 {
   "schema_version": 6,
   "change_id": "audit-decision-trails-cross-model-against-the-transcript",
-  "current_phase": "SUBMIT_PR",
+  "current_phase": "ESCALATE",
   "iteration": 0,
-  "total_iterations": 9,
+  "total_iterations": 10,
   "max_phase_iterations": 3,
   "findings_trend": [],
   "blocking_findings": [],
@@ -24,9 +24,9 @@
   ],
   "last_handoff_id": "inline-gatekeeper-permissive",
   "started_at": "2026-12-10T10:32:52.554984+00:00",
-  "phase_started_at": "2026-12-10T10:55:46.236454+00:00",
-  "previous_phase": null,
-  "escalation_reason": null,
+  "phase_started_at": "2026-12-10T10:56:33.982883+00:00",
+  "previous_phase": "SUBMIT_PR",
+  "escalation_reason": "goal gate refused: no VALIDATE passed record",
   "val_review_enabled": false,
   "cli_review_enabled": true,
   "error": null,
@@ -77,7 +77,14 @@
     }
   ],
   "pending_gate": null,
-  "goal_gate": null,
+  "goal_gate": {
+    "verdict": "refused",
+    "reason": "no VALIDATE passed record",
+    "evidence": {
+      "report_path": "openspec/changes/audit-decision-trails-cross-model-against-the-transcript/validation-report.md",
+      "checked_at": "2026-12-10T10:56:33.982848+00:00"
+    }
+  },
   "park": null,
   "degradations": [
     {
