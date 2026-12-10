@@ -291,7 +291,7 @@ Packages: `wp-contracts` (1), `wp-journal-core` (2–8), `wp-park-hook` (9), `wp
     procedure for a quarantine, "the journal never commits or pushes itself", the
     `application_journal` mapping table from design D13, and the index link.
 
-- [ ] 10.4 Write the union-merge test (S)
+- [x] 10.4 Write the union-merge test (S)
   **Spec scenarios**: effects-journal / "Two branches append and merge cleanly"
   **Design decisions**: D8
   **Dependencies**: None
@@ -300,11 +300,11 @@ Packages: `wp-contracts` (1), `wp-journal-core` (2–8), `wp-park-hook` (9), `wp
     repository in `tmp_path` with the same rule, appends raw fixture lines on two branches
     and merges. Uses fixture lines, not the module, so it does not depend on wp-journal-core.
 
-- [ ] 10.5 Add the `merge=union` rule for `effects.jsonl` to `.gitattributes` (XS)
+- [x] 10.5 Add the `merge=union` rule for `effects.jsonl` to `.gitattributes` (XS)
   **Dependencies**: 10.4
   **Files**: `.gitattributes`
 
-- [ ] Checkpoint G: run `uv run pytest tests/state-artifacts tests/shared/test_effects_journal_union_merge.py -q`, review diff, verify scope
+- [x] Checkpoint G: run `uv run pytest tests/state-artifacts tests/shared/test_effects_journal_union_merge.py -q`, review diff, verify scope
 
 ## 11. Integration (wp-integration)
 
