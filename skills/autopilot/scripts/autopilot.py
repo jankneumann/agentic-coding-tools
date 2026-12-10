@@ -1927,6 +1927,7 @@ def _phase_submit_pr(
         "pr_url": _pr_url(state),
         "branch": branch,
         "change_id": state.change_id,
+        **verified_head_context(state.change_id),
     }
     merge_decision = gates.evaluate(Gate.MERGE, merge_context)
     gates.record(
@@ -1947,21 +1948,106 @@ def _phase_submit_pr(
             context=merge_context,
             edge={"outcome": outcome, "target": "DONE"},
         )
-    record_merge_authorization(state, merge_context["pr_url"])
+    record_merge_authorization(
+        state, merge_context["pr_url"], verified_head=verified_head_from_context(merge_context),
+    )
     return outcome
 
 
-def record_merge_authorization(state: LoopState, pr_url: str | None) -> None:
+VERIFIED_HEAD_BASES = ("origin/main", "main")
+
+
+def _load_merge_evidence() -> Any:
+    """Load merge-pull-requests' ``merge_evidence`` by file path.
+
+    Loaded by path rather than via ``sys.path`` so no module of that skill can
+    shadow one of autopilot's; ``merge_evidence`` appends its own directory to
+    import ``verdict_binding``.
+    """
+    import importlib.util
+
+    module_name = "_autopilot_merge_evidence"
+    if module_name in sys.modules:
+        return sys.modules[module_name]
+    path = _SCRIPTS_DIR.parent.parent / "merge-pull-requests" / "scripts" / "merge_evidence.py"
+    spec = importlib.util.spec_from_file_location(module_name, path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"cannot load {path}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    sys.modules[module_name] = module
+    return module
+
+
+def verified_head_context(
+    change_id: str | None,
+    repo_root: str | Path | None = None,
+    *,
+    bases: tuple[str, ...] = VERIFIED_HEAD_BASES,
+    head: str = "HEAD",
+) -> dict[str, Any]:
+    """The head Gate.MERGE authorizes: ``verified_head_sha/_patch_id/_base``.
+
+    The patch-id excludes this change's loop bookkeeping, so recording the
+    authorization does not change it (design D3/D4). On failure the context
+    carries ``verified_head_error`` instead, and the authorization is recorded
+    without evidence; the gate itself is unchanged.
+    """
+    try:
+        merge_evidence = _load_merge_evidence()
+    except Exception as exc:  # noqa: BLE001 - evidence is best-effort, gate is not
+        return {"verified_head_error": f"merge_evidence unavailable: {exc}"}
+    root = Path(repo_root) if repo_root is not None else Path.cwd()
+    errors = []
+    for base in bases:
+        try:
+            evidence = merge_evidence.head_evidence(root, base, head, change_id or "")
+        except merge_evidence.EvidenceUnavailable as exc:
+            errors.append(f"{base}: {exc}")
+            continue
+        return {
+            "verified_head_sha": evidence["head_sha"],
+            "verified_patch_id": evidence["patch_id"],
+            "verified_base": evidence["base"],
+            "verified_bound_at": evidence["bound_at"],
+        }
+    return {"verified_head_error": "; ".join(errors) or "no base ref"}
+
+
+def verified_head_from_context(context: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The ``verified_head`` evidence record a merge gate context carries, if any."""
+    context = context or {}
+    head_sha = context.get("verified_head_sha")
+    if not head_sha:
+        return None
+    return {
+        "head_sha": head_sha,
+        "patch_id": context.get("verified_patch_id"),
+        "base": context.get("verified_base"),
+        "bound_at": context.get("verified_bound_at") or _now_iso(),
+    }
+
+
+def record_merge_authorization(
+    state: LoopState,
+    pr_url: str | None,
+    verified_head: dict[str, Any] | None = None,
+) -> None:
     """Record that merge was authorized — the loop never merges (design D2).
 
     Written into ``goal_gate.evidence`` so the authorization travels with the
     DONE verdict; ``_check_done_evidence`` merges the goal gate's own evidence
-    on top rather than replacing it.
+    on top rather than replacing it. ``verified_head`` names the head SHA and
+    patch-id the human authorized; ``/cleanup-feature`` refuses to merge a
+    live head whose patch-id differs (``merge_pr.py --loop-state``).
     """
+    evidence: dict[str, Any] = {"merge_authorized": True, "pr_url": pr_url}
+    if verified_head:
+        evidence["verified_head"] = dict(verified_head)
     state.goal_gate = {
         "verdict": "pending",
         "reason": "merge authorized; DONE evidence not yet checked",
-        "evidence": {"merge_authorized": True, "pr_url": pr_url},
+        "evidence": evidence,
     }
 
 

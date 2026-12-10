@@ -971,7 +971,7 @@ python3 "<skill-base-dir>/scripts/runner.py" gate-answer <change-id> \
 ```
 
 **Autopilot never merges.** `--decision approved` records the authorization
-(`goal_gate.evidence.merge_authorized`, with the PR URL) and the run reports DONE;
+(`goal_gate.evidence`: PR URL and [verified head](references/merge-evidence.md)) and the run reports DONE;
 the pull request is merged by `/cleanup-feature <change-id>`, which remains the only
 executor. `--decision rejected` enters ESCALATE with the note. Do not report DONE on
 an exit of 4 — that is a parked run, not an authorized one.

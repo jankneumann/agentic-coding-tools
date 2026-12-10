@@ -41,8 +41,10 @@ The function returns
     review by policy there), or its stored `vendor_verdict` passes
     `vendor_review_block_reason`. That check uses the live head, the live
     patch-id (looked up only when the head moved, exactly as `execute_node`
-    does), and a stored waiver only when `waived_head_sha` equals the live
-    head;
+    does). Stored waivers are not consulted for reviewed nodes:
+    `execute_node` honours a stored operator waiver only on a replay of the
+    same claim, so counting one would promise a landing execution would not
+    deliver. Waive a node with `--pr <n> --waive-review` first;
   - `independence_violation` over the binding plus the live author returns
     `None`.
 
@@ -66,6 +68,9 @@ plus the D1 `blocked` node become `unreached`.
 
 - **Blocked nodes are never touched.** The D1 `blocked` node is never handed
   to `execute_node`, so this command never dispatches a fresh review for it.
+- **No review dispatch at all.** Prefix nodes run with a `review_vendor` that
+  refuses instead of dispatching. A verdict that goes stale between planning
+  and execution therefore blocks its node; it never starts a new review.
 - **Dry run.** `--dry-run` stops after step 1.
 - **Exit status.** Exit 0 iff no node is blocked, i.e. the whole stack is
   landed or (in a dry run) landable. Otherwise the exit status is 2.

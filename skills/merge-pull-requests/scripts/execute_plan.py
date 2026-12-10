@@ -8,7 +8,8 @@ import json
 import os
 import subprocess
 import sys
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
@@ -50,6 +51,7 @@ from merge_pr import (  # noqa: E402
     validate_pr,
 )
 from plan_storage import FilePlanStore  # noqa: E402
+from stack_prefix import is_cheap_path, plan_stack_prefix  # noqa: E402
 from verdict_binding import (  # noqa: E402
     POLICY_WAIVABLE_REASONS,
     bind,
@@ -811,6 +813,138 @@ def execute_node(
     }
 
 
+STACK_NO_DISPATCH_ERROR = (
+    "stack mode never dispatches a vendor review: the stored verdict was no "
+    "longer reusable at execution"
+)
+
+
+def _stack_review_refusal(
+    _pr_number: int, _origin: str, _comments: dict[str, Any], _author: dict[str, Any],
+) -> dict[str, Any]:
+    """Stand-in reviewer for stack mode: a node lands on its stored verdict or not at all."""
+
+    return {
+        "eligibility": {"eligible": True, "reason": "review_required"},
+        "dispatched": False,
+        "vendors": [],
+        "consensus": None,
+        "error": STACK_NO_DISPATCH_ERROR,
+    }
+
+
+class _LiveStack(Mapping):
+    """Live ``{head_sha, author}`` per PR, fetched only for nodes the planner reaches."""
+
+    def __init__(self, plan: dict[str, Any], dependencies: ExecutionDependencies) -> None:
+        self._nodes = {node["pr"]: node for node in plan["nodes"]}
+        self._dependencies = dependencies
+        self._cache: dict[int, dict[str, Any]] = {}
+
+    def __getitem__(self, pr_number: int) -> dict[str, Any]:
+        if pr_number not in self._nodes:
+            raise KeyError(pr_number)
+        if pr_number not in self._cache:
+            self._cache[pr_number] = self._fetch(pr_number)
+        return self._cache[pr_number]
+
+    def __iter__(self):
+        return iter(self._nodes)
+
+    def __len__(self) -> int:
+        return len(self._nodes)
+
+    def _fetch(self, pr_number: int) -> dict[str, Any]:
+        entry: dict[str, Any] = {"head_sha": None, "author": None}
+        try:
+            entry["head_sha"] = self._dependencies.get_live_status(pr_number).get("head_sha")
+        except Exception:  # noqa: BLE001 - an unknown head blocks the node
+            return entry
+        if not is_cheap_path(self._nodes[pr_number]["definition"]):
+            try:
+                entry["author"] = self._dependencies.pr_author(pr_number)
+            except Exception:  # noqa: BLE001 - an unknown author blocks the node
+                entry["author"] = None
+        return entry
+
+    def patch_id(self, pr_number: int) -> str | None:
+        try:
+            return patch_id_from_diff(self._dependencies.pr_diff(pr_number))
+        except (OSError, RuntimeError, subprocess.SubprocessError, ValueError):
+            return None
+
+
+def land_stack(
+    plan_path: Path,
+    top_pr: int,
+    *,
+    dry_run: bool = False,
+    approve_gate: bool = False,
+    proposal_accepted: bool = False,
+    claim_id: str | None = None,
+    store: FilePlanStore | None = None,
+    dependencies: ExecutionDependencies = DEFAULT_DEPENDENCIES,
+) -> dict[str, Any]:
+    """Land the verified prefix of the stack ending at ``top_pr``.
+
+    The prefix comes from ``stack_prefix.plan_stack_prefix``. Only prefix nodes
+    are handed to ``execute_node``, in order, and with a reviewer that never
+    dispatches: a node lands on its stored, SHA-bound verdict or not at all.
+    The walk stops at the first node that does not merge. The planner's
+    blocked node and everything after it are never executed.
+    """
+
+    store = store or FilePlanStore(plan_path)
+    plan = store.load()
+    live = _LiveStack(plan, dependencies)
+    prefix = plan_stack_prefix(plan, top_pr, live, patch_id_for=live.patch_id)
+    result: dict[str, Any] = {
+        "action": "land_stack",
+        "dry_run": dry_run,
+        **prefix,
+        "landed": [],
+        "executions": [],
+    }
+    if dry_run:
+        return result
+
+    stack_dependencies = replace(dependencies, review_vendor=_stack_review_refusal)
+    land_prs = [entry["pr"] for entry in prefix["land"]]
+    for index, pr_number in enumerate(land_prs):
+        execution = execute_node(
+            plan_path,
+            pr_number,
+            approve_gate=approve_gate,
+            proposal_accepted=proposal_accepted,
+            claim_id=claim_id,
+            store=store,
+            dependencies=stack_dependencies,
+        )
+        result["executions"].append(execution)
+        if execution.get("outcome") == "merged":
+            result["landed"].append(pr_number)
+            continue
+        stopped = {
+            "pr": pr_number,
+            "reason": str(execution.get("reason") or execution.get("action")),
+            "action": execution.get("action"),
+        }
+        later = [
+            {"pr": pr, "reason": f"blocked below by #{pr_number}"}
+            for pr in land_prs[index + 1:]
+        ]
+        if prefix["blocked"] is not None:
+            later.append({"pr": prefix["blocked"]["pr"], "reason": f"blocked below by #{pr_number}"})
+        later.extend(
+            {"pr": entry["pr"], "reason": f"blocked below by #{pr_number}"}
+            for entry in prefix["unreached"]
+        )
+        result["blocked"] = stopped
+        result["unreached"] = later
+        break
+    return result
+
+
 def _operator_identity() -> str:
     """Who recorded an operator waiver: the login user, else the git identity."""
 
@@ -830,7 +964,22 @@ def _operator_identity() -> str:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--execute", required=True, type=Path, metavar="PLAN")
-    parser.add_argument("--pr", required=True, type=int)
+    target = parser.add_mutually_exclusive_group(required=True)
+    target.add_argument("--pr", type=int, help="Execute exactly this node")
+    target.add_argument(
+        "--land-stack",
+        type=int,
+        metavar="TOP_PR",
+        help=(
+            "Land the verified prefix of the stack ending at TOP_PR: only nodes whose "
+            "stored verdict is bound to the live head (or patch-id) merge, in order"
+        ),
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="With --land-stack: report the landing prefix without merging anything",
+    )
     parser.add_argument(
         "--approve-gate",
         action="store_true",
@@ -856,6 +1005,25 @@ def main() -> int:
     args = parser.parse_args()
     if args.waive_review is not None and not args.waive_review.strip():
         parser.error("--waive-review needs a non-empty reason")
+    if args.land_stack is not None:
+        if args.waive_review is not None:
+            parser.error("--waive-review is a per-PR decision; use it with --pr, not --land-stack")
+        try:
+            stack = land_stack(
+                args.execute,
+                args.land_stack,
+                dry_run=args.dry_run,
+                approve_gate=args.approve_gate,
+                proposal_accepted=args.proposal_accepted,
+                claim_id=args.claim_id,
+                dependencies=DEFAULT_DEPENDENCIES,
+            )
+        except ValueError as exc:
+            parser.error(str(exc))
+        print(json.dumps(stack, indent=2))
+        return 0 if stack["blocked"] is None else 2
+    if args.dry_run:
+        parser.error("--dry-run applies only to --land-stack")
 
     result = execute_node(
         args.execute,
