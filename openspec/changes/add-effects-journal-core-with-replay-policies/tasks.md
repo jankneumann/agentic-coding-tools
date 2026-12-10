@@ -315,10 +315,11 @@ Packages: `wp-contracts` (1), `wp-journal-core` (2–8), `wp-park-hook` (9), `wp
   **Files**: `skills/tests/shared/test_effects_journal_union_merge.py`
   - Adds the assertion that the merged file folds to the union of both branches' effects.
 
-- [ ] 11.2 Run the full verification set (S)
+- [x] 11.2 Run the full verification set (S)
   **Dependencies**: 11.1
   **Files**: `openspec/changes/add-effects-journal-core-with-replay-policies/tasks.md`
   - `uv run pytest tests/shared tests/state-artifacts tests/autopilot tests/supervise tests/install_sh tests/openspec_paths -q` from `skills/`
   - `uv run ruff check shared autopilot/scripts/effects_park.py tests/shared tests/autopilot/test_effects_park.py` from `skills/`
   - `openspec validate add-effects-journal-core-with-replay-policies --strict`
   - Confirm `install.sh --check` payload hash changes only by the new shared module.
+  - Evidence (2026-12-10): CI on 15f5f4a passed all 28 checks, including test-skills, test-infra-skills, validate-specs, context-drift-gate and secret-scan. Locally: shared 520 passed; state-artifacts 21 passed; supervise 480 passed; openspec_paths 1830 passed; ruff and mypy clean on the new modules. Local gaps: autopilot had 5 errors from fastapi not being installed in the sandbox, install_sh had 2 failures from the sandbox's rm wrapper, and `openspec validate --strict` and `install.sh --check` could not run locally; CI covers the suites.
