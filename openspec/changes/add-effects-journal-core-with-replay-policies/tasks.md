@@ -252,7 +252,7 @@ Packages: `wp-contracts` (1), `wp-journal-core` (2–8), `wp-park-hook` (9), `wp
 
 ## 9. Autopilot park hook (wp-park-hook)
 
-- [ ] 9.1 Write the park hook tests (S)
+- [x] 9.1 Write the park hook tests (S)
   **Spec scenarios**: effects-journal / "Autopilot park hook escalates the run"
   **Contracts**: contracts/api/effects_park.pyi
   **Design decisions**: D9
@@ -265,7 +265,7 @@ Packages: `wp-contracts` (1), `wp-journal-core` (2–8), `wp-park-hook` (9), `wp
   - Asserts the hook goes through the `runner.py escalate` command path (no direct
     `save_state` call in `effects_park.py`, checked by AST).
 
-- [ ] 9.2 Implement `skills/autopilot/scripts/effects_park.py` (S)
+- [x] 9.2 Implement `skills/autopilot/scripts/effects_park.py` (S)
   **Dependencies**: 9.1
   **Files**: `skills/autopilot/scripts/effects_park.py`
 
