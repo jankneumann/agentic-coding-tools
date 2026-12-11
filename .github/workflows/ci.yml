@@ -1913,6 +1913,52 @@ jobs:
             exit 1
           fi
 
+  # Rule-to-enforcer registry (docs/enforcement/rules.yaml): every registry-backed
+  # rule's enforcer must still fail on its recorded commit, the AGENTS.md table must
+  # match the registry, and no waiver may be expired or incomplete. Proofs export
+  # old commits, so this job needs full history (fetch-depth: 0).
+  enforcement-proofs:
+    runs-on: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && ((github.event_name == 'workflow_dispatch' && inputs.runner_lane != 'auto') && inputs.runner_lane || vars.CI_RUNNER_LANE) == 'self-hosted' && fromJSON('["self-hosted","linux","ARM64","gx10"]') || 'ubuntu-latest' }}
+    timeout-minutes: 20
+
+    steps:
+      - name: Refuse ineligible events on self-hosted runner
+        if: runner.environment == 'self-hosted' && !(github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
+        shell: bash
+        working-directory: ${{ github.workspace }}
+        run: |
+          echo "::error::Only push, workflow_dispatch and same-repository pull_request runs may execute on self-hosted runners (fork PRs and merge_group never); routing expression bypassed."
+          exit 1
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          # D6: the runner image sets UV_CACHE_DIR to this path; without it setup-uv would
+          # redirect the cache to $RUNNER_TEMP and an opted-in shared cache would go unused.
+          cache-local-path: /home/runner/.cache/uv
+
+      - name: Set up Python 3.12
+        run: uv python install 3.12
+
+      - name: Install skills deps
+        working-directory: skills
+        run: uv sync --all-extras
+
+      - name: Registry structure
+        run: skills/.venv/bin/python scripts/enforcement_registry.py check
+
+      - name: AGENTS.md rule table matches the registry
+        run: skills/.venv/bin/python scripts/enforcement_registry.py render --check
+
+      - name: Waivers are complete and unexpired
+        run: skills/.venv/bin/python scripts/enforcement_registry.py waivers
+
+      - name: Every enforcer fails on its recorded commit
+        run: skills/.venv/bin/python scripts/prove_enforcer.py --all
+
   # The codebase-atlas renderer must keep working, and its view-model must stay
   # deterministic — that property is what makes `make atlas-check` meaningful.
   # The rendered HTML itself is gitignored, so it is never checked for drift here.

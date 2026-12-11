@@ -35,11 +35,19 @@ synthetic ids tests use as fixtures (``my-change``, ``foo``,
 ``add-health-check-endpoint``) are not flagged. A test that needs a change
 directory inside a ``tmp_path`` fixture repo should therefore name it with a
 synthetic id, not borrow a real one.
+
+A line can be exempted with a line-level waiver for the rule
+``openspec-path-stability`` (syntax and expiry rules in
+``docs/enforcement/README.md``). Only a valid waiver suppresses: an expired one,
+or one without a reason or approver, leaves the offence reported.
 """
 
 from __future__ import annotations
 
 import ast
+import datetime as dt
+import importlib.util
+import sys
 from pathlib import Path
 
 import pytest
@@ -73,6 +81,22 @@ SCANNED_TREES = (
 SKIP_PARTS = frozenset(
     {".venv", "__pycache__", "node_modules", ".git", ".git-worktrees", "archive"}
 )
+
+RULE_ID = "openspec-path-stability"
+
+
+def _enforcement_registry():
+    """Load scripts/enforcement_registry.py by path, never via sys.path."""
+    name = "enforcement_registry"
+    if name not in sys.modules:
+        spec = importlib.util.spec_from_file_location(
+            name, REPO_ROOT / "scripts" / "enforcement_registry.py"
+        )
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[name] = module
+        spec.loader.exec_module(module)
+    return sys.modules[name]
+
 
 # The two files whose whole job is to talk about this pattern.
 ALLOWED = frozenset({Path(__file__).name, "openspec_paths.py"})
@@ -224,15 +248,26 @@ def _offending_literals(tree: ast.AST, change_ids: frozenset[str]) -> list[str]:
 _CHANGE_IDS = _real_change_ids()
 
 
-def _offences(path: Path, change_ids: frozenset[str]) -> list[str]:
-    """Both spellings, from one parse of the file."""
+def _hit_line(hit: str) -> int:
+    return int(hit.split(":", 1)[0].removeprefix("line "))
+
+
+def _offences(
+    path: Path, change_ids: frozenset[str], today: dt.date | None = None
+) -> list[str]:
+    """Both spellings, from one parse of the file, minus validly waived lines."""
+    text = path.read_text(encoding="utf-8")
     try:
-        tree = ast.parse(path.read_text(encoding="utf-8"))
+        tree = ast.parse(text)
     except SyntaxError:  # pragma: no cover - a broken file is another test's problem
         return []
-    return _offending_literals(tree, change_ids) + _offending_joins(
+    hits = _offending_literals(tree, change_ids) + _offending_joins(
         path, tree, change_ids
     )
+    if not hits:
+        return hits
+    waived = _enforcement_registry().waived_lines(text, RULE_ID, today)
+    return [hit for hit in hits if _hit_line(hit) not in waived]
 
 
 @pytest.mark.parametrize("path", _scanned_files(), ids=lambda p: str(p.name))
@@ -294,6 +329,29 @@ def test_the_join_detector_leaves_legitimate_joins_alone() -> None:
         'D = tmp / "openspec" / "changes" / "a-change-that-does-not-exist"\n'
     )
     assert not _offending_joins(Path("x.py"), synthetic, _CHANGE_IDS)
+
+
+def test_only_a_valid_waiver_suppresses_an_offence(tmp_path: Path) -> None:
+    """A valid waiver hides its one line; an expired one hides nothing."""
+    real_id = sorted(_CHANGE_IDS)[0]
+    marker = "enforcement" + "-waiver"  # assembled: this file holds no live waiver
+    pinned = f'P = "openspec/changes/{real_id}/proposal.md"'
+    today = dt.date(2026, 12, 10)
+
+    def waiver(expires: str) -> str:
+        return (
+            f"# {marker}: rule={RULE_ID} expires={expires} "
+            "approver=operator reason=fixture for the waiver self-test"
+        )
+
+    module = tmp_path / "module.py"
+    module.write_text(
+        "\n".join([waiver("2027-01-31"), pinned, waiver("2026-12-01"), pinned, pinned])
+        + "\n",
+        encoding="utf-8",
+    )
+    hits = _offences(module, _CHANGE_IDS, today)
+    assert [_hit_line(h) for h in hits] == [4, 5], hits
 
 
 def test_shared_helper_copies_are_byte_identical() -> None:

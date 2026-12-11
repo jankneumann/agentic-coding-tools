@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "written_at": "2026-12-10T11:10:27.105564+00:00",
+  "coordinator_error": {
+    "error_type": "rpc_failed",
+    "message": "trust_resolution_failed: 500: Trust level unresolvable for registry-declared agent 'claude-remote' (type 'claude_code'): profile lookup failed: [Errno -2] Name or service not known. The agent_profiles projection of agents.yaml is broken; restart the coordinator to re-run profile sync. (HTTP 200)",
+    "http_status": null
+  },
+  "payload": {
+    "agent_name": "claude_code",
+    "session_id": "session_017qfSLYuSiyd2b5URwLucoq",
+    "summary": "Validation passed locally: openspec strict, registry check, table drift, waiver guard, prove --all (6/6), 2375 targeted tests and ruff green. Full skills suite has 47 environmental failures unrelated to this change. Context producer documentation.inventory is degraded (stale skills inventory) pending an operator decision. See validation-report.md.",
+    "completed_work": [],
+    "in_progress": [],
+    "decisions": [
+      {
+        "title": "Treat validation as passed with a DEGRADED context-producer status",
+        "rationale": "Every check this change owns is green; the stale inventory is a consequence of a forbidden path and is surfaced, not hidden.",
+        "capability": "enforcement-registry",
+        "supersedes": null
+      }
+    ],
+    "next_steps": [
+      "SUBMIT_PR"
+    ],
+    "relevant_files": []
+  }
+}

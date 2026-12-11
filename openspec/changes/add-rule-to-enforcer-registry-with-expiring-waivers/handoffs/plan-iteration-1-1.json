@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "written_at": "2026-12-10T10:44:31.659867+00:00",
+  "coordinator_error": {
+    "error_type": "rpc_failed",
+    "message": "trust_resolution_failed: 500: Trust level unresolvable for registry-declared agent 'claude-remote' (type 'claude_code'): profile lookup failed: [Errno -2] Name or service not known. The agent_profiles projection of agents.yaml is broken; restart the coordinator to re-run profile sync. (HTTP 200)",
+    "http_status": null
+  },
+  "payload": {
+    "agent_name": "claude_code",
+    "session_id": "session_017qfSLYuSiyd2b5URwLucoq",
+    "summary": "Inline self-review of the plan across completeness, clarity, feasibility, scope, consistency, testability, parallelizability and assumptions.",
+    "completed_work": [
+      "All five acceptance outcomes map to a requirement, scenarios and a test-first task",
+      "Single package; write_allow is explicit (no broad scope)"
+    ],
+    "in_progress": [],
+    "decisions": [
+      {
+        "title": "Clarify that waived_lines needs no registry file",
+        "rationale": "The openspec-path-stability proof overlays today's guard onto an old commit that has no rules.yaml; the helper must work from the rule id alone.",
+        "capability": null,
+        "supersedes": null
+      },
+      {
+        "title": "Clarify that documentation placeholders are not waivers",
+        "rationale": "README, design and spec show the syntax with <placeholder> values; the guard skips them instead of needing an allowlist.",
+        "capability": null,
+        "supersedes": null
+      }
+    ],
+    "next_steps": [
+      "PLAN_REVIEW"
+    ],
+    "relevant_files": []
+  }
+}

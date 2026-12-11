@@ -1,0 +1,59 @@
+{
+  "schema_version": 1,
+  "written_at": "2026-12-10T11:07:24.390350+00:00",
+  "coordinator_error": {
+    "error_type": "rpc_failed",
+    "message": "trust_resolution_failed: 500: Trust level unresolvable for registry-declared agent 'claude-remote' (type 'claude_code'): profile lookup failed: [Errno -2] Name or service not known. The agent_profiles projection of agents.yaml is broken; restart the coordinator to re-run profile sync. (HTTP 200)",
+    "http_status": null
+  },
+  "payload": {
+    "agent_name": "claude_code",
+    "session_id": "session_017qfSLYuSiyd2b5URwLucoq",
+    "summary": "Implemented the rule-to-enforcer registry inline (sequential tier, single package wp-main): scripts/enforcement_registry.py (check, render, waivers, prove) with a scripts/prove_enforcer.py entry point, docs/enforcement/rules.yaml seeded with six registry-backed rows and two docs rows, the generated AGENTS.md table, line-level expiring waivers wired into the openspec-path-stability guard, self-tests under skills/tests/enforcement, an enforcement-proofs CI job with full history, and docs/enforcement/README.md. prove_enforcer --all proves all six seeded rules locally.",
+    "completed_work": [
+      "scripts/enforcement_registry.py",
+      "scripts/prove_enforcer.py",
+      "docs/enforcement/rules.yaml",
+      "docs/enforcement/README.md",
+      "AGENTS.md Rule Enforcement section",
+      "skills/tests/enforcement/*",
+      "skills/tests/openspec_paths/test_change_path_stability.py waiver wiring",
+      ".github/workflows/ci.yml enforcement-proofs job",
+      ".github/runner-lanes.yaml",
+      "skills/pyproject.toml testpaths"
+    ],
+    "in_progress": [],
+    "decisions": [
+      {
+        "title": "Land the skill-loader-frontmatter guard with the cite-requirements fix in this change",
+        "rationale": "The guard's recorded failing commit is main itself; without the fix the guard would fail on this branch. The fix came from the unmerged fix/cite-requirements-frontmatter branch, which has no PR.",
+        "capability": "enforcement-registry",
+        "supersedes": null
+      },
+      {
+        "title": "Classify enforcement-proofs as a routed lane in .github/runner-lanes.yaml",
+        "rationale": "The runner-lane manifest guard fails on any unclassified ci.yml job; the job needs no container engine or privileged token.",
+        "capability": "enforcement-registry",
+        "supersedes": null
+      },
+      {
+        "title": "Catch pytest timeouts in prove_rule and report them as not proven",
+        "rationale": "An enforcer that hangs on old code must not crash --all; a timeout is not proof of failure.",
+        "capability": "enforcement-registry",
+        "supersedes": null
+      },
+      {
+        "title": "Leave docs/architecture-analysis/skills-inventory.md unregenerated",
+        "rationale": "Operator constraint forbids committing under docs/architecture-analysis/; the cite-requirements frontmatter makes that inventory stale, so validate-context-producers may go red and is raised for an operator decision.",
+        "capability": "enforcement-registry",
+        "supersedes": null
+      }
+    ],
+    "next_steps": [
+      "IMPL_ITERATE self-review",
+      "IMPL_REVIEW",
+      "VALIDATE"
+    ],
+    "relevant_files": []
+  }
+}
