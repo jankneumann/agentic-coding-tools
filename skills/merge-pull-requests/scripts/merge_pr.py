@@ -42,6 +42,7 @@ from _helpers import (
     run_gh_unchecked,
     update_branch_already_current,
 )
+from merge_evidence import check_evidence, diff_patch_id
 
 # Use a longer timeout for merge operations which can be slow
 MERGE_TIMEOUT = 60
@@ -799,6 +800,73 @@ def _record_merge_event(
         print(f"Warning: merge event emission failed: {exc}", file=sys.stderr)
 
 
+
+def _pr_diff(pr_number: int) -> str:
+    return run_gh(["pr", "diff", str(pr_number)])
+
+
+def _loop_state_path(
+    validation_report: str | None, loop_state: str | None,
+) -> Path | None:
+    """The change's loop-state: explicit, else next to ``validation-report.md``."""
+    if loop_state:
+        return Path(loop_state)
+    if validation_report:
+        report = Path(validation_report)
+        if report.name == "validation-report.md":
+            return report.parent / "loop-state.json"
+    return None
+
+
+def _verified_head_check(
+    pr_number: int,
+    live_head_sha: str | None,
+    *,
+    validation_report: str | None,
+    loop_state: str | None,
+) -> dict:
+    """Compare Gate.MERGE verified-head evidence with the live PR.
+
+    Returns ``{"status": "absent" | "match" | "mismatch", ...}``. A mismatch
+    (including evidence that cannot be read) carries a ``reason`` and refuses
+    the merge; neither ``--force`` nor ``--force-approval`` bypasses it.
+    """
+    path = _loop_state_path(validation_report, loop_state)
+    if path is None or not path.is_file():
+        return {"status": "absent", "loop_state": str(path) if path else None}
+    try:
+        state = json.loads(path.read_text())
+    except (OSError, ValueError) as exc:
+        return {
+            "status": "mismatch",
+            "loop_state": str(path),
+            "reason": f"verified head evidence unreadable: {type(exc).__name__}: {exc}",
+        }
+    goal_gate = state.get("goal_gate") if isinstance(state, dict) else None
+    evidence_block = goal_gate.get("evidence") if isinstance(goal_gate, dict) else None
+    evidence = (
+        evidence_block.get("verified_head") if isinstance(evidence_block, dict) else None
+    )
+    if not isinstance(evidence, dict):
+        return {"status": "absent", "loop_state": str(path)}
+
+    live_patch_id = None
+    if live_head_sha and evidence.get("head_sha") != live_head_sha:
+        try:
+            live_patch_id = diff_patch_id(_pr_diff(pr_number), state.get("change_id"))
+        except (OSError, RuntimeError, subprocess.SubprocessError, ValueError):
+            live_patch_id = None
+    verdict = check_evidence(evidence, live_head_sha, live_patch_id)
+    return {
+        **verdict,
+        "loop_state": str(path),
+        "authorized_head_sha": evidence.get("head_sha"),
+        "authorized_patch_id": evidence.get("patch_id"),
+        "live_head_sha": live_head_sha,
+        "live_patch_id": live_patch_id,
+    }
+
+
 def merge_pr(pr_number: int, strategy: str = "squash",
              dry_run: bool = False,
              validation_report: str | None = None,
@@ -806,7 +874,8 @@ def merge_pr(pr_number: int, strategy: str = "squash",
              force_approval: bool = False,
              origin: str | None = None,
              expected_head_sha: str | None = None,
-             review_waiver: dict | None = None) -> dict:
+             review_waiver: dict | None = None,
+             loop_state: str | None = None) -> dict:
     # Sync-point guard (issue #349): vendor CLIs have detached the shared
     # checkout's HEAD during review dispatch. Merging while detached means
     # every local verification ran against the wrong tree — refuse rather
@@ -827,6 +896,15 @@ def merge_pr(pr_number: int, strategy: str = "squash",
         }
 
     validation = validate_pr(pr_number)
+
+    # Gate.MERGE evidence: a human authorized one head (and its patch-id). A
+    # different diff on the live PR refuses the merge; the same diff pins it.
+    verified_head = _verified_head_check(
+        pr_number, validation.get("head_sha"),
+        validation_report=validation_report, loop_state=loop_state,
+    )
+    if verified_head["status"] == "match" and not expected_head_sha:
+        expected_head_sha = validation.get("head_sha")
 
     # Pre-merge gate: if a validation report is provided, check all required
     # phases passed before allowing merge. Use --force for explicit override.
@@ -861,7 +939,11 @@ def merge_pr(pr_number: int, strategy: str = "squash",
             "strategy": strategy,
             "validation": validation,
             "would_merge": validation["can_merge"],
+            "verified_head": verified_head,
         }
+        if verified_head["status"] == "mismatch":
+            result["would_merge"] = False
+            result["reason"] = verified_head["reason"]
         if gate_result:
             result["gate"] = gate_result
             if gate_result["action"] == "halt":
@@ -878,6 +960,16 @@ def merge_pr(pr_number: int, strategy: str = "squash",
             "pr_number": pr_number,
             "reason": gate_result["reason"],
             "gate": gate_result,
+            "validation": validation,
+        }
+
+    if verified_head["status"] == "mismatch":
+        return {
+            "action": "merge",
+            "success": False,
+            "pr_number": pr_number,
+            "reason": verified_head["reason"],
+            "verified_head": verified_head,
             "validation": validation,
         }
 
@@ -959,6 +1051,7 @@ def merge_pr(pr_number: int, strategy: str = "squash",
     # Include gate result if present
     if gate_result:
         result["gate"] = gate_result
+    result["verified_head"] = verified_head
 
     _record_merge_event(
         result,
@@ -1241,6 +1334,7 @@ def merge_with_pipeline(
     force_approval: bool = False,
     enable_rebase: bool = True,
     enable_rollback: bool = True,
+    loop_state: str | None = None,
 ) -> dict:
     """Merge a PR and run the opt-in post-merge pipeline (rebase, rollback).
 
@@ -1258,6 +1352,7 @@ def merge_with_pipeline(
         force=force,
         force_approval=force_approval,
         origin=origin,
+        loop_state=loop_state,
     )
 
     if dry_run or not result.get("success"):
@@ -1323,6 +1418,14 @@ def main():
             "GitHub branch protection still applies server-side."
         ),
     )
+    merge_parser.add_argument(
+        "--loop-state", default=None,
+        help=(
+            "Path to the change's loop-state.json holding Gate.MERGE verified-head "
+            "evidence (default: next to --validation-report). A live diff that "
+            "differs from the authorized one refuses the merge, even with --force."
+        ),
+    )
     merge_parser.add_argument("--dry-run", action="store_true")
     merge_parser.add_argument(
         "--pipeline", action="store_true",
@@ -1378,6 +1481,7 @@ def main():
                 validation_report=args.validation_report,
                 force=args.force,
                 force_approval=args.force_approval,
+                loop_state=args.loop_state,
             )
         else:
             result = merge_pr(
@@ -1386,6 +1490,7 @@ def main():
                 force=args.force,
                 force_approval=args.force_approval,
                 origin=args.origin,
+                loop_state=args.loop_state,
             )
     elif args.action == "close":
         result = close_pr(args.pr_number, args.reason, args.dry_run)

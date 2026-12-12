@@ -139,7 +139,7 @@ below). `execute_plan.py` remains the merge kernel: it MUST NOT `git checkout`,
      with no iterate and no `vendor_review.py`.
    - **Merge:** `--execute <plan> --pr <n>`. After dedicated OpenSpec acceptance,
      pass `--proposal-accepted`. A current or rebased bound verdict skips `vendor_review.py`;
-     see [verdict binding](references/verdict-binding.md). Vendor disagreement still halts.
+     see [verdict binding](references/verdict-binding.md); stacks: [stack prefix](references/stack-prefix.md). Vendor disagreement still halts.
      Unanimous agreement does not release `proposal_acceptance`.
    - **Compact:** after `outcome=merged`, request `/compact` and resume from the
      same `merge-plan.json` plus `next_node.py`. Do not write autopilot

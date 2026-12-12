@@ -298,7 +298,7 @@ python3 "<skill-base-dir>/../merge-pull-requests/scripts/merge_pr.py" merge <pr_
   --origin openspec \
   --validation-report openspec/changes/<change-id>/validation-report.md
 
-# Direct gh merge (only if gate already passed in step 2.5a)
+# Direct gh merge: only if 2.5a passed AND loop-state has no verified_head (references/verified-head-merge.md)
 # Uses the resolved FEATURE_BRANCH, which honors OPENSPEC_BRANCH_OVERRIDE
 gh pr merge "$FEATURE_BRANCH" --rebase --delete-branch
 ```
