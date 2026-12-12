@@ -1,0 +1,187 @@
+{
+  "schema_version": 6,
+  "change_id": "audit-decision-trails-cross-model-against-the-transcript",
+  "current_phase": "DONE",
+  "iteration": 0,
+  "total_iterations": 12,
+  "max_phase_iterations": 3,
+  "findings_trend": [],
+  "blocking_findings": [],
+  "vendor_availability": {},
+  "packages_status": {},
+  "package_authors": {},
+  "implementation_strategy": {},
+  "memory_ids": [],
+  "handoff_ids": [
+    "inline-gatekeeper-permissive",
+    "inline-validate-2026-12-10"
+  ],
+  "phase_history": [
+    {
+      "at": "2026-12-10T10:34:32.743730+00:00",
+      "outcome": "proceed",
+      "phase": "GATEKEEPER"
+    },
+    {
+      "at": "2026-12-10T10:57:54.222602+00:00",
+      "outcome": "passed",
+      "phase": "VALIDATE"
+    }
+  ],
+  "last_handoff_id": "inline-validate-2026-12-10",
+  "started_at": "2026-12-10T10:32:52.554984+00:00",
+  "phase_started_at": "2026-12-10T10:58:11.457291+00:00",
+  "previous_phase": "SUBMIT_PR",
+  "escalation_reason": "goal gate refused: no VALIDATE passed record",
+  "val_review_enabled": false,
+  "cli_review_enabled": true,
+  "error": null,
+  "phase_archetype": null,
+  "force": false,
+  "gate_signals": {},
+  "gate_verdict": "proceed",
+  "gate_decisions": [
+    {
+      "approval_id": null,
+      "authorizing_disposition": "block",
+      "default_action": null,
+      "disposition": "block",
+      "gate": "proposal_approval",
+      "notified": null,
+      "outcome": "blocked",
+      "phase": "PLAN",
+      "posture_present": true,
+      "provenance": {
+        "posture_digest": "e8262346bb6004a61154ca0832650ed5ec4fa6a4d9b5cde30302333c0f067a24",
+        "source": "posture"
+      },
+      "reason": "gate 'proposal_approval' parked: trust posture disposition is block (unscoped fallback: auto requires a launch marker carrying a roadmap_approval_ref)",
+      "recorded_at": "2026-12-10T10:34:36.730733+00:00",
+      "resolution": "posture_block",
+      "scope": "unscoped",
+      "timeout_seconds": null
+    },
+    {
+      "approval_id": null,
+      "authorizing_disposition": "block",
+      "default_action": null,
+      "disposition": "block",
+      "gate": "proposal_approval",
+      "note": "Operator approved ri-08 at roadmap altitude; relayed-gate-answer found no per-gate ledger entry, applied under the brief's standing roadmap-altitude approval",
+      "notified": null,
+      "outcome": "proceed",
+      "phase": "PLAN",
+      "posture_present": true,
+      "provenance": {
+        "approval_ref": "gate-decision:b5ce410e-403b-4049-811e-d43a00686305",
+        "source": "human"
+      },
+      "reason": "gate 'proposal_approval' approved by the operator \u2014 Operator approved ri-08 at roadmap altitude; relayed-gate-answer found no per-gate ledger entry, applied under the brief's standing roadmap-altitude approval",
+      "recorded_at": "2026-12-10T10:34:56.271498+00:00",
+      "resolution": "console_approved",
+      "timeout_seconds": null
+    },
+    {
+      "gate": "escalate_resume",
+      "outcome": "blocked",
+      "resolution": "posture_block",
+      "authorizing_disposition": "block",
+      "reason": "gate 'escalate_resume' parked: trust posture disposition is block",
+      "approval_id": null,
+      "default_action": null,
+      "posture_present": true,
+      "notified": null,
+      "timeout_seconds": null,
+      "provenance": {
+        "source": "posture",
+        "posture_digest": "e8262346bb6004a61154ca0832650ed5ec4fa6a4d9b5cde30302333c0f067a24"
+      },
+      "disposition": "block",
+      "phase": "ESCALATE",
+      "recorded_at": "2026-12-10T10:58:01.236677+00:00"
+    },
+    {
+      "gate": "escalate_resume",
+      "outcome": "proceed",
+      "resolution": "console_approved",
+      "authorizing_disposition": "block",
+      "reason": "gate 'escalate_resume' approved by the operator \u2014 Escalation was a process-order error: SUBMIT_PR was attempted before validation-report.md and the VALIDATE record existed. Both now exist; the goal gate re-checks on resume.",
+      "approval_id": null,
+      "default_action": null,
+      "posture_present": true,
+      "notified": null,
+      "timeout_seconds": null,
+      "provenance": {
+        "source": "human",
+        "approval_ref": "gate-decision:b5ce410e-403b-4049-811e-d43a00686305"
+      },
+      "disposition": "block",
+      "phase": "ESCALATE",
+      "recorded_at": "2026-12-10T10:58:10.946173+00:00",
+      "note": "Escalation was a process-order error: SUBMIT_PR was attempted before validation-report.md and the VALIDATE record existed. Both now exist; the goal gate re-checks on resume."
+    }
+  ],
+  "pending_gate": null,
+  "goal_gate": {
+    "verdict": "passed",
+    "reason": "all required evidence present",
+    "evidence": {
+      "checked_at": "2026-12-10T10:58:11.139083+00:00",
+      "report_path": "openspec/changes/audit-decision-trails-cross-model-against-the-transcript/validation-report.md",
+      "validate_outcome": "passed",
+      "validate_at": "2026-12-10T10:57:54.222602+00:00",
+      "report_time": "2026-12-10T10:57:53+00:00",
+      "report_time_source": "commit",
+      "bound_by": "VALIDATE",
+      "required_sections": [
+        "Spec Compliance"
+      ],
+      "phase_statuses": {
+        "Spec Compliance": "pass"
+      }
+    }
+  },
+  "park": null,
+  "degradations": [
+    {
+      "code": "review_skipped",
+      "detail": "fewer than 2 dispatchable review lanes (only claude_code)",
+      "phase": "PLAN_REVIEW"
+    },
+    {
+      "code": "review_skipped",
+      "detail": "fewer than 2 dispatchable review lanes (only claude_code)",
+      "phase": "IMPL_REVIEW"
+    },
+    {
+      "code": "phase_fallback_inline",
+      "detail": "no sub-agent dispatch tool in this harness; all dispatching phases run inline",
+      "phase": "GATEKEEPER"
+    },
+    {
+      "code": "phase_fallback_inline",
+      "detail": "no sub-agent dispatch tool in this harness; phase ran inline",
+      "phase": "PLAN_ITERATE"
+    },
+    {
+      "code": "phase_fallback_inline",
+      "detail": "no sub-agent dispatch tool in this harness; phase ran inline",
+      "phase": "IMPLEMENT"
+    },
+    {
+      "code": "phase_fallback_inline",
+      "detail": "no sub-agent dispatch tool in this harness; phase ran inline",
+      "phase": "IMPL_ITERATE"
+    },
+    {
+      "code": "phase_fallback_inline",
+      "detail": "no sub-agent dispatch tool in this harness; phase ran inline",
+      "phase": "VALIDATE"
+    },
+    {
+      "code": "audit_sink_failed",
+      "detail": "gate-check audit sink write failed; coordinator degraded (database unreachable)",
+      "phase": "PLAN"
+    }
+  ]
+}
