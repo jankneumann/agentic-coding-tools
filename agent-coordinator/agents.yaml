@@ -247,36 +247,12 @@ agents:
     capabilities: [lock, queue, memory, guardrails, handoff, discover, audit]
     archetypes: [architect, analyst, implementer, reviewer, runner, documenter]
     description: Local Antigravity (agy) worker with full coordination access
-    cli:
-      command: agy
-      probe: {}
-      dispatch_modes:
-        review:
-          # --mode plan: planning only, no edits — read-only-shaped review.
-          #
-          # --dangerously-skip-permissions is REQUIRED even though this mode
-          # makes no edits. Headless agy cannot prompt for tool permission, so
-          # without it every tool call is auto-denied and the CLI emits
-          #   "jetski: no output produced — a tool required the read_file
-          #    permission that headless mode cannot prompt for"
-          # instead of JSON. A reviewer that cannot read files produces nothing
-          # useful, and the dispatcher reported only "Invalid JSON output"
-          # because it discards stdout on parse failure.
-          #
-          # Read-only-ness comes from --mode plan (no edits), not from
-          # withholding permissions. This was the only dispatch mode missing
-          # the flag.
-          #
-          # Sentinel injected by CliVendorAdapter._resolve_args.
-          args: ["--mode", "plan", "--dangerously-skip-permissions", "--output-format", "json", "--json-schema", "@review-findings-schema"]
-        alternative:
-          args: ["--mode", "accept-edits", "--dangerously-skip-permissions"]
-        quick:
-          args: ["--mode", "accept-edits", "--dangerously-skip-permissions"]
-      model_flag: "--model"
-      model: null
-      model_fallbacks: []
-      prompt_via_flag: "--prompt"
+    # No `cli` section: CLI dispatch to Antigravity is disabled. Antigravity's
+    # terms of service do not allow it to be invoked from another harness, so
+    # no review, alternative, or quick dispatch may target `agy`. Only agents
+    # with a `cli` section are dispatch targets, so removing it is the switch.
+    # The agent entry stays so a natively run Antigravity session can still
+    # register with the coordinator under this identity.
 
   # ---------------------------------------------------------------------------
   # Grok (xAI / X subscription — routed through the `grok` binary, never
