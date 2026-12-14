@@ -7,7 +7,7 @@
 ## 1. Terms review and decision record
 
 - [ ] 1.1 Read the current consumer terms and CLI documentation for Anthropic, Google, OpenAI and xAI; record per vendor the clause relied on, its URL and the date read, and the resulting allow/deny decision.
-  - First pass done 2026-12-14 and recorded in `design.md` ("Terms review"). Remaining: confirm on the live pages the rows marked "Snippet" (Antigravity terms s.6 and FAQ, OpenAI Terms of Use and Codex non-interactive docs, xAI acceptable use policy and subscription terms), then settle the allow list.
+  - First pass done 2026-12-14 and recorded in `design.md` ("Terms review"). Antigravity terms and FAQ and the OpenAI Terms of Use confirmed verbatim the same day. Remaining, in a browser: xAI acceptable use policy and subscription terms (`x.ai` blocks automated clients) and the Codex non-interactive docs (`learn.chatgpt.com`); then settle the allow list.
   - Requirement: Declarative Lane Auth and Subscription Headless Policy (supplies `basis`/`reviewed`)
   - Files: `openspec/changes/add-headless-auth-policy/design.md`, `openspec/changes/add-headless-auth-policy/session-log.md` (`docs/decisions/` is generated from session-log entries by `make decisions`)
   - Dependencies: none

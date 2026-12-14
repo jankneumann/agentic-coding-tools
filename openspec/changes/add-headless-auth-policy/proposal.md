@@ -24,15 +24,16 @@ and still need confirming.
 | Vendor | Headless official CLI on the maintainer's own subscription, spawned by an orchestrator |
 |---|---|
 | Anthropic (`claude`) | Documented and metered against the plan; limits "assume ordinary, individual usage" |
-| Google (`agy`) † | Reportedly permitted since 2026-12-01, including as a subagent of another harness; not as a "raw model proxy"; suspensions still reported |
-| OpenAI (`codex`) † | OpenAI publishes a Claude Code plugin doing this on a ChatGPT sign-in; terms not read |
+| Google (`agy`) | Expressly permitted, including "as a tool or subagent from another harness"; not as a "raw model proxy for an external agent loop" |
+| OpenAI (`codex`) † | OpenAI publishes a Claude Code plugin doing this on a ChatGPT sign-in; Terms of Use bar programmatic extraction of Output in general terms; Codex docs not read |
 | xAI (`grok`) † | Headless use on a cached login is documented; acceptable use policy not read |
 
 No vendor's text, as read, prohibits the pattern for individual use, so the summary
 that prompted this change overstated the restriction. Three things remain true and
 are what this change addresses:
 
-- **The position is unstable.** Google's wording reportedly reversed within two months,
+- **The position is unstable.** Google's wording reportedly reversed within two months
+  before settling on the current text,
   Anthropic has announced and paused a change to how `claude -p` is metered, and
   suspensions are reported even where the text permits the use.
 - **The repository cannot express any of it.** Nothing in `agents.yaml` says which
@@ -55,8 +56,7 @@ subscription lane should be denied until someone records a basis for allowing it
    dispatched headlessly on a subscription, each with a `basis` and a `reviewed` date.
    Anything not listed is denied. `codex` is allowed by maintainer decision
    (2026-12-10). The rest of the initial allow list is an open question in `design.md`;
-   the review supports allowing `claude` and `grok`, and `antigravity` once its live
-   terms are confirmed.
+   the review supports allowing all four vendors.
 3. **Gate discovery on the policy.** `discover_reviewers` never selects a
    `subscription` CLI lane whose vendor is not allowed. It falls through to that
    vendor's API-key lanes (SDK, API-key CLI, OpenAI-compatible) or skips the vendor.
