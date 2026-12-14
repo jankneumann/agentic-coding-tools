@@ -51,35 +51,38 @@ so volume and unattended fan-out are where the risk sits. Separately, if `--bare
 becomes the default for `-p`, the `claude-local` lane will stop using the subscription
 login unless its arguments opt out, which task 4.3 must account for.
 
-### Google (`agy`; Gemini CLI no longer serves consumer plans) — reportedly permitted since 2026-12-01, unconfirmed
+### Google (`agy`; Gemini CLI no longer serves consumer plans) — expressly permitted, with a stated boundary
 
 | Source | Status | Text relied on |
 |---|---|---|
 | [Gemini CLI README](https://github.com/google-gemini/gemini-cli/blob/main/README.md) | Read | "No free tier or Google AI plans: Free individual access and Google AI Pro / Ultra (Google One) moved to Antigravity CLI on June 18, 2026" |
 | [Gemini CLI terms notice](https://github.com/google-gemini/gemini-cli/blob/main/docs/resources/tos-privacy.md), clause added 2026-02-27 | Read | "Directly accessing the services powering Gemini CLI … using third-party software, tools, or services (for example, using OpenClaw with Gemini CLI OAuth) is a violation of applicable terms and policies." |
-| [Antigravity terms](https://antigravity.google/terms), s.6, reportedly revised 2026-12-01 | Snippet | Permits running the unmodified harness including "calling it as a tool or subagent from another harness, using the Antigravity CLI in headless mode". Prohibits repurposing "the Antigravity harness to act as a raw model proxy for an external agent loop or inference backend". |
-| [Antigravity FAQ](https://antigravity.google/docs/faq) | Snippet | "running the unmodified Antigravity CLI in headless mode (agy -p)—including calling it as a tool or subagent from another harness—is permitted under our Terms of Service." |
+| [Antigravity terms](https://antigravity.google/terms), read 2026-12-14 (page shows no date; revision reportedly 2026-12-01) | Read | "Do not abuse, harm, interfere with, or disrupt the Service. This includes … (a) using entitlements or credentials (such as OAuth tokens) provided by the Antigravity service directly within third-party software, tools, or services outside the official Antigravity runtime; (b) modifying or bypassing the Antigravity runtime, or repurposing the Antigravity harness to act as a raw model proxy for an external agent loop or inference backend; or (c) sharing, pooling, or reselling individual entitlements across multiple users. However, running the unmodified Antigravity harness through its supported interfaces—such as wrapping it with a third-party user interface (e.g., via agent client protocol), calling it as a tool or subagent from another harness, using the Antigravity CLI in headless mode, or configuring it through supported customization and extension mechanisms … —is permitted. Violations may result in suspension of your Antigravity access with an appeal path for re-enablement. This will have no impact on your broader Google account." |
+| [Antigravity FAQ](https://antigravity.google/docs/faq), read 2026-12-14 | Read | "Yes, running the unmodified Antigravity CLI in headless mode (agy -p)—including calling it as a tool or subagent from another harness—is permitted under our Terms of Service. However, repurposing the Antigravity harness as a raw model proxy for an external agent loop or sharing, pooling, or reselling individual entitlements across multiple users is not permitted." |
 | Antigravity FAQ, earlier wording | Snippet | "Wrapping agy inside third-party coding agents or applications, or automating account rotation, is not supported under consumer plans." |
 | Google AI developer forum threads [211789](https://discuss.ai.google.dev/t/appeal-antigravity-403-tos-violation-since-dec-5-usage-was-unmodified-agy-p-now-explicitly-permitted/211789), [212134](https://discuss.ai.google.dev/t/account-suspended-for-terms-of-service-violation-after-a-day-of-headless-agy-p-use-can-anyone-see-what-i-did-wrong/212134) | Snippet | Users report 403 terms suspensions in December 2026 while claiming unmodified `agy -p` use. Causes unconfirmed. |
 
-Reading: if the snippets are accurate, a discrete review or quick-task dispatch to
-`agy` is expressly permitted, and using `agy` as the inference backend for another
-agent's loop is not. The terms changed direction within about two months and
-suspensions are still being reported, so this is the least settled of the four.
+Reading: a discrete review or quick-task dispatch to the unmodified `agy` is expressly
+permitted, and this is the clearest permission of the four vendors. Using `agy` as the
+inference backend for another agent's loop is expressly not. The stated sanction is
+suspension of Antigravity access only, with an appeal path. The earlier wording and
+the December suspension reports remain snippet-only.
 
-### OpenAI (`codex`) — leaning permitted, terms not read
+### OpenAI (`codex`) — leaning permitted; terms read, Codex docs not
 
 | Source | Status | Text relied on |
 |---|---|---|
 | [openai/codex-plugin-cc README](https://github.com/openai/codex-plugin-cc) | Read | "Use Codex from inside Claude Code for code reviews or to delegate tasks to Codex." Requirements: "ChatGPT subscription (incl. Free) or OpenAI API key. Usage will contribute to your Codex usage limits." It warns that its review gate "may drain usage limits quickly. Only enable it when you plan to actively monitor the session." |
 | [openai/codex README](https://github.com/openai/codex) | Read | "We recommend signing into your ChatGPT account to use Codex as part of your Plus, Pro, Business, Edu, or Enterprise plan." |
-| [Codex non-interactive docs](https://developers.openai.com/codex/noninteractive) | Snippet | Reportedly has a section "Use ChatGPT-managed auth in CI/CD (advanced)" and recommends API keys as the default for automation. |
-| [Terms of Use](https://openai.com/policies/terms-of-use/) | Snippet | Reportedly bars automatically or programmatically extracting data or Output, and circumventing rate limits. |
+| [Codex non-interactive docs](https://developers.openai.com/codex/noninteractive) (now redirects to `learn.chatgpt.com`, not reachable from the cloud session) | Snippet | Reportedly has a section "Use ChatGPT-managed auth in CI/CD (advanced)" and recommends API keys as the default for automation. |
+| [Terms of Use](https://openai.com/policies/terms-of-use/), effective 2026-01-01 | Read | Under "What you cannot do": "Automatically or programmatically extract data or Output (defined below)." and "Interfere with or disrupt our Services, including circumvent any rate limits or restrictions or bypass any protective measures or safety mitigations we put on our Services." The page does not mention Codex, `codex exec` or sign-in method. |
+| [Help centre: Using Codex with your ChatGPT plan](https://help.openai.com/en/articles/11369540-using-codex-with-your-chatgpt-plan), read 2026-12-14 | Read | Describes plan usage windows and "fair-use limits". Says nothing about scripted, non-interactive or third-party-driven use. |
 
 Reading: OpenAI publishes an integration of this exact cross-vendor pattern on a
 ChatGPT sign-in, though through the Codex app server and not `codex exec`, and with
 monitoring advised. This supports the maintainer's 2026-12-10 decision to keep `codex`
-allowed.
+allowed. The Terms of Use clause on programmatic extraction of Output is general and is
+not tied to Codex by any text read; how OpenAI applies it to `codex exec` is unknown.
 
 ### xAI (`grok`, product name Grok Build) — documented, legal pages not read
 
@@ -108,9 +111,12 @@ accounts is an inference.
 4. The allow list is a maintainer decision informed by this table. The recommendation
    is in Open Questions; `agents.yaml` is not changed until it is decided.
 
-Still to confirm on the live pages before the `basis` fields are final: the Antigravity
-terms s.6 and FAQ, the OpenAI Terms of Use and Codex non-interactive docs, and the xAI
-acceptable use policy and subscription terms.
+Still unread after the hosts were allowed on 2026-12-14, and needing a browser:
+
+- xAI acceptable use policy, consumer terms and subscription terms: `x.ai` refuses
+  automated clients (Cloudflare block), so the maintainer has to read these directly.
+- xAI announcement and docs: now served from `grok.com` and `docs.grok.com`.
+- Codex non-interactive and authentication docs: now served from `learn.chatgpt.com`.
 
 ## Decisions
 
@@ -299,14 +305,17 @@ Decided by the maintainer on 2026-12-10:
 
 Raised by the 2026-12-14 terms review:
 
-1. **Allow list.** Recommended: `claude`, `codex` and `grok` allowed, each with the
-   basis quoted above; `antigravity` allowed only after the maintainer confirms the
-   live terms s.6 and FAQ wording, given the December suspension reports. This would
-   remove the breaking effect on `claude-local` and make the metered replacement lanes
-   (D6) optional capacity instead of required replacements.
+1. **Allow list.** Recommended: all four vendors allowed, each with the basis quoted
+   above. `antigravity` rests on express permission; `claude` and `grok` on vendor
+   documentation of scripted use; `codex` on OpenAI's published plugin and the
+   maintainer's decision. This removes the breaking effect on existing lanes and makes
+   the metered lanes (D6) optional capacity. The gate then has no vendor to deny on day
+   one; its value is the recorded basis, the credential isolation, and a one-line
+   switch when a vendor's terms change.
 2. **Volume cap.** Should each allow entry carry a `max_parallel` (default 1) so that
    subscription lanes cannot be fanned out, since volume is the limit all four vendors
    name? This would be a new requirement; it is currently a non-goal.
-3. **`agy` as a worker loop.** Dispatching `agy` for discrete review and quick tasks
-   fits the permitted wording. Using it as the implementer inside another agent's
-   iterate loop is closer to the "raw model proxy" clause and may need its own rule.
+3. **`agy` as a worker loop.** The terms permit calling `agy` "as a tool or subagent
+   from another harness" and prohibit using it as "a raw model proxy for an external
+   agent loop". Review and quick-task dispatch are on the permitted side. Should the
+   allow entry be limited to those modes, leaving `alternative` (implementer) denied?
