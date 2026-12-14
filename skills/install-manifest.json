@@ -96,6 +96,7 @@
     "iterate-on-plan": [
       "coordination-bridge",
       "parallel-infrastructure",
+      "plan-feature",
       "shared",
       "worktree"
     ],

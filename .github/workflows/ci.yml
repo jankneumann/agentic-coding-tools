@@ -1959,6 +1959,11 @@ jobs:
       - name: Every enforcer fails on its recorded commit
         run: skills/.venv/bin/python scripts/prove_enforcer.py --all
 
+      # New changes must pass; changes in docs/enforcement/plan-lint-baseline.txt
+      # only warn, and the baseline may not gain entries relative to the base branch.
+      - name: Plan artifacts pass plan-lint (grandfathered changes warn)
+        run: skills/.venv/bin/python skills/plan-feature/scripts/plan_lint.py --all --github --base-ref "origin/${{ github.base_ref || 'main' }}"
+
       - name: Principle files are well-formed
         run: skills/.venv/bin/python scripts/principle_files.py check
 

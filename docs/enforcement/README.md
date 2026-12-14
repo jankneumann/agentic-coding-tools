@@ -66,6 +66,11 @@ local history; a shallow clone needs `git fetch --unshallow`. The
 To add a rule: write the enforcer, find (or make) the commit it fails on, add the
 row, run `prove_enforcer.py <rule-id>`, then regenerate the table.
 
+A rule with pre-existing violations can carry a shrink-only grandfather list
+instead of per-line waivers: `plan-artifact-lint` keeps
+`plan-lint-baseline.txt`, whose listed changes only warn in CI and which may not
+gain entries relative to the base branch (see `skills/references/plan-lint.md`).
+
 ## Generated table
 
 The AGENTS.md table between the `GENERATED: begin/end enforcement-rules` markers

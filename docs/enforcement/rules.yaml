@@ -95,6 +95,22 @@ rules:
       select: test_get_pr_status_requests_and_surfaces_head_sha
       expect: headRefOid
 
+  - id: plan-artifact-lint
+    statement: >-
+      Every active OpenSpec change passes the plan-artifact linter (proposal
+      sections, task fields, resolvable references, a verification task per
+      requirement) unless the grandfather baseline lists it.
+    level: test
+    enforcer: skills/tests/plan-feature/test_plan_lint_gate.py
+    proven_failing_commit: 7254cf980d9e3a28ccc2d07bc85f4ae977d0c2b7
+    source: skills/references/plan-lint.md
+    prove:
+      select: test_active_changes_pass_plan_lint_or_are_grandfathered
+      expect: not grandfathered
+      support:
+        - skills/plan-feature/scripts/plan_lint.py
+        - docs/enforcement/plan-lint-baseline.txt
+
   - id: conventional-commits
     statement: >-
       Commit messages use conventional-commit prefixes such as feat(scope):.

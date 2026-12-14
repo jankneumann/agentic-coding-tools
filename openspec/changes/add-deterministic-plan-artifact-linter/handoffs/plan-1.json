@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "written_at": "2026-12-14T12:42:21.499006+00:00",
+  "coordinator_error": {
+    "error_type": "rpc_failed",
+    "message": "trust_resolution_failed: 500: Trust level unresolvable for registry-declared agent 'claude-remote' (type 'claude_code'): profile lookup failed: [Errno -2] Name or service not known. The agent_profiles projection of agents.yaml is broken; restart the coordinator to re-run profile sync. (HTTP 200)",
+    "http_status": null
+  },
+  "payload": {
+    "agent_name": "claude_code",
+    "session_id": null,
+    "summary": "Sequential-tier plan for ri-07. Discovery questions answered by the implementer under operator wave approval gate-decision:e1406a51-919f-4024-9139-8e6ab599cd57; Gate 1 (direction) and Gate 2 (plan) recorded as approved under the same ref.",
+    "completed_work": [
+      "Gate 1 approved (gate-decision:e1406a51-919f-4024-9139-8e6ab599cd57)",
+      "Gate 2 approved (gate-decision:e1406a51-919f-4024-9139-8e6ab599cd57)"
+    ],
+    "in_progress": [],
+    "decisions": [
+      {
+        "title": "Stdlib-only linter under plan-feature/scripts",
+        "rationale": "Runs in CI and from both skills with no new dependency; deterministic file reads only.",
+        "capability": "plan-artifact-lint",
+        "supersedes": null
+      },
+      {
+        "title": "Grandfather baseline file, shrink-only via --base-ref",
+        "rationale": "CI blocks new failing changes and only warns for the 127 changes that failed on landing; growth relative to the base branch is an error.",
+        "capability": "plan-artifact-lint",
+        "supersedes": null
+      },
+      {
+        "title": "Shared guide in skills/references/plan-lint.md",
+        "rationale": "Both skills cite references/plan-lint.md so SKILL.md edits stay line-neutral and the citation resolves for each skill.",
+        "capability": "plan-artifact-lint",
+        "supersedes": null
+      }
+    ],
+    "next_steps": [],
+    "relevant_files": []
+  }
+}
