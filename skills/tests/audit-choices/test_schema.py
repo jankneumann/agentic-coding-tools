@@ -18,9 +18,11 @@ REPO_ROOT = repo_root_from(__file__, 3)
 SCHEMA_PATH = REPO_ROOT / "openspec" / "schemas" / "decision-choices.schema.json"
 # Resolved rather than pinned: archival moves the change directory to
 # openspec/changes/archive/<date>-<id>/, which would break this test on the day
-# the change lands rather than the day its contract drifts.
+# the change lands rather than the day its contract drifts. The frozen contract
+# is the one from the change that last extended the schema (optional auditor
+# independence fields, evidence pointers, trail findings).
 CONTRACT_PATH = (
-    change_dir(REPO_ROOT, "add-decision-choices-ledger")
+    change_dir(REPO_ROOT, "audit-decision-trails-cross-model-against-the-transcript")
     / "contracts"
     / "decision-choices.schema.json"
 )
@@ -137,3 +139,50 @@ def test_canonical_matches_contract() -> None:
     """The canonical schema is byte-identical to the frozen contract copy."""
     assert CONTRACT_PATH.exists(), f"missing frozen contract at {CONTRACT_PATH}"
     assert SCHEMA_PATH.read_bytes() == CONTRACT_PATH.read_bytes()
+
+
+def _validator() -> Draft202012Validator:
+    return Draft202012Validator(json.loads(SCHEMA_PATH.read_text()))
+
+
+def test_additions_are_optional_old_document_still_valid() -> None:
+    """A ledger written before the independence/trail additions still validates."""
+    _validator().validate(VALID_DOCUMENT)
+
+
+def test_independence_fields_and_trail_findings_validate() -> None:
+    doc = copy.deepcopy(VALID_DOCUMENT)
+    doc["auditor"] = {
+        "vendor": "codex",
+        "archetype": "reviewer",
+        "dispatch_mode": "provider-neutral",
+        "model": "some-model",
+        "tier": "premium",
+        "family": "openai",
+        "author_vendor": "claude_code",
+        "author_family": "anthropic",
+        "independence": "cross-family",
+    }
+    doc["transcript"] = {"harness": "claude_code_cli", "session_id": "s1", "event_count": 4}
+    doc["trail_findings"] = [
+        {"kind": "missing-from-trail", "decision": "Decision: cache tokens", "evidence": ["transcript:evt-3"]}
+    ]
+    doc["entries"][0]["evidence"] = ["commit:abc1234", "file:skills/x.py:12", "transcript:evt-3"]
+    _validator().validate(doc)
+
+
+@pytest.mark.parametrize(
+    "pointer", ["because the design said so", "file:skills/x.py", "commit:XYZ", "transcript:", "file:a.py:0"]
+)
+def test_free_text_evidence_is_rejected_by_schema(pointer: str) -> None:
+    doc = copy.deepcopy(VALID_DOCUMENT)
+    doc["entries"][0]["evidence"] = [pointer]
+    with pytest.raises(ValidationError):
+        _validator().validate(doc)
+
+
+def test_independence_enum_is_closed() -> None:
+    doc = copy.deepcopy(VALID_DOCUMENT)
+    doc["auditor"] = {"vendor": "codex", "independence": "trust-me"}
+    with pytest.raises(ValidationError):
+        _validator().validate(doc)
