@@ -22,7 +22,7 @@ This skill is the **divergence stage on the generation side of the approval gate
 
 - `--variants N` — number of competing skeletons to dispatch. Default `3`. Bounded `2 ≤ N ≤ 6`. Out-of-range values fail fast.
 - `--angles "a,b,c"` — comma-separated angle prompts (default `simplest,extensible,pragmatic` per D5). The count of angles MUST equal `--variants` exactly. When `--variants ≠ 3` and `--angles` is omitted, the skill fails fast (silent guessing of fewer-than-3 angles is ambiguous).
-- `--held-out-checks <file>` — a JSON list of `{id, description, command}` checks (command is an argv list, run without a shell). The set is sealed outside every worktree before dispatch, never shown to a variant, and scored only after every variant has finished (step 5b). Omitted → the arena record carries `held_out: null`.
+- `--held-out-checks <file>` — a JSON list of `{id, description, command}` checks (command is an argv list, run without a shell). The file must live outside the repository (step 3a refuses one inside it). The set is sealed outside every worktree before dispatch, never shown to a variant, and scored only after every variant has finished (step 5b). Omitted → the arena record carries `held_out: null`.
 - `--judge` — enable the optional cross-family judge (step 6b). Its model family is resolved from `archetypes.yaml` tiers and must differ from every variant's under the shared `model_independence` rule; its recommendation is advisory and recorded beside the human pick. Off by default.
 - `--divergence-threshold F` — mean pairwise Jaccard distance of the variants' changed paths above which convergence emits `convergence.reframe`. Default `0.7`; must be in `[0, 1]`.
 
@@ -114,18 +114,19 @@ Seal the checks in the shared git directory — inside no worktree, so no varian
 ```python
 import subprocess
 from pathlib import Path
-from held_out import load_checks, seal_check_set
+from held_out import assert_source_outside_repo, load_checks, seal_check_set
 
 common = Path(subprocess.check_output(["git", "rev-parse", "--git-common-dir"], text=True).strip())
 SEALED = None
 if args.held_out_checks:
+    assert_source_outside_repo(Path(args.held_out_checks), Path.cwd())
     SEALED = seal_check_set(
         load_checks(Path(args.held_out_checks)),
         common.resolve() / "prototype-holdout" / CHANGE_ID,
     )
 ```
 
-`seal_check_set` refuses an empty set or duplicate ids and records the `checks.json` digest. Do not paste the checks, their ids or the holdout path into any prompt, message or file a variant can read.
+The `--held-out-checks` file itself must live outside the repository: a file in any working tree of this repository is (once tracked) already checked out in every variant worktree, so sealing a copy cannot hide it. `assert_source_outside_repo` raises `HeldOutLeak` for such a file; move it outside the repository and re-run. `seal_check_set` refuses an empty set or duplicate ids and records the `checks.json` digest. Do not paste the checks, their ids or the holdout path into any prompt, message or file a variant can read.
 
 ### 4. Dispatch variant agents in parallel
 
@@ -338,7 +339,7 @@ The `prototype/<change-id>/v*` branches and worktrees are kept (auto-pinned) unt
 - **One variant fails to commit a skeleton** → recorded with `automated_scores.smoke.pass=False` and excluded from `assignment.per_variant` rendering, but the surviving variants still proceed to scoring + human pick-and-choose. Synthesis runs on whoever made it.
 - **Operator declines pick-and-choose** → no findings file is written; existing prototype branches remain (cleanup will remove them at feature close).
 - **Variant prompt names the rubric** (e.g. an `--angles` value mentioning how variants are judged) → `RubricLeak` before any dispatch.
-- **Held-out set exposed** (in a prompt or inside a variant worktree) → `HeldOutLeak` before any dispatch. **Scored too early** → `HeldOutOrderError`. **Changed after sealing** → `HeldOutTampered`; no held-out results are recorded.
+- **Held-out set exposed** (in a prompt, inside a variant worktree, or a `--held-out-checks` file inside the repository) → `HeldOutLeak` before any dispatch. **Scored too early** → `HeldOutOrderError`. **Changed after sealing** → `HeldOutTampered`; no held-out results are recorded.
 - **More than two grafts** → `GraftLimitExceeded`; nothing is written. A hand-edited findings file with excess grafts fails closed in `/iterate-on-plan --prototype-context`.
 - **No independent judge available** → judge recorded as `unavailable` with the reason; the run continues on the human pick alone. A malformed judge reply is recorded as `invalid`, never raised.
 - **Non-human pick** (`picked_by` other than `human`) → `ValueError`; the judge can never be the one that picks.

@@ -7,6 +7,7 @@ Spec: skill-workflow "Held-Out Check Set Scored After Variants Finish"
 from __future__ import annotations
 
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -22,6 +23,7 @@ from held_out import (  # noqa: E402
     HeldOutLeak,
     HeldOutOrderError,
     HeldOutTampered,
+    assert_source_outside_repo,
     held_out_record,
     load_checks,
     score_held_out,
@@ -99,6 +101,69 @@ class TestVerifyUnseen:
         sealed = seal_check_set(CHECKS, inside)
         with pytest.raises(HeldOutLeak, match="inside worktree"):
             verify_unseen(sealed, {"v1": "clean"}, layout["worktrees"].values())
+
+
+def _git(cwd: Path, *args: str) -> None:
+    subprocess.run(
+        ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid",
+         "-c", "commit.gpgsign=false", "-C", str(cwd), *args],
+        check=True, capture_output=True,
+    )
+
+
+@pytest.fixture()
+def repo(tmp_path: Path) -> dict:
+    """A repo with a tracked checks file and one linked variant worktree."""
+    root = tmp_path / "repo"
+    root.mkdir()
+    _git(root, "init", "-q")
+    (root / "checks").mkdir()
+    tracked = root / "checks" / "held.json"
+    tracked.write_text(json.dumps([c.to_dict() for c in CHECKS]))
+    _git(root, "add", "checks/held.json")
+    _git(root, "commit", "-q", "-m", "base")
+    variant = tmp_path / "variant-v1"
+    _git(root, "worktree", "add", "-q", "-b", "prototype/add-foo/v1", str(variant))
+    outside = tmp_path / "outside" / "held.json"
+    outside.parent.mkdir()
+    outside.write_text(tracked.read_text())
+    return {"root": root, "tracked": tracked, "variant": variant, "outside": outside}
+
+
+class TestHeldOutSource:
+    def test_tracked_file_is_refused_because_variants_see_it(self, repo: dict) -> None:
+        # The tracked file is already checked out in the variant worktree.
+        assert (repo["variant"] / "checks" / "held.json").is_file()
+        with pytest.raises(HeldOutLeak, match="outside the repository"):
+            assert_source_outside_repo(repo["tracked"], repo["root"])
+
+    def test_file_in_a_linked_worktree_is_refused(self, repo: dict) -> None:
+        with pytest.raises(HeldOutLeak):
+            assert_source_outside_repo(repo["variant"] / "checks" / "held.json", repo["root"])
+        # Same answer when the orchestrator runs from inside a worktree.
+        with pytest.raises(HeldOutLeak):
+            assert_source_outside_repo(repo["tracked"], repo["variant"])
+
+    def test_untracked_file_inside_the_repo_is_refused(self, repo: dict) -> None:
+        loose = repo["root"] / "loose.json"
+        loose.write_text("[]")
+        with pytest.raises(HeldOutLeak):
+            assert_source_outside_repo(loose, repo["root"])
+
+    def test_symlink_in_the_repo_to_an_outside_file_is_refused(self, repo: dict) -> None:
+        link = repo["root"] / "held-link.json"
+        link.symlink_to(repo["outside"])
+        with pytest.raises(HeldOutLeak):
+            assert_source_outside_repo(link, repo["root"])
+
+    def test_file_outside_the_repo_is_accepted(self, repo: dict) -> None:
+        assert_source_outside_repo(repo["outside"], repo["root"])
+        assert_source_outside_repo(repo["outside"], repo["variant"])
+
+    def test_skill_step_3a_checks_the_source_before_sealing(self) -> None:
+        text = (SKILL_SCRIPTS.parent / "SKILL.md").read_text()
+        step = text[text.index("### 3a. "):text.index("\n### 4. ")]
+        assert step.index("assert_source_outside_repo(") < step.index("seal_check_set(\n")
 
 
 class TestScore:

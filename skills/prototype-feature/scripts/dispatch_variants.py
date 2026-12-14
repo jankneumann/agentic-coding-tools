@@ -215,22 +215,42 @@ def render_variant_prompt(
 
     The prompt states the angle, the context (proposal artifacts, worktree,
     branch), the goal and the constraints. It never says how the skeleton
-    will be judged. The guard runs on the rendered output, so operator
-    angle text and ``variation`` (the single-vendor style nudge from D3)
-    are checked too; a leak raises before anything is dispatched.
+    will be judged. The guard runs on the instruction text: the template
+    prose, the angle, operator angle text and ``variation`` (the
+    single-vendor style nudge from D3); a leak raises before anything is
+    dispatched. Structural identifiers (change id, worktree, branch) are
+    left out of the scan: they name the work, not how it is judged, and a
+    legitimate change id such as ``add-score-tracking`` must still render.
     """
     if not angle_prompt or not angle_prompt.strip():
         raise VariantPlanError(f"variant {spec.variant_id}: angle prompt is blank")
     style = f"\n## Style\n{variation.strip()}\n" if variation and variation.strip() else ""
-    prompt = f"""You are variant {spec.variant_id} for OpenSpec change {change_id}.
+    instructions = _prompt_template(
+        spec, "<change-id>", "<worktree>", "<branch>", angle_prompt.strip(), style
+    )
+    assert_prompt_hides_rubric(instructions)
+    return _prompt_template(
+        spec, change_id, spec.worktree_relpath, spec.branch, angle_prompt.strip(), style
+    )
+
+
+def _prompt_template(
+    spec: VariantSpec,
+    change_id: str,
+    worktree: str,
+    branch: str,
+    angle_prompt: str,
+    style: str,
+) -> str:
+    return f"""You are variant {spec.variant_id} for OpenSpec change {change_id}.
 
 ## Angle (your design value: {spec.angle})
-{angle_prompt.strip()}
+{angle_prompt}
 {style}
 ## Context
 - proposal.md, design.md, specs/, tasks.md from the approved proposal
-- worktree: {spec.worktree_relpath}
-- branch: {spec.branch}  (you commit here; never touch other branches)
+- worktree: {worktree}
+- branch: {branch}  (you commit here; never touch other branches)
 
 ## Goal
 Produce a *working skeleton* that demonstrates how your angle would
@@ -243,8 +263,6 @@ must build and start with the project's ordinary commands.
 - Stop after producing the skeleton; do NOT iterate on test failures
   unless the failure is a syntactic mistake in your own code.
 """
-    assert_prompt_hides_rubric(prompt)
-    return prompt
 
 
 __all__ = [
