@@ -71,3 +71,49 @@ def valid_synthesis_plan() -> dict:
         ],
         "synthesis_notes": "v1 wins on data model; v2 on API; v3 on layout; tests need fresh authoring.",
     }
+
+
+@pytest.fixture(scope="session")
+def arena_record_schema() -> dict:
+    return json.loads((SCHEMA_DIR / "arena-record.schema.json").read_text())
+
+
+@pytest.fixture()
+def valid_arena_record() -> dict:
+    """A synthetic ArenaRecord: held-out scored, judge recorded, human pick decides."""
+    return {
+        "record": "arena",
+        "rubric": {"visibility": "hidden"},
+        "held_out": {
+            "sha256": "0" * 64,
+            "sealed_at": "2026-01-01T00:00:00Z",
+            "scored_at": "2026-01-01T01:00:00Z",
+            "check_ids": ["h1", "h2"],
+            "results": {
+                "v1": {"passed": 2, "total": 2, "failed": []},
+                "v2": {"passed": 1, "total": 2, "failed": ["h2"]},
+            },
+        },
+        "judge": {
+            "status": "recorded",
+            "vendor": "synthetic-vendor-b",
+            "model": "synthetic-model-b",
+            "tier": "premium",
+            "family": "family-b",
+            "independence": {"status": "independent"},
+            "recommendation": "v2",
+            "rationale": "cleaner API seam",
+            "reason": None,
+        },
+        "human_pick": {
+            "winner": "v1",
+            "grafts": [{"variant_id": "v2", "part": "api"}],
+            "picked_by": "human",
+        },
+        "divergence": {
+            "metric": "mean-pairwise-jaccard",
+            "threshold": 0.7,
+            "score": 0.5,
+            "changed_paths": {"v1": ["a.py", "b.py"], "v2": ["b.py", "c.py"]},
+        },
+    }

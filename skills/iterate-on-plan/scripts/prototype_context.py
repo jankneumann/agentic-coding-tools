@@ -12,6 +12,11 @@ Spec scenarios:
   - ConvergenceViaIterateOnPlan.convergence-mode-activated
   - ConvergenceViaIterateOnPlan.convergence-without-context (no auto-load)
   - ConvergenceViaIterateOnPlan.missing-prototype-artifacts (fail fast)
+  - ArenaGraftCap / DivergenceReframe: an arena record (``"record": "arena"``)
+    is lifted out before descriptor parsing and passed to the synthesizer,
+    so the graft cap, the human winner and the reframe finding apply here.
+  - LegacyFindings: a file without an arena record synthesizes exactly as
+    before, plus one low ``convergence.arena-unrecorded`` finding.
 
 The loader has NO auto-discovery — convergence mode must always be
 explicit. The SKILL workflow only calls this function when --prototype-
@@ -61,6 +66,23 @@ class PrototypeContext:
     change_id: str
     descriptors: list[VariantDescriptor] = field(default_factory=list)
     synthesis_plan: dict[str, Any] = field(default_factory=dict)
+    arena: dict[str, Any] | None = None
+
+
+ARENA_UNRECORDED_FINDING: dict[str, Any] = {
+    "type": "convergence.arena-unrecorded",
+    "criticality": "low",
+    "description": (
+        "prototype-findings.md has no arena record, so no human winner, "
+        "graft cap, held-out score or divergence check applied to this "
+        "synthesis. Re-run /prototype-feature to record one."
+    ),
+    "source_variants": [],
+}
+
+
+def _is_arena_block(block: Any) -> bool:
+    return isinstance(block, dict) and block.get("record") == "arena"
 
 
 def _extract_json_blocks(markdown_text: str) -> list[dict[str, Any]]:
@@ -111,8 +133,18 @@ def load_prototype_context(*, change_dir: Path) -> PrototypeContext:
         )
 
     blocks = _extract_json_blocks(findings_path.read_text())
+    arena_blocks = [b for b in blocks if _is_arena_block(b)]
+    if len(arena_blocks) > 1:
+        raise PrototypeContextMissing(
+            f"prototype-findings.md at {findings_path} contains "
+            f"{len(arena_blocks)} arena records; expected at most one. "
+            "Re-run /prototype-feature."
+        )
+    arena = arena_blocks[0] if arena_blocks else None
     descriptors: list[VariantDescriptor] = []
     for block in blocks:
+        if _is_arena_block(block):
+            continue
         try:
             descriptors.append(VariantDescriptor.from_dict(block))
         except (KeyError, TypeError, ValueError):
@@ -129,13 +161,19 @@ def load_prototype_context(*, change_dir: Path) -> PrototypeContext:
         )
 
     change_id = change_dir.name
-    plan = synthesize_variants(descriptors, change_id=change_id)
+    # An arena record that breaks the graft cap or the human-pick rule
+    # raises here (GraftLimitExceeded / ValueError): fail closed rather
+    # than converge on a selection the convergence step would refuse.
+    plan = synthesize_variants(descriptors, change_id=change_id, arena=arena)
+    if arena is None:
+        plan["recommended_findings"].append(dict(ARENA_UNRECORDED_FINDING))
     return PrototypeContext(
-        change_id=change_id, descriptors=descriptors, synthesis_plan=plan
+        change_id=change_id, descriptors=descriptors, synthesis_plan=plan, arena=arena
     )
 
 
 __all__ = [
+    "ARENA_UNRECORDED_FINDING",
     "FINDINGS_FILENAME",
     "PrototypeContext",
     "PrototypeContextMissing",

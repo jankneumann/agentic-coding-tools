@@ -18,10 +18,15 @@ Spec scenarios:
 
 Design decisions: D2 (default 3 variants), D3 (best-effort vendor
 diversity with single-vendor fallback), D5 (angle prompts).
+
+Hidden rubric (apply-arena-discipline-to-prototype-feature, D1): the
+variant prompt is rendered here, never inline in SKILL.md, and the
+renderer refuses any prompt that tells a variant how it will be judged.
 """
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Final
 
@@ -159,14 +164,101 @@ def resolve_vendor_assignment(
     return VendorAssignment(per_variant=per_variant, fallback=True)
 
 
+# --- Hidden rubric (arena discipline D1) -----------------------------------
+
+# Case-insensitive patterns a variant prompt must never contain. They name
+# how variants are judged: the validation phases, scores, the held-out
+# check set, the judge, or the rubric itself. A bare "spec" stays allowed
+# because ``specs/`` is legitimate context for every variant.
+RUBRIC_PATTERNS: Final[tuple[str, ...]] = (
+    r"validate-feature",
+    r"--phase",
+    r"\bsmoke\b",
+    r"\bscor(?:e|es|ed|ing)\b",
+    r"held[- ]?out",
+    r"check[- ]set",
+    r"rubric",
+    r"\bjudge",
+    r"spec[- ]coverage",
+    r"evaluat(?:e|ed|ion|or)",
+)
+_RUBRIC_RE: Final[re.Pattern[str]] = re.compile(
+    "|".join(f"(?:{p})" for p in RUBRIC_PATTERNS), re.IGNORECASE
+)
+
+
+class RubricLeak(ValueError):
+    """Raised when a variant prompt names how variants are judged."""
+
+    def __init__(self, term: str) -> None:
+        super().__init__(
+            f"variant prompt names the scoring rubric (matched {term!r}); "
+            "variants must not be told how they are judged"
+        )
+        self.term = term
+
+
+def assert_prompt_hides_rubric(text: str) -> None:
+    """Raise :class:`RubricLeak` naming the first rubric term in ``text``."""
+    match = _RUBRIC_RE.search(text)
+    if match:
+        raise RubricLeak(match.group(0))
+
+
+def render_variant_prompt(
+    spec: VariantSpec,
+    change_id: str,
+    angle_prompt: str,
+    variation: str | None = None,
+) -> str:
+    """Render the full Task() prompt for one variant, rubric hidden.
+
+    The prompt states the angle, the context (proposal artifacts, worktree,
+    branch), the goal and the constraints. It never says how the skeleton
+    will be judged. The guard runs on the rendered output, so operator
+    angle text and ``variation`` (the single-vendor style nudge from D3)
+    are checked too; a leak raises before anything is dispatched.
+    """
+    if not angle_prompt or not angle_prompt.strip():
+        raise VariantPlanError(f"variant {spec.variant_id}: angle prompt is blank")
+    style = f"\n## Style\n{variation.strip()}\n" if variation and variation.strip() else ""
+    prompt = f"""You are variant {spec.variant_id} for OpenSpec change {change_id}.
+
+## Angle (your design value: {spec.angle})
+{angle_prompt.strip()}
+{style}
+## Context
+- proposal.md, design.md, specs/, tasks.md from the approved proposal
+- worktree: {spec.worktree_relpath}
+- branch: {spec.branch}  (you commit here; never touch other branches)
+
+## Goal
+Produce a *working skeleton* that demonstrates how your angle would
+shape the implementation. Skeletons need not be feature-complete; they
+must build and start with the project's ordinary commands.
+
+## Constraints
+- Do not modify openspec/changes/{change_id}/ (the proposal is fixed).
+- Commit incrementally with conventional messages.
+- Stop after producing the skeleton; do NOT iterate on test failures
+  unless the failure is a syntactic mistake in your own code.
+"""
+    assert_prompt_hides_rubric(prompt)
+    return prompt
+
+
 __all__ = [
     "DEFAULT_ANGLES",
     "MAX_VARIANTS",
     "MIN_VARIANTS",
+    "RUBRIC_PATTERNS",
+    "RubricLeak",
     "VariantPlan",
     "VariantPlanError",
     "VariantSpec",
     "VendorAssignment",
+    "assert_prompt_hides_rubric",
     "plan_variants",
+    "render_variant_prompt",
     "resolve_vendor_assignment",
 ]
