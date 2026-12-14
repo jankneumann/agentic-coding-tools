@@ -566,16 +566,42 @@ def _cmd_gate_answer(args: argparse.Namespace) -> int:
     state = autopilot.load_state(state_path)
     gate = Gate(args.gate)
     approved = args.decision == "approved"
+    # A run can hold a pending escalate_resume AND a park (the child parked
+    # while trying to answer it). Only an operator approval that names its
+    # approval reference may clear that park (D11); anything else would let
+    # the parked implementer approve itself past an oversight stop.
+    clears_park = bool(state.park) and gate is Gate.ESCALATE_RESUME and approved
+    if clears_park and not approval_ref:
+        sys.stderr.write(
+            f"runner: run is parked ({state.park.get('kind')!r}); approving "
+            "escalate_resume clears the park only with --approval-ref "
+            "gate-decision:<id>; nothing was recorded\n"
+        )
+        return 2
     decision = _console_decision(
         gate, pending, approved, args.note, approval_ref=approval_ref, answer=marker_answer
     )
 
-    state.gate_decisions.append(
-        autopilot.build_gate_decision_record(
-            decision, phase=str(pending.get("phase", state.current_phase)),
-            extra={"note": args.note},
-        )
+    extra: dict = {"note": args.note}
+    if clears_park:
+        extra["cleared_park"] = dict(state.park)
+    record = autopilot.build_gate_decision_record(
+        decision, phase=str(pending.get("phase", state.current_phase)), extra=extra
     )
+    state.gate_decisions.append(record)
+    if clears_park:
+        state.phase_history.append(
+            {
+                "phase": state.current_phase,
+                "outcome": "park_cleared",
+                "at": autopilot._now_iso(),
+                "park_kind": state.park.get("kind"),
+                "gate": gate.value,
+                "approval_ref": approval_ref,
+                "decision_recorded_at": record.get("recorded_at"),
+            }
+        )
+        state.park = None
     # Cleared before the edge is applied: _apply_transition refuses to move a
     # phase while a gate is pending, and this answer is what un-pends it.
     state.pending_gate = None
@@ -982,7 +1008,13 @@ def _degradation_codes() -> list[str]:
 
 
 def _cmd_park(args: argparse.Namespace) -> int:
-    """Record why the run stopped before a gate (D11); the only writer of `park`."""
+    """Record why the run stopped before a gate (D11); the only command that sets `park`.
+
+    A park is cleared only by an approved ``gate-answer --gate escalate_resume``:
+    with no gate pending (``_answer_park``), or, when an escalate_resume gate is
+    also pending, only if the approval carries ``--approval-ref`` (the clearing
+    is audited in the gate decision and in ``phase_history``).
+    """
     try:
         phase_agent._validate_change_id(args.change_id)
         state_path = _state_path(args.change_id)
@@ -1272,8 +1304,12 @@ def _build_parser() -> argparse.ArgumentParser:
             "Record an ApprovalDecision with resolution console_approved or "
             "console_rejected, clear pending_gate, and apply the gate's edge "
             "(approved) or enter ESCALATE naming the gate and note (rejected). "
-            "Exits 2 without mutating anything when no gate is pending or "
-            "--gate does not match the pending request."
+            "An approved escalate_resume also clears a park; when a gate is "
+            "pending as well, only with --approval-ref, and the clearing is "
+            "recorded in phase_history. "
+            "Exits 2 without mutating anything when no gate is pending, "
+            "--gate does not match the pending request, or a parked run's "
+            "pending escalate_resume is approved without --approval-ref."
         ),
     )
     ga.add_argument("change_id", help="OpenSpec change identifier.")

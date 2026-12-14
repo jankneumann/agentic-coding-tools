@@ -130,6 +130,107 @@ def test_escalate_resume_answer_clears_the_park(workspace: Path) -> None:
     assert state["gate_decisions"][-1]["provenance"]["source"] == "human"
 
 
+_PERMISSION_PARK = {
+    "kind": "permission_blocked",
+    "tool": "Bash",
+    "rule": "auto mode classifier",
+    "classifier_reason": "denied answering escalate_resume",
+    "command": "runner.py gate-answer demo --gate escalate_resume --decision approved",
+    "reason": "permission denied for Bash under rule auto mode classifier",
+}
+
+
+def _seed_parked_escalate_resume(workspace: Path) -> Path:
+    """A run holding BOTH a pending escalate_resume and a park: the child was
+    denied while answering the gate, so it parked with the gate still pending."""
+    return _seed(
+        workspace,
+        current_phase="ESCALATE",
+        previous_phase="SUBMIT_PR",
+        escalation_reason="goal gate refused: no VALIDATE passed record",
+        park=dict(_PERMISSION_PARK),
+        pending_gate={
+            "schema_version": 1,
+            "change_id": "demo",
+            "gate": "escalate_resume",
+            "phase": "ESCALATE",
+            "requested_at": "2026-12-14T12:50:29+00:00",
+            "prompt": "Has this escalation been resolved? Resume the loop?",
+            "context": {"previous_phase": "SUBMIT_PR"},
+            "posture": {"disposition": "block", "posture_present": True},
+            "edge": {"outcome": "resolved", "target": "SUBMIT_PR"},
+        },
+    )
+
+
+def test_an_approval_with_ref_clears_a_park_held_with_a_pending_gate(workspace: Path) -> None:
+    path = _seed_parked_escalate_resume(workspace)
+
+    rc = runner.main(
+        [
+            "gate-answer", "demo", "--gate", "escalate_resume", "--decision", "approved",
+            "--approval-ref", "gate-decision:abc", "--note", "operator resumed",
+        ]
+    )
+
+    assert rc == 0
+    state = _read(path)
+    assert state["park"] is None
+    assert state["pending_gate"] is None
+    assert state["current_phase"] == "SUBMIT_PR"
+    decision = state["gate_decisions"][-1]
+    assert decision["gate"] == "escalate_resume"
+    assert decision["resolution"] == "console_approved"
+    assert decision["provenance"] == {"source": "human", "approval_ref": "gate-decision:abc"}
+    assert decision["cleared_park"]["kind"] == "permission_blocked"
+    cleared = [h for h in state["phase_history"] if h["outcome"] == "park_cleared"]
+    assert cleared == [
+        {
+            "phase": "ESCALATE",
+            "outcome": "park_cleared",
+            "at": cleared[0]["at"],
+            "park_kind": "permission_blocked",
+            "gate": "escalate_resume",
+            "approval_ref": "gate-decision:abc",
+            "decision_recorded_at": decision["recorded_at"],
+        }
+    ]
+
+
+def test_an_approval_without_ref_never_clears_a_park_held_with_a_pending_gate(
+    workspace: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = _seed_parked_escalate_resume(workspace)
+    before = path.read_bytes()
+
+    rc = runner.main(["gate-answer", "demo", "--gate", "escalate_resume", "--decision", "approved"])
+
+    assert rc == 2
+    err = capsys.readouterr().err
+    assert "--approval-ref" in err and "nothing was recorded" in err
+    assert path.read_bytes() == before
+
+
+def test_a_rejection_while_parked_with_a_pending_gate_keeps_the_park(workspace: Path) -> None:
+    path = _seed_parked_escalate_resume(workspace)
+
+    rc = runner.main(
+        [
+            "gate-answer", "demo", "--gate", "escalate_resume", "--decision", "rejected",
+            "--approval-ref", "gate-decision:abc", "--note", "not yet",
+        ]
+    )
+
+    assert rc == 0
+    state = _read(path)
+    assert state["park"] == _PERMISSION_PARK
+    assert state["pending_gate"] is None
+    assert state["current_phase"] == "ESCALATE"
+    assert state["gate_decisions"][-1]["resolution"] == "console_rejected"
+    assert "cleared_park" not in state["gate_decisions"][-1]
+    assert not [h for h in state["phase_history"] if h["outcome"] == "park_cleared"]
+
+
 def test_gatekeeper_proceed_with_review_schedules_val_review_on_the_host_path(workspace: Path) -> None:
     """GATEKEEPER `proceed_with_review` applied through `runner.py transition`
     (the host-driven path) enables VAL_REVIEW, as run_loop's handler does."""

@@ -161,8 +161,10 @@ class LoopState:
     # NEW (v6, dispatch-contract D11): why a run stopped before reaching a gate
     # (`permission_blocked` / `capability_unavailable`), and the closed-code
     # degradations the dispatch result reports. `runner.py park` and
-    # `runner.py record-degradation` are the only writers; `_apply_transition`
-    # refuses while `park` is set.
+    # `runner.py record-degradation` are the only writers that set them;
+    # `_apply_transition` refuses while `park` is set, and only an approved
+    # `runner.py gate-answer --gate escalate_resume` clears it (with
+    # `--approval-ref` when that gate is also pending).
     park: dict[str, Any] | None = None
     degradations: list[dict[str, Any]] = field(default_factory=list)
 
