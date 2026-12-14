@@ -137,7 +137,7 @@ items:
     correction store or mining logic.
 - item_id: ri-06
   title: Inject citable principle files into archetype prompts
-  status: approved
+  status: completed
   priority: 3
   effort: M
   depends_on:
@@ -162,7 +162,7 @@ items:
   - AGENTS.md indexes the principle files.
 - item_id: ri-07
   title: Add deterministic plan-artifact linter
-  status: approved
+  status: completed
   priority: 2
   effort: M
   depends_on:
@@ -242,7 +242,7 @@ items:
     emitter still validates; the schema diff is limited to that one field.
 - item_id: ri-10
   title: Apply arena discipline to prototype-feature
-  status: approved
+  status: completed
   priority: 4
   effort: L
   depends_on:
