@@ -1,0 +1,99 @@
+{
+  "schema_version": 6,
+  "change_id": "apply-arena-discipline-to-prototype-feature",
+  "current_phase": "PLAN",
+  "iteration": 0,
+  "total_iterations": 2,
+  "max_phase_iterations": 3,
+  "findings_trend": [],
+  "blocking_findings": [],
+  "vendor_availability": {},
+  "packages_status": {},
+  "package_authors": {},
+  "implementation_strategy": {},
+  "memory_ids": [],
+  "handoff_ids": [
+    "inline-gatekeeper-20261214"
+  ],
+  "phase_history": [
+    {
+      "at": "2026-12-14T12:20:41.808629+00:00",
+      "outcome": "proceed",
+      "phase": "GATEKEEPER"
+    }
+  ],
+  "last_handoff_id": "inline-gatekeeper-20261214",
+  "started_at": "2026-12-14T12:19:56.388153+00:00",
+  "phase_started_at": "2026-12-14T12:20:41.986849+00:00",
+  "previous_phase": null,
+  "escalation_reason": null,
+  "val_review_enabled": false,
+  "cli_review_enabled": true,
+  "error": null,
+  "phase_archetype": "architect",
+  "force": false,
+  "gate_signals": {},
+  "gate_verdict": "proceed",
+  "gate_decisions": [
+    {
+      "gate": "proposal_approval",
+      "outcome": "blocked",
+      "resolution": "posture_block",
+      "authorizing_disposition": "block",
+      "reason": "gate 'proposal_approval' parked: trust posture disposition is block (unscoped fallback: auto requires a launch marker carrying a roadmap_approval_ref)",
+      "approval_id": null,
+      "default_action": null,
+      "posture_present": true,
+      "notified": null,
+      "timeout_seconds": null,
+      "provenance": {
+        "source": "posture",
+        "posture_digest": "e8262346bb6004a61154ca0832650ed5ec4fa6a4d9b5cde30302333c0f067a24"
+      },
+      "scope": "unscoped",
+      "disposition": "block",
+      "phase": "PLAN",
+      "recorded_at": "2026-12-14T12:28:59.194529+00:00"
+    },
+    {
+      "gate": "proposal_approval",
+      "outcome": "proceed",
+      "resolution": "console_approved",
+      "authorizing_disposition": "block",
+      "reason": "gate 'proposal_approval' approved by the operator \u2014 Operator approved the ri-10 wave at roadmap altitude; relayed-gate-answer found no per-gate decision on the roadmap branch (exit 2)",
+      "approval_id": null,
+      "default_action": null,
+      "posture_present": true,
+      "notified": null,
+      "timeout_seconds": null,
+      "provenance": {
+        "source": "human",
+        "approval_ref": "gate-decision:e1406a51-919f-4024-9139-8e6ab599cd57"
+      },
+      "disposition": "block",
+      "phase": "PLAN",
+      "recorded_at": "2026-12-14T12:29:15.889144+00:00",
+      "note": "Operator approved the ri-10 wave at roadmap altitude; relayed-gate-answer found no per-gate decision on the roadmap branch (exit 2)"
+    }
+  ],
+  "pending_gate": null,
+  "goal_gate": null,
+  "park": null,
+  "degradations": [
+    {
+      "code": "review_skipped",
+      "detail": "fewer than 2 dispatchable review lanes (only claude_code); multi-vendor plan review skipped",
+      "phase": "PLAN_REVIEW"
+    },
+    {
+      "code": "phase_fallback_inline",
+      "detail": "no sub-agent dispatch adapter exposed in this session (Agent tool absent in the dispatched implementer); all dispatching phases run inline",
+      "phase": "GATEKEEPER"
+    },
+    {
+      "code": "handoff_local_fallback",
+      "phase": "PLAN",
+      "detail": "coordinator handoff write failed (trust_resolution_failed); handoffs written locally"
+    }
+  ]
+}
