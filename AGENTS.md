@@ -75,6 +75,26 @@ See [skills guide](docs/guides/skills.md) for sync commands and conventions.
 Never pin `openspec/changes/<change-id>/` as a literal path in a test — archival moves it to `openspec/changes/archive/<date>-<id>/`, so the test breaks on the day its change lands rather than the day its contract drifts. Resolve at read time with `change_dir()` from `openspec_paths`; a guard test enforces this.
 See [OpenSpec path stability guide](docs/guides/openspec-path-stability.md) for the helper, where it lives per test tree, the incident record, and why a path registry was rejected.
 
+## Rule Enforcement
+
+Each project rule has one row in `docs/enforcement/rules.yaml`: its enforcement level, the enforcer, and a commit on `main` the enforcer is proven to fail on (`python scripts/prove_enforcer.py <rule-id>`). Exceptions are line-level waivers with a reason, an approver and an expiry date. The table below is generated; edit the registry, not the table.
+See [enforcement registry guide](docs/enforcement/README.md) for the schema, levels, waiver syntax and the escalation interface.
+
+<!-- GENERATED: begin enforcement-rules -->
+_Generated from [`docs/enforcement/rules.yaml`](docs/enforcement/rules.yaml); regenerate with `python scripts/enforcement_registry.py render --write`._
+
+| Rule | Level | Enforcer | Proven failing on |
+|------|-------|----------|-------------------|
+| [openspec-path-stability](docs/guides/openspec-path-stability.md) | test | [`test_change_path_stability.py`](skills/tests/openspec_paths/test_change_path_stability.py) | `90b81d15c0d0` |
+| [ci-test-coverage](openspec/specs/skill-workflow/spec.md) | test | [`test_ci_test_coverage.py`](skills/tests/ci_coverage/test_ci_test_coverage.py) | `b47dcaad976c` |
+| [skill-loader-frontmatter](openspec/specs/skill-workflow/spec.md) | test | [`test_skill_loader_frontmatter.py`](skills/tests/_shared/test_skill_loader_frontmatter.py) | `ba4891b1b1a5` |
+| [expedite-fails-closed-without-validation](openspec/specs/expedite/spec.md) | test | [`test_expedite.py`](skills/expedite/scripts/tests/test_expedite.py) | `707009c36d04` |
+| [vacuous-worker-result-rejected](openspec/specs/parallel-infrastructure/spec.md) | test | [`test_package_executor.py`](skills/parallel-infrastructure/scripts/tests/test_package_executor.py) | `139b89bc8f0c` |
+| [merge-pinned-to-reviewed-head](openspec/specs/merge-pull-requests/spec.md) | test | [`test_merge_pr_head_pin.py`](skills/merge-pull-requests/scripts/tests/test_merge_pr_head_pin.py) | `a97929c37fdb` |
+| [conventional-commits](docs/guides/git-conventions.md) | docs | — | — |
+| [managed-worktree](docs/guides/worktree-management.md) | docs | — | — |
+<!-- GENERATED: end enforcement-rules -->
+
 ## Worktree Management
 
 Every mutating skill works in a managed worktree, never the shared checkout. Cloud-harness environments short-circuit worktree ops. Branch naming uses `--` separator.
