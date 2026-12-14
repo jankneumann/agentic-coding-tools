@@ -367,6 +367,58 @@ class TestTrailComparison:
         assert result.ok is False and result.error.startswith("transcript:")
         assert not (repo["change_dir"] / "choices.json").exists()
 
+    def test_missing_raw_session_is_an_error_not_an_empty_transcript(self, repo, roster, tmp_path):
+        # Adapters log and return no events for an unknown session; treating
+        # that as an empty transcript would report every recorded decision as
+        # missing-from-transcript and overwrite a valid earlier ledger.
+        base_dir = tmp_path / "projects"
+        (base_dir / "fixture-project").mkdir(parents=True)
+        result = _run(
+            repo,
+            roster,
+            auditor=CROSS,
+            transcript_harness="claude_code_cli",
+            transcript_session="no-such-session",
+            transcript_base_dir=str(base_dir),
+        )
+        assert result.ok is False and result.error.startswith("transcript:")
+        assert not (repo["change_dir"] / "choices.json").exists()
+
+    def test_empty_author_record_still_infers_author_from_transcript(self, repo, roster, tmp_path):
+        # The CLI passes {"vendor": None, "model": None} when no author flag is
+        # given; that record is truthy but says nothing.
+        result = _run(
+            repo,
+            roster,
+            author={"vendor": None, "model": None},
+            auditor={"vendor": "claude_code"},
+            transcript_path=_normalized_transcript(tmp_path),
+        )
+        assert result.refused is True
+
+    def test_cli_without_author_flags_infers_author_from_transcript(
+        self, repo, roster, tmp_path, capsys, monkeypatch
+    ):
+        candidates = tmp_path / "candidates.json"
+        candidates.write_text(json.dumps([_candidate(repo["head"])]))
+        monkeypatch.setattr(
+            sys,
+            "argv",
+            [
+                "run_audit.py",
+                "--repo-root", str(repo["root"]),
+                "--change-id", "my-change",
+                "--base-sha", repo["base"],
+                "--head-sha", repo["head"],
+                "--candidates", str(candidates),
+                "--run-id", "run-cli",
+                "--auditor-vendor", "claude_code",
+                "--transcript", str(_normalized_transcript(tmp_path)),
+            ],
+        )
+        assert run_audit._cli() == 0
+        assert not (repo["change_dir"] / "choices.json").exists()
+
     def test_secrets_in_transcript_decisions_are_redacted(self, tmp_path):
         import transcript_trail
 
