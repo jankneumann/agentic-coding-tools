@@ -51,6 +51,7 @@ WARNING = "warning"
 
 _TASK_RE = re.compile(r"^(\s*)[-*]\s+\[[ xX~-]?\]\s+(\d+(?:\.\d+)+)\.?\s+(.*)$")
 _CHECKBOX_RE = re.compile(r"^(\s*)[-*]\s+\[[ xX~-]?\]\s")
+_LIST_ITEM_RE = re.compile(r"^\s*[-*]\s")
 _HEADING_RE = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
 _BOLD_FIELD_RE = re.compile(r"^\s*(?:[-*]\s+)?\*\*([^*]+?):?\*\*:?\s*(.*)$")
 _PLAIN_FIELD_RE = re.compile(
@@ -65,7 +66,7 @@ _PAREN_RE = re.compile(r"\([^)]*\)")
 _COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
 _GEN_BEGIN_RE = re.compile(r"<!--\s*GENERATED:\s*begin\b", re.IGNORECASE)
 _GEN_END_RE = re.compile(r"<!--\s*GENERATED:\s*end\b", re.IGNORECASE)
-_FENCE_RE = re.compile(r"^\s*(```|~~~)")
+_FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})(.*)$")
 _DELTA_SECTION_RE = re.compile(r"^##\s+(ADDED|MODIFIED|REMOVED|RENAMED)\s+Requirements\b", re.I)
 _REQUIREMENT_RE = re.compile(r"^###\s+Requirement:\s*(.+?)\s*$")
 _SCENARIO_RE = re.compile(r"^####\s+Scenario:")
@@ -139,7 +140,7 @@ def strip_noise(text: str) -> list[str]:
     lines = text.splitlines()
     out: list[str] = []
     in_generated = False
-    in_fence = False
+    fence: str | None = None  # opening fence run (e.g. "````") while inside a code block
     for line in lines:
         if in_generated:
             out.append("")
@@ -150,11 +151,25 @@ def strip_noise(text: str) -> list[str]:
             in_generated = True
             out.append("")
             continue
-        if _FENCE_RE.match(line):
-            in_fence = not in_fence
+        if fence is not None:
+            # CommonMark: only a run of the opener's character, at least as long,
+            # with no info string, closes the block.
+            closer = _FENCE_RE.match(line)
+            if (
+                closer
+                and closer.group(1)[0] == fence[0]
+                and len(closer.group(1)) >= len(fence)
+                and not closer.group(2).strip()
+            ):
+                fence = None
             out.append("")
             continue
-        out.append("" if in_fence else line)
+        opener = _FENCE_RE.match(line)
+        if opener:
+            fence = opener.group(1)
+            out.append("")
+            continue
+        out.append(line)
     joined = "\n".join(out)
     joined = _COMMENT_RE.sub(lambda m: "\n" * m.group(0).count("\n"), joined)
     return joined.split("\n") if joined else []
@@ -171,7 +186,7 @@ def parse_tasks(lines: list[str]) -> list[Task]:
     tasks: list[Task] = []
     current: Task | None = None
     indent = 0
-    pending: tuple[str, int] | None = None  # field awaiting a multi-line value
+    pending: tuple[str, int, bool] | None = None  # (field, line, had inline value)
     for idx, line in enumerate(lines, start=1):
         match = _TASK_RE.match(line)
         if match:
@@ -190,15 +205,18 @@ def parse_tasks(lines: list[str]) -> list[Task]:
         name, value = _match_field(line)
         if name is not None:
             current.fields[name] = (value, idx)
-            pending = None if value else (name, idx)
+            pending = (name, idx, bool(value))  # wrapped lines continue the field
             continue
         if pending is None:
             continue
-        fname, fline = pending
+        fname, fline, inline = pending
         old, _ = current.fields[fname]
         if not line.strip():
             if old:
                 pending = None  # a blank line ends a collected multi-line value
+            continue
+        if inline and _LIST_ITEM_RE.match(line):
+            pending = None  # a sibling bullet after an inline value is not a continuation
             continue
         current.fields[fname] = ((old + " " + line.strip()).strip(), fline)
     return tasks

@@ -50,8 +50,11 @@ Each finding prints as `path:line: severity: rule: message`.
 
 Scenarios are numbered per spec file in document order, so `parser.3` is the
 third `#### Scenario:` in `specs/parser/spec.md`. `None` is an accepted value
-for any field. Checkboxes inside HTML comments, fenced code and
-`<!-- GENERATED -->` blocks are ignored.
+for any field. A field value may wrap onto the following lines; it ends at a
+blank line, the next field, the next task or heading, or (when the value began
+on the label line) a new list item. Checkboxes inside HTML comments, fenced code
+(closed only by a fence of the same character and at least the opener's length)
+and `<!-- GENERATED -->` blocks are ignored.
 
 ## Grandfather baseline
 

@@ -59,6 +59,31 @@ def test_commented_and_fenced_checkboxes_are_not_tasks():
     assert [t.number for t in plan.tasks] == ["1.1", "1.2"]
 
 
+def test_longer_fence_is_not_closed_by_a_shorter_inner_fence(change):
+    """A ````-fenced example containing a ``` example stays fenced to the matching closer."""
+    with (change / "tasks.md").open("a") as fh:
+        fh.write(
+            "\n````markdown\n"
+            "```text\n"
+            "- [ ] 9.9 example task inside the inner fence\n"
+            "```\n"
+            "````\n"
+            "\n```text\n"
+            "~~~\n"
+            "- [ ] 8.8 example task after a different-character fence line\n"
+            "~~~\n"
+            "```python\n"
+            "- [ ] 8.9 example task after a fence line with an info string\n"
+            "```\n"
+            "\n- [ ] 3.1 Real task after the fence\n"
+            "  **Dependencies**: 1.2\n"
+            "  **Files**: src/after.py\n"
+        )
+    plan = plan_lint.load_plan(change)
+    assert [t.number for t in plan.tasks] == ["1.1", "1.2", "3.1"]
+    assert plan_lint.lint_change(change) == []
+
+
 def test_unnumbered_checkpoint_is_not_a_task():
     plan = plan_lint.load_plan(FIXTURES / "template")
     assert all("Checkpoint" not in t.title for t in plan.tasks)
@@ -153,6 +178,30 @@ def test_multiline_and_plain_field_forms_are_accepted(change):
     assert plan_lint.lint_change(change) == []
     plan = plan_lint.load_plan(change)
     assert plan.tasks[1].fields["Files"][0] == "- src/parser.py - src/tokenizer.py"
+
+
+def test_wrapped_continuation_after_inline_value_is_kept(change):
+    """A field whose value starts on the label line and wraps keeps its wrapped lines."""
+    _edit(
+        change / "tasks.md",
+        "  **Spec scenarios**: parser.1 (plain line), parser.2 (malformed line), "
+        "parser.3 (trailing comment)\n",
+        "  **Spec scenarios**: parser.1 (plain line), parser.2 (malformed line),\n"
+        "  parser.3 (trailing comment)\n",
+    )
+    _edit(
+        change / "tasks.md",
+        "  **Dependencies**: None\n",
+        "  **Dependencies**: None\n  - a note, not a dependency\n",
+    )
+    _edit(change / "tasks.md", "  **Dependencies**: 1.1\n", "  **Dependencies**: 1.1,\n  9.9\n")
+    plan = plan_lint.load_plan(change)
+    assert plan.tasks[0].fields["Spec scenarios"][0].endswith("parser.3 (trailing comment)")
+    assert plan.tasks[0].fields["Contracts"][0] == "None"
+    assert plan.tasks[0].fields["Dependencies"][0] == "None"
+    findings = plan_lint.lint_change(change)
+    assert _rules(findings) == ["dependency-ref"]
+    assert "'9.9'" in findings[0].message
 
 
 def test_missing_tasks_file_and_unnumbered_tasks(change):
