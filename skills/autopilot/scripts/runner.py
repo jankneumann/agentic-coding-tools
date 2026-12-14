@@ -235,6 +235,21 @@ def _scope_arrived(change_id: str, pending: dict) -> bool:
     return dispatch_contract.read_committed_dispatch_scope(change_id, repo_root=Path.cwd()) is not None
 
 
+def _record_merge_authorization(state: autopilot.LoopState, context: dict | None) -> None:
+    """Persist an approved Gate.MERGE with the head it authorized (D4).
+
+    Every path that approves merge goes through here (synchronous gate-check,
+    re-evaluation, console answer), so ``/cleanup-feature`` always finds the
+    verified head the human authorized in ``goal_gate.evidence``.
+    """
+    context = context or {}
+    autopilot.record_merge_authorization(
+        state,
+        context.get("pr_url"),
+        verified_head=autopilot.verified_head_from_context(context),
+    )
+
+
 def _reevaluate_pending(args: argparse.Namespace, pending: dict) -> int:
     """Re-evaluate a standalone pending gate whose posture digest moved (D5)."""
     state_path = _state_path(args.change_id)
@@ -254,6 +269,8 @@ def _reevaluate_pending(args: argparse.Namespace, pending: dict) -> int:
     session.record(state, decision, phase=phase)
     record = state.gate_decisions[-1]
     if decision.proceed:
+        if gate is Gate.MERGE:
+            _record_merge_authorization(state, context)
         edge = pending.get("edge")
         if isinstance(edge, dict) and edge.get("outcome"):
             try:
@@ -302,6 +319,9 @@ def _evaluate_gate(args: argparse.Namespace) -> int:
         return 2
 
     gate = Gate(args.gate)
+    if gate is Gate.MERGE and "verified_head_sha" not in context:
+        # D4: the pending request shows the exact head being authorized.
+        context.update(autopilot.verified_head_context(args.change_id, Path.cwd()))
     phase = state.current_phase
     prior = _human_rejection_in_force(state, gate.value)
     if prior is not None:
@@ -347,6 +367,18 @@ def _evaluate_gate(args: argparse.Namespace) -> int:
                 sys.stderr.write(
                     f"runner: escalate resume was authorized but could not be "
                     f"persisted: {exc}\n"
+                )
+                return 1
+        if gate is Gate.MERGE:
+            # Approved during evaluation (posture auto, or a human answering a
+            # notify_with_timeout window): no gate-answer follows, so the
+            # authorization and its verified head are persisted here.
+            _record_merge_authorization(state, context)
+            try:
+                autopilot.save_state(state, state_path)
+            except (OSError, ValueError) as exc:
+                sys.stderr.write(
+                    f"runner: merge was authorized but could not be persisted: {exc}\n"
                 )
                 return 1
         sys.stdout.write(json.dumps(record, indent=2, sort_keys=True) + "\n")
@@ -555,9 +587,7 @@ def _cmd_gate_answer(args: argparse.Namespace) -> int:
         return 0
 
     if gate is Gate.MERGE:
-        autopilot.record_merge_authorization(
-            state, (pending.get("context") or {}).get("pr_url")
-        )
+        _record_merge_authorization(state, pending.get("context"))
 
     edge = pending.get("edge")
     if not isinstance(edge, dict):

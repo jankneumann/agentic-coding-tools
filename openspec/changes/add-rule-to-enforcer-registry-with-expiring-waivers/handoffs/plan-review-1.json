@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "written_at": "2026-12-10T10:44:48.063128+00:00",
+  "coordinator_error": {
+    "error_type": "rpc_failed",
+    "message": "trust_resolution_failed: 500: Trust level unresolvable for registry-declared agent 'claude-remote' (type 'claude_code'): profile lookup failed: [Errno -2] Name or service not known. The agent_profiles projection of agents.yaml is broken; restart the coordinator to re-run profile sync. (HTTP 200)",
+    "http_status": null
+  },
+  "payload": {
+    "agent_name": "claude_code",
+    "session_id": "session_017qfSLYuSiyd2b5URwLucoq",
+    "summary": "Single-vendor plan review (claude_code only dispatchable; 1 of 2 required vendors). Run inline. Converged with no blocking findings.",
+    "completed_work": [],
+    "in_progress": [],
+    "decisions": [
+      {
+        "title": "Converge after one round",
+        "rationale": "No blocking findings; two medium notes folded into implementation tasks: check the ci_runners/ci_job_timeouts guards against the new CI job, and keep the AGENTS.md table narrow because AGENTS.md is loaded into every agent's context.",
+        "capability": null,
+        "supersedes": null
+      }
+    ],
+    "next_steps": [
+      "IMPLEMENT"
+    ],
+    "relevant_files": []
+  }
+}
