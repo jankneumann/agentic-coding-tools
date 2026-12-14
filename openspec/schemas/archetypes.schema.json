@@ -7,8 +7,8 @@
   "properties": {
     "schema_version": {
       "type": "integer",
-      "enum": [1, 2, 3, 4],
-      "description": "Schema version. v1 = legacy; v2 enables phase_mapping; v3 adds model_aliases / tier models; v4 adds the optional per-archetype procedure_mode."
+      "enum": [1, 2, 3, 4, 5],
+      "description": "Schema version. v1 = legacy; v2 enables phase_mapping; v3 adds model_aliases / tier models; v4 adds the optional per-archetype procedure_mode; v5 adds the optional per-archetype principles list."
     },
     "local_host_class": {
       "type": ["object", "null"],
@@ -78,6 +78,12 @@
             "type": "string",
             "enum": ["verbatim", "guided", "goal-directed"],
             "description": "How much of a skill's written procedure an agent under this archetype follows (schema_version 4, add-skill-audit D3). Optional; omitted means guided. Injected once, by the coordinator's resolve_archetype_for_phase."
+          },
+          "principles": {
+            "type": "array",
+            "items": {"type": "string", "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"},
+            "uniqueItems": true,
+            "description": "Principle ids (docs/principles/<id>.md) whose checkable bars the coordinator appends to the resolved prompt after the procedure-mode sentence (schema_version 5). Optional; an unknown id fails the load."
           },
           "escalation": {
             "type": ["object", "null"],

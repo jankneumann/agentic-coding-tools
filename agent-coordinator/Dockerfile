@@ -106,6 +106,11 @@ COPY agent-coordinator/routing.yaml /app/routing.yaml
 # COPY the endpoint returns 404 for every phase because phase_mapping never
 # loads. Same Dockerfile contract as agents.yaml/teams.yaml above.
 COPY agent-coordinator/archetypes.yaml /app/archetypes.yaml
+# archetypes.yaml (schema v5) lists principle ids; src/principle_pointers.py
+# resolves each to its bar from <coordinator root>/docs/principles, which is
+# /app/docs/principles here. Without this COPY every archetype that lists
+# principles fails to load.
+COPY docs/principles/ /app/docs/principles/
 
 # IMPL_REVIEW live-smoke Finding B: pre-create a writable workdir that
 # COORDINATOR_WORKDIR_ROOT points at. Without this, the kanban-viz

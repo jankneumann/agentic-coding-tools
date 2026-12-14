@@ -79,6 +79,8 @@ See [OpenSpec path stability guide](docs/guides/openspec-path-stability.md) for 
 
 Each project rule has one row in `docs/enforcement/rules.yaml`: its enforcement level, the enforcer, and a commit on `main` the enforcer is proven to fail on (`python scripts/prove_enforcer.py <rule-id>`). Exceptions are line-level waivers with a reason, an approver and an expiry date. The table below is generated; edit the registry, not the table.
 See [enforcement registry guide](docs/enforcement/README.md) for the schema, levels, waiver syntax and the escalation interface.
+Principles are judgement calls with a trigger and a checkable bar, one file each in `docs/principles/`, injected into archetype prompts; cite one in a session-log decision as `principle: <id>` only after reading it. See [principles guide](docs/principles/README.md).
+Principles: <!-- GENERATED: begin principles-index -->[attack-the-premise](docs/principles/attack-the-premise.md) · [build-the-lever](docs/principles/build-the-lever.md) · [fix-root-causes](docs/principles/fix-root-causes.md) · [subtract-before-you-add](docs/principles/subtract-before-you-add.md) · [test-behaviour-not-wiring](docs/principles/test-behaviour-not-wiring.md)<!-- GENERATED: end principles-index -->
 
 <!-- GENERATED: begin enforcement-rules -->
 _Generated from [`docs/enforcement/rules.yaml`](docs/enforcement/rules.yaml); regenerate with `python scripts/enforcement_registry.py render --write`._

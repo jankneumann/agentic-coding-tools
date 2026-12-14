@@ -1964,6 +1964,15 @@ jobs:
       - name: Plan artifacts pass plan-lint (grandfathered changes warn)
         run: skills/.venv/bin/python skills/plan-feature/scripts/plan_lint.py --all --github --base-ref "origin/${{ github.base_ref || 'main' }}"
 
+      - name: Principle files are well-formed
+        run: skills/.venv/bin/python scripts/principle_files.py check
+
+      - name: AGENTS.md principle index matches the files
+        run: skills/.venv/bin/python scripts/principle_files.py render --check
+
+      - name: Session-log principle citations name existing principles
+        run: skills/.venv/bin/python scripts/principle_files.py citations --all
+
   # The codebase-atlas renderer must keep working, and its view-model must stay
   # deterministic — that property is what makes `make atlas-check` meaningful.
   # The rendered HTML itself is gitignored, so it is never checked for drift here.

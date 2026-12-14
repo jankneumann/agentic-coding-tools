@@ -5,6 +5,39 @@
 
 ---
 
+## 2026-12-14 — inject-citable-principle-files-into-archetype-prompts
+
+### Phase: Plan Iteration 1
+
+**Locate principles relative to the coordinator module, not the archetypes file** — test_agents_config.py copies the real roster into tmp_path and loads it; a file-relative lookup would break those tests and any relocated roster.
+
+- Status: `active`
+- Source: [openspec/changes/inject-citable-principle-files-into-archetype-prompts/session-log.md](/openspec/changes/inject-citable-principle-files-into-archetype-prompts/session-log.md) (D1)
+
+---
+
+## 2026-12-14 — inject-citable-principle-files-into-archetype-prompts
+
+### Phase: Plan
+
+**Inject only at the procedure-mode composition point, under a 1200-char budget** — One place appends, so adaptive routing and every caller see the same prompt; archetypes without principles resolve byte-identically.
+
+- Status: `active`
+- Source: [openspec/changes/inject-citable-principle-files-into-archetype-prompts/session-log.md](/openspec/changes/inject-citable-principle-files-into-archetype-prompts/session-log.md) (D3)
+
+---
+
+## 2026-12-14 — inject-citable-principle-files-into-archetype-prompts
+
+### Phase: Implementation
+
+**Prove the injection tests observe behaviour by mutation** — Disabling the single `if block:` append made 12 of 25 archetype tests fail; the prompt assertions compare exact text, not that a helper was called.
+
+- Status: `active`
+- Source: [openspec/changes/inject-citable-principle-files-into-archetype-prompts/session-log.md](/openspec/changes/inject-citable-principle-files-into-archetype-prompts/session-log.md) (D3)
+
+---
+
 ## 2026-09-24 — 2026-09-27-retain-static-model-until-routing-evidence
 
 ### Phase: Implementation

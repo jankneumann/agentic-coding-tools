@@ -1,4 +1,4 @@
-schema_version: 4
+schema_version: 5
 
 # Host class of the machine serving the `local` provider (ASUS Ascent GX10 /
 # NVIDIA GB10: 128 GB unified LPDDR5x at ~273 GB/s). Decode throughput is
@@ -116,6 +116,11 @@ archetypes:
   # resolver enforces this structured field directly — it does NOT substring-match
   # over system_prompt text (per design D3). Write-capable phases MUST resolve to
   # an archetype with `write_capable: true`; the resolver fails fast otherwise.
+  #
+  # `principles` (schema v5) lists ids of docs/principles/<id>.md. Each id's
+  # checkable bar is appended to the resolved prompt after the procedure-mode
+  # sentence; an unknown id or a block over PRINCIPLES_BLOCK_BUDGET_CHARS fails
+  # the load. Archetypes without the field resolve exactly as before.
   architect:
     write_capable: true
     # frontier: planning is where weaker models get lost; implementer stays
@@ -124,6 +129,7 @@ archetypes:
     # goal-directed (add-skill-audit D3): frontier planning pays for scaffolding
     # it would derive itself; deviations are logged as skill-procedure-deviation.
     procedure_mode: goal-directed
+    principles: [attack-the-premise, subtract-before-you-add, build-the-lever]
     system_prompt: |
       You are a software architect. Focus on cross-cutting concerns, dependency
       ordering, interface contracts, and long-term maintainability. Think deeply
@@ -132,6 +138,7 @@ archetypes:
   analyst:
     write_capable: false
     model: standard
+    principles: [attack-the-premise]
     system_prompt: |
       You are a codebase analyst. Read thoroughly, synthesize findings concisely,
       and identify patterns, gaps, and conflicts. Report structured findings
@@ -140,6 +147,8 @@ archetypes:
   implementer:
     write_capable: true
     model: standard
+    principles:
+      [test-behaviour-not-wiring, fix-root-causes, build-the-lever, subtract-before-you-add]
     system_prompt: |
       You are a focused implementer. Follow the work-package contract exactly.
       Do not refactor beyond scope. Write tests for new code. Keep changes
@@ -154,6 +163,7 @@ archetypes:
   validator:
     write_capable: true
     model: standard
+    principles: [test-behaviour-not-wiring]
     system_prompt: |
       You are a validator. Your job is to exercise the change under test
       end-to-end and produce a structured evidence record. Run the validation
@@ -166,6 +176,7 @@ archetypes:
   reviewer:
     write_capable: true
     model: premium
+    principles: [test-behaviour-not-wiring, fix-root-causes, subtract-before-you-add]
     system_prompt: |
       You are a code reviewer. Evaluate correctness, security, performance, and
       adherence to contracts. Identify issues by severity. Be specific about

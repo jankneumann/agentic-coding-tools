@@ -1,0 +1,124 @@
+schema_version: 1
+
+feature:
+  id: inject-citable-principle-files-into-archetype-prompts
+  title: "Inject citable principle files into archetype prompts"
+  plan_revision: 1
+  created_by: claude_code
+  created_at: "2026-12-14T00:00:00Z"
+  deployable: false
+
+contracts:
+  revision: 1
+  openapi:
+    primary: "openspec/changes/inject-citable-principle-files-into-archetype-prompts/contracts/README.md"
+    files:
+      - "openspec/changes/inject-citable-principle-files-into-archetype-prompts/contracts/README.md"
+
+defaults:
+  priority: 5
+  lock_ttl_minutes: 120
+  timeout_minutes: 60
+  retry_budget: 1
+  verification_tier_required: B
+  min_trust_level: 2
+
+packages:
+  - package_id: wp-main
+    title: "Principle files, linter, AGENTS.md index, archetype injection and citation validation"
+    task_type: implement
+    role: implementer
+    description: >-
+      Tasks 1.x-5.x. docs/principles/<id>.md with closed frontmatter and five
+      seeds (D1, D8); scripts/principle_files.py check/render/citations (D2,
+      D3, D7); AGENTS.md generated index (D3); archetypes.yaml schema 5
+      principles lists resolved at load and injected after the procedure-mode
+      sentence under a 1200-char budget (D4, D5); session-log principle spans
+      and Decision.principles (D6); CI steps in enforcement-proofs.
+    priority: 1
+    depends_on: []
+    timeout_minutes: 120
+    retry_budget: 1
+    min_trust_level: 2
+    locks:
+      files:
+        - "AGENTS.md"
+        - "agent-coordinator/archetypes.yaml"
+        - "agent-coordinator/src/agents_config.py"
+        - "skills/session-log/scripts/phase_record.py"
+      keys:
+        - "feature:inject-citable-principle-files-into-archetype-prompts:principles"
+      ttl_minutes: 120
+      reason: "Owns principle files, archetype principle injection and session-log citation syntax"
+    scope:
+      write_allow:
+        - "docs/principles/**"
+        - "AGENTS.md"
+        - "scripts/principle_files.py"
+        - "skills/tests/principles/**"
+        - "skills/session-log/scripts/phase_record.py"
+        - "skills/session-log/SKILL.md"
+        - "openspec/contracts/phase-record/schemas/phase-record.schema.json"
+        - "openspec/schemas/archetypes.schema.json"
+        - "skills/autopilot/install_assets/openspec/schemas/archetypes.schema.json"
+        - "agent-coordinator/archetypes.yaml"
+        - "agent-coordinator/src/agents_config.py"
+        - "agent-coordinator/src/principle_pointers.py"
+        - "agent-coordinator/tests/test_archetype_principles.py"
+        - "agent-coordinator/Dockerfile"
+        - "skills/pyproject.toml"
+        - ".github/workflows/ci.yml"
+        - "docs/decisions/**"
+        - "openspec/changes/inject-citable-principle-files-into-archetype-prompts/**"
+      read_allow:
+        - "docs/enforcement/**"
+        - "scripts/enforcement_registry.py"
+        - "skills/tests/enforcement/**"
+        - "agent-coordinator/tests/**"
+        - "skills/tests/phase-record-compaction/**"
+      deny:
+        - "docs/architecture-analysis/**"
+        - "openspec/roadmaps/**"
+        - "docs/enforcement/rules.yaml"
+    context_impact:
+      surfaces:
+        - "apis"
+        - "capabilities"
+        - "documentation"
+        - "decisions"
+        - "semantic_code"
+    worktree:
+      name: wp-main
+      mode: isolated
+    verification:
+      tier_required: B
+      steps:
+        - name: "Principle tests"
+          kind: command
+          command: "skills/.venv/bin/python -m pytest skills/tests/principles -q"
+          evidence:
+            artifacts: []
+            result_keys: ["principle_tests"]
+        - name: "Principle linter, index and citations"
+          kind: command
+          command: "skills/.venv/bin/python scripts/principle_files.py check && skills/.venv/bin/python scripts/principle_files.py render --check && skills/.venv/bin/python scripts/principle_files.py citations --all"
+          evidence:
+            artifacts: []
+            result_keys: ["principle_guards"]
+        - name: "Coordinator archetype tests"
+          kind: command
+          command: "uv run --project agent-coordinator pytest agent-coordinator/tests/test_archetype_principles.py agent-coordinator/tests/test_archetypes_yaml.py agent-coordinator/tests/test_phase_archetype_resolution.py -q"
+          evidence:
+            artifacts: []
+            result_keys: ["coordinator_archetype_tests"]
+        - name: "Strict OpenSpec validation"
+          kind: command
+          command: "openspec validate inject-citable-principle-files-into-archetype-prompts --strict"
+          evidence:
+            artifacts: []
+            result_keys: ["openspec_strict"]
+    outputs:
+      result_keys: ["principle_tests", "principle_guards", "coordinator_archetype_tests", "openspec_strict"]
+    metadata:
+      loc_estimate: 900
+      package_kind: algorithm
