@@ -21,13 +21,96 @@ Current lanes and the credential they use today:
 | `pi-local` | `pi -p --provider openrouter` | `OPENROUTER_API_KEY` |
 | `ocr-local` | `ocr_adapter.py` | its own LLM endpoint config |
 
-## Source of the vendor reading (unverified)
+## Terms review (2026-12-14)
 
-The per-vendor table in `proposal.md` comes from a single LLM-generated summary the
-maintainer supplied on 2026-11-20. Its citations were opaque redirect links and were
-not followed. Task 1.1 replaces it with a reading of the primary terms, with URLs and
-dates, before any vendor is placed on the allow list. If a vendor's terms turn out to
-permit the pattern, the fix is a one-line policy edit, not a code change.
+Task 1.1, first pass. Each vendor's primary sources were read for one pattern: an
+orchestrator spawns the official, unmodified CLI headlessly on the maintainer's own
+consumer login, with no token extraction. "Read" means the text was fetched and quoted
+verbatim. "Snippet" means only a search-result excerpt or a secondhand quote was
+available, because the host is blocked by the cloud session's network policy; those
+rows must be confirmed against the live page before they are relied on.
+
+The earlier LLM-generated summary that prompted this change is superseded by this
+section. It overstated the Anthropic position and reflected Google wording that was
+reportedly replaced on 2026-12-01.
+
+### Anthropic (`claude`) — ambiguous, leaning permitted for individual use
+
+| Source | Status | Text relied on |
+|---|---|---|
+| [Consumer Terms](https://www.anthropic.com/legal/consumer-terms), effective 2025-10-08, s.3 | Read | "Except when you are accessing our Services via an Anthropic API Key or where we otherwise explicitly permit it, to access the Services through automated or non-human means, whether through a bot, script, or otherwise." |
+| [Claude Code authentication docs](https://code.claude.com/docs/en/authentication) | Read | "For CI pipelines, scripts, or other environments where interactive browser login isn't available, generate a one-year OAuth token with `claude setup-token`" … "This token authenticates with your Claude subscription" |
+| [Help centre: Agent SDK with your Claude plan](https://support.claude.com/en/articles/15036540-use-the-claude-agent-sdk-with-your-claude-plan), 2026-10-30 | Read | "when you're signed in with your Claude plan, the Claude Agent SDK and claude -p still draw from your subscription limits" |
+| [Claude Code legal and compliance](https://code.claude.com/docs/en/legal-and-compliance) | Read | "Advertised usage limits for Pro, Max, and Ultra plans assume ordinary, individual usage of Claude Code and the Agent SDK." Prohibitions are addressed to third-party developers who "route requests through Free, Pro, Max, or Ultra plan credentials on behalf of their users". |
+| [Headless docs](https://code.claude.com/docs/en/headless) | Read | "`--bare` is the recommended mode for scripted and SDK calls … and will become the default for `-p` in a future release"; bare mode "doesn't use your subscription login". |
+
+Reading: scripted `claude -p` on a plan sign-in is documented and metered against the
+plan. That it satisfies the Consumer Terms' "explicitly permit" carve-out is an
+inference; no page links the two. The undefined limit is "ordinary, individual usage",
+so volume and unattended fan-out are where the risk sits. Separately, if `--bare`
+becomes the default for `-p`, the `claude-local` lane will stop using the subscription
+login unless its arguments opt out, which task 4.3 must account for.
+
+### Google (`agy`; Gemini CLI no longer serves consumer plans) — reportedly permitted since 2026-12-01, unconfirmed
+
+| Source | Status | Text relied on |
+|---|---|---|
+| [Gemini CLI README](https://github.com/google-gemini/gemini-cli/blob/main/README.md) | Read | "No free tier or Google AI plans: Free individual access and Google AI Pro / Ultra (Google One) moved to Antigravity CLI on June 18, 2026" |
+| [Gemini CLI terms notice](https://github.com/google-gemini/gemini-cli/blob/main/docs/resources/tos-privacy.md), clause added 2026-02-27 | Read | "Directly accessing the services powering Gemini CLI … using third-party software, tools, or services (for example, using OpenClaw with Gemini CLI OAuth) is a violation of applicable terms and policies." |
+| [Antigravity terms](https://antigravity.google/terms), s.6, reportedly revised 2026-12-01 | Snippet | Permits running the unmodified harness including "calling it as a tool or subagent from another harness, using the Antigravity CLI in headless mode". Prohibits repurposing "the Antigravity harness to act as a raw model proxy for an external agent loop or inference backend". |
+| [Antigravity FAQ](https://antigravity.google/docs/faq) | Snippet | "running the unmodified Antigravity CLI in headless mode (agy -p)—including calling it as a tool or subagent from another harness—is permitted under our Terms of Service." |
+| Antigravity FAQ, earlier wording | Snippet | "Wrapping agy inside third-party coding agents or applications, or automating account rotation, is not supported under consumer plans." |
+| Google AI developer forum threads [211789](https://discuss.ai.google.dev/t/appeal-antigravity-403-tos-violation-since-dec-5-usage-was-unmodified-agy-p-now-explicitly-permitted/211789), [212134](https://discuss.ai.google.dev/t/account-suspended-for-terms-of-service-violation-after-a-day-of-headless-agy-p-use-can-anyone-see-what-i-did-wrong/212134) | Snippet | Users report 403 terms suspensions in December 2026 while claiming unmodified `agy -p` use. Causes unconfirmed. |
+
+Reading: if the snippets are accurate, a discrete review or quick-task dispatch to
+`agy` is expressly permitted, and using `agy` as the inference backend for another
+agent's loop is not. The terms changed direction within about two months and
+suspensions are still being reported, so this is the least settled of the four.
+
+### OpenAI (`codex`) — leaning permitted, terms not read
+
+| Source | Status | Text relied on |
+|---|---|---|
+| [openai/codex-plugin-cc README](https://github.com/openai/codex-plugin-cc) | Read | "Use Codex from inside Claude Code for code reviews or to delegate tasks to Codex." Requirements: "ChatGPT subscription (incl. Free) or OpenAI API key. Usage will contribute to your Codex usage limits." It warns that its review gate "may drain usage limits quickly. Only enable it when you plan to actively monitor the session." |
+| [openai/codex README](https://github.com/openai/codex) | Read | "We recommend signing into your ChatGPT account to use Codex as part of your Plus, Pro, Business, Edu, or Enterprise plan." |
+| [Codex non-interactive docs](https://developers.openai.com/codex/noninteractive) | Snippet | Reportedly has a section "Use ChatGPT-managed auth in CI/CD (advanced)" and recommends API keys as the default for automation. |
+| [Terms of Use](https://openai.com/policies/terms-of-use/) | Snippet | Reportedly bars automatically or programmatically extracting data or Output, and circumventing rate limits. |
+
+Reading: OpenAI publishes an integration of this exact cross-vendor pattern on a
+ChatGPT sign-in, though through the Codex app server and not `codex exec`, and with
+monitoring advised. This supports the maintainer's 2026-12-10 decision to keep `codex`
+allowed.
+
+### xAI (`grok`, product name Grok Build) — documented, legal pages not read
+
+| Source | Status | Text relied on |
+|---|---|---|
+| [grok-build headless guide](https://github.com/xai-org/grok-build/blob/main/crates/codegen/xai-grok-pager/docs/user-guide/14-headless-mode.md) | Read | "Use it to automate tasks, script workflows, build integrations, and parse output programmatically." Headless authentication lists `XAI_API_KEY`, device-code login and browser login; "If you've previously logged in, cached credentials are used automatically." |
+| [grok-build authentication guide](https://github.com/xai-org/grok-build/blob/main/crates/codegen/xai-grok-pager/docs/user-guide/02-authentication.md) | Read | "For CI/CD, automation, or environments without browser access, use an API key from console.x.ai" … "If you have already signed in interactively, the stored session token takes precedence." |
+| [Announcement](https://x.ai/news/grok-build-cli), reportedly 2026-05-25 | Snippet | "Now in early beta for all SuperGrok and X Premium Plus subscribers." |
+| [Acceptable Use Policy](https://x.ai/legal/acceptable-use-policy) | Snippet (secondhand) | Prohibits "accessing the Services through unauthorized automated or non-human means, whether through a bot, script, or otherwise" and "circumventing any rate limits". |
+
+Reading: the product documentation describes scripted headless use on a cached login.
+Whether that makes it "authorized" under the acceptable use policy for subscription
+accounts is an inference.
+
+### Consequences for this change
+
+1. No vendor's primary text, as read, prohibits the pattern for an individual's own
+   use. The original premise that Anthropic and Google restrict it is not supported as
+   stated. Every vendor steers automation toward API keys without requiring them.
+2. The mechanism is still warranted. Terms moved for at least one vendor twice in a
+   year, enforcement is reported even where text permits, and today the repository
+   cannot record which credential a lane uses or why its use is considered acceptable.
+3. The common limit is volume, not the act of spawning: "ordinary, individual usage"
+   (Anthropic), "drain usage limits" with monitoring advised (OpenAI), "raw model
+   proxy" (Google), "circumventing any rate limits" (xAI). See Open Questions.
+4. The allow list is a maintainer decision informed by this table. The recommendation
+   is in Open Questions; `agents.yaml` is not changed until it is decided.
+
+Still to confirm on the live pages before the `basis` fields are final: the Antigravity
+terms s.6 and FAQ, the OpenAI Terms of Use and Codex non-interactive docs, and the xAI
+acceptable use policy and subscription terms.
 
 ## Decisions
 
@@ -211,3 +294,19 @@ Decided by the maintainer on 2026-12-10:
 1. Manually started long-running subscription CLI jobs stay outside the gate (D9).
 2. `codex` stays on the allow list for now (D3).
 3. A completed manual handoff is ingestible as advisory, non-quorum findings (D7).
+
+## Open Questions
+
+Raised by the 2026-12-14 terms review:
+
+1. **Allow list.** Recommended: `claude`, `codex` and `grok` allowed, each with the
+   basis quoted above; `antigravity` allowed only after the maintainer confirms the
+   live terms s.6 and FAQ wording, given the December suspension reports. This would
+   remove the breaking effect on `claude-local` and make the metered replacement lanes
+   (D6) optional capacity instead of required replacements.
+2. **Volume cap.** Should each allow entry carry a `max_parallel` (default 1) so that
+   subscription lanes cannot be fanned out, since volume is the limit all four vendors
+   name? This would be a new requirement; it is currently a non-goal.
+3. **`agy` as a worker loop.** Dispatching `agy` for discrete review and quick tasks
+   fits the permitted wording. Using it as the implementer inside another agent's
+   iterate loop is closer to the "raw model proxy" clause and may need its own rule.
