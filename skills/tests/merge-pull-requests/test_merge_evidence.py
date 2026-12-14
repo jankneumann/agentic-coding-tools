@@ -134,3 +134,39 @@ def test_unbound_or_unknown_live_patch_id_is_a_mismatch() -> None:
     verdict = check_evidence(stored, "b" * 40, None)
     assert verdict["status"] == "mismatch"
     assert verdict["reason"].endswith("(patch-id unknown)")
+
+
+def test_renaming_code_into_bookkeeping_moves_the_patch_id(repo: Path) -> None:
+    # A rename that crosses the exclusion boundary removes a production path,
+    # so it must stay in the evidence even though its destination is excluded.
+    # The file must be unchanged from main, or git reports delete + add.
+    _git(repo, "checkout", "-q", "main")
+    _commit(repo, {"src/app.py": "".join(f"line {i}\n" for i in range(20))}, "app")
+    _git(repo, "checkout", "-q", "feature")
+    _git(repo, "merge", "-q", "--no-edit", "main")
+    before = head_evidence(repo, "main", "HEAD", CHANGE)
+    target = f"{CHANGE_DIR}/dispatch-results/app.py"
+    (repo / target).parent.mkdir(parents=True, exist_ok=True)
+    _git(repo, "mv", "src/app.py", target)
+    _git(repo, "commit", "-q", "-m", "move code into bookkeeping")
+    after = head_evidence(repo, "main", "HEAD", CHANGE)
+    live = diff_patch_id(_git(repo, "diff", "main...HEAD"), CHANGE)
+
+    assert after["patch_id"] != before["patch_id"]
+    assert live == after["patch_id"]
+    assert check_evidence(before, after["head_sha"], live)["status"] == "mismatch"
+
+
+def test_strip_paths_drops_a_rename_only_when_both_sides_are_bookkeeping() -> None:
+    inner = f"{CHANGE_DIR}/dispatch-results"
+    diff = (
+        f"diff --git a/{inner}/r1.json b/{inner}/r2.json\n"
+        "similarity index 100%\n"
+        f"rename from {inner}/r1.json\nrename to {inner}/r2.json\n"
+        f"diff --git a/app.py b/{inner}/app.py\n"
+        "similarity index 100%\n"
+        f"rename from app.py\nrename to {inner}/app.py\n"
+    )
+    stripped = strip_paths(diff, bookkeeping_paths(CHANGE))
+    assert "r1.json" not in stripped
+    assert "rename from app.py" in stripped

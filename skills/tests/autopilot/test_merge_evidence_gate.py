@@ -194,3 +194,84 @@ def test_in_process_submit_pr_parks_on_merge_with_evidence(repo: Path) -> None:
     assert state.pending_gate["gate"] == "merge"
     assert state.pending_gate["context"]["verified_head_sha"] == _git(repo, "rev-parse", "HEAD")
     assert state.goal_gate is None
+
+
+class _ApprovingCoordinator(_Coordinator):
+    """A human answers the notify_with_timeout approval inside the window."""
+
+    def check_approval(self, _approval_id: str) -> str:
+        return "approved"
+
+
+def _approving_gate(monkeypatch: pytest.MonkeyPatch) -> None:
+    def build(change_id: str, repo_root: Path) -> ApprovalGate:
+        return ApprovalGate(
+            coordinator=_ApprovingCoordinator(),
+            audit=_Audit(),
+            agent_id=f"autopilot:{change_id}",
+            repo_root=str(repo_root),
+            sleep=lambda _s: None,
+            marker_reader=autopilot.launch_marker_reader(change_id, repo_root),
+        )
+
+    monkeypatch.setattr(autopilot, "_build_gate_evaluator", build)
+
+
+def _notify_posture(root: Path) -> None:
+    doc = {
+        "schema_version": 1,
+        "gates": {
+            "merge": {
+                "disposition": "notify_with_timeout",
+                "timeout_seconds": 60,
+                "default_action": "block",
+            }
+        },
+    }
+    (root / "TRUST_POSTURE.md").write_text("---\n" + yaml.safe_dump(doc) + "---\n")
+
+
+def test_synchronous_merge_approval_records_the_verified_head(
+    repo: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An approval returned during gate-check is the authorization: no gate-answer follows."""
+    _notify_posture(repo)
+    _approving_gate(monkeypatch)
+    path = _seed(repo)
+    expected = autopilot.verified_head_context(CHANGE, repo)
+
+    rc = runner.main([
+        "gate-check", CHANGE, "--gate", "merge",
+        "--context", "pr_url=https://example.test/pr/7",
+    ])
+
+    assert rc == runner.EXIT_NO_PENDING_GATE
+    state = _read(path)
+    assert state["pending_gate"] is None
+    evidence = state["goal_gate"]["evidence"]
+    assert evidence["merge_authorized"] is True
+    assert evidence["pr_url"] == "https://example.test/pr/7"
+    assert evidence["verified_head"]["head_sha"] == expected["verified_head_sha"]
+    assert evidence["verified_head"]["patch_id"] == expected["verified_patch_id"]
+
+
+def test_reevaluated_merge_approval_records_the_verified_head(
+    repo: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A parked merge gate that a later gate-check re-evaluates to approved records it too."""
+    _posture(repo, merge="block")
+    path = _seed(repo)
+    assert runner.main([
+        "gate-check", CHANGE, "--gate", "merge",
+        "--context", "pr_url=https://example.test/pr/7",
+    ]) == 0
+    head = _read(path)["pending_gate"]["context"]["verified_head_sha"]
+
+    _notify_posture(repo)
+    _approving_gate(monkeypatch)
+    rc = runner.main(["gate-check", CHANGE, "--gate", "merge"])
+
+    assert rc == runner.EXIT_NO_PENDING_GATE
+    evidence = _read(path)["goal_gate"]["evidence"]
+    assert evidence["merge_authorized"] is True
+    assert evidence["verified_head"]["head_sha"] == head

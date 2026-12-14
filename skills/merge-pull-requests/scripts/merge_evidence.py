@@ -55,14 +55,16 @@ def _excluded(path: str, patterns: tuple[str, ...]) -> bool:
 
 
 def strip_paths(diff_text: str, patterns: tuple[str, ...]) -> str:
-    """Drop every file section of a unified diff whose path matches ``patterns``."""
+    """Drop every file section of a unified diff whose paths all match ``patterns``."""
     kept: list[str] = []
     keep = True
     for line in diff_text.splitlines(keepends=True):
         header = _DIFF_HEADER.match(line.rstrip("\n"))
         if header:
+            # Drop a section only when both sides are bookkeeping: a rename
+            # across the boundary removes or adds a real path, so it stays.
             keep = not (
-                _excluded(header.group(1), patterns) or _excluded(header.group(2), patterns)
+                _excluded(header.group(1), patterns) and _excluded(header.group(2), patterns)
             )
         if keep:
             kept.append(line)
