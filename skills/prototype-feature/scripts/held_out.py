@@ -144,6 +144,44 @@ def _is_within(child: Path, parent: Path) -> bool:
     return True
 
 
+def _git(cwd: Path, *args: str) -> str | None:
+    try:
+        out = subprocess.run(  # noqa: S603 - argv list, no shell
+            ["git", "-C", str(cwd), *args], capture_output=True, text=True, check=False
+        )
+    except OSError:
+        return None
+    return out.stdout.strip() if out.returncode == 0 else None
+
+
+def _common_dir(cwd: Path) -> Path | None:
+    raw = _git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    return Path(raw).resolve() if raw else None
+
+
+def assert_source_outside_repo(source: Path, repo: Path) -> None:
+    """Raise :class:`HeldOutLeak` if ``source`` sits in a working tree of ``repo``.
+
+    Run on a ``--held-out-checks`` file before sealing. A file inside any
+    working tree of the repository (the shared checkout or any worktree) is,
+    once tracked, checked out into every variant worktree, so sealing a copy
+    would not hide the original. The operator must keep the file outside the
+    repository. Both the path as given and its symlink target are checked.
+    """
+    ours = _common_dir(Path(repo))
+    if ours is None:
+        raise HeldOutError(f"{repo} is not inside a git repository")
+    for candidate in dict.fromkeys((Path(source).absolute(), Path(source).resolve())):
+        parent = candidate.parent
+        toplevel = _git(parent, "rev-parse", "--show-toplevel") if parent.is_dir() else None
+        if toplevel and _common_dir(parent) == ours:
+            raise HeldOutLeak(
+                f"held-out checks file {candidate} is inside working tree {toplevel} of this "
+                "repository, so variant worktrees can see it; "
+                "keep held-out checks outside the repository"
+            )
+
+
 def verify_unseen(
     sealed: SealedCheckSet,
     prompts: Mapping[str, str] | Iterable[str],
@@ -237,6 +275,7 @@ __all__ = [
     "HeldOutOrderError",
     "HeldOutTampered",
     "SealedCheckSet",
+    "assert_source_outside_repo",
     "default_runner",
     "held_out_record",
     "load_checks",

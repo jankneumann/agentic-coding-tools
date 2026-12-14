@@ -88,6 +88,26 @@ class TestLeakGuard:
     def test_benign_words_pass(self, ok: str) -> None:
         assert_prompt_hides_rubric(ok)
 
+    @pytest.mark.parametrize(
+        "change_id", ["add-score-tracking", "add-expression-evaluator", "judge-panel-ui"]
+    )
+    def test_change_id_with_rubric_word_still_renders(self, change_id: str) -> None:
+        # Structural identifiers (change id, worktree, branch) name the work,
+        # not how it is judged; they must not trip the guard.
+        for spec, text in _prompts(change_id):
+            assert change_id in text
+            assert spec.worktree_relpath in text and spec.branch in text
+
+    def test_angle_leak_still_refused_with_rubric_word_in_change_id(self) -> None:
+        spec = plan_variants(change_id="add-score-tracking").variants[0]
+        with pytest.raises(RubricLeak) as exc:
+            render_variant_prompt(spec, "add-score-tracking", "the judge prefers small diffs")
+        assert exc.value.term == "judge"
+        with pytest.raises(RubricLeak):
+            render_variant_prompt(
+                spec, "add-score-tracking", "Keep it tiny.", variation="Maximise your score."
+            )
+
     def test_blank_angle_refused(self) -> None:
         spec = plan_variants(change_id="add-foo").variants[0]
         with pytest.raises(VariantPlanError):
