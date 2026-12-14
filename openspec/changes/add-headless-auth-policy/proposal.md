@@ -17,22 +17,34 @@ flat-rate consumer subscription. The effect is that an orchestrating agent
 shells out to `claude --print`, `agy --prompt`, `codex exec` and `grok --prompt-file`
 on subscription credentials, unattended and in parallel.
 
-Vendors treat that pattern differently. A third-party summary of the consumer terms
-(recorded in `design.md`, **not yet verified against the primary sources**) reads
-them as:
+A terms review on 2026-12-14 (`design.md`, "Terms review") read each vendor's primary
+sources for this pattern. Rows marked † rest partly on pages that could not be fetched
+and still need confirming.
 
-| Vendor | Headless CLI on a consumer subscription, driven by another agent |
+| Vendor | Headless official CLI on the maintainer's own subscription, spawned by an orchestrator |
 |---|---|
-| Anthropic (`claude`) | Restricted: automated access expected to use an API key |
-| Google (`agy` / Gemini) | Restricted: treated as wrapping the CLI in a third-party agent |
-| OpenAI (`codex`) | Not explicitly addressed; general automated-use clause applies |
-| xAI (`grok`) | Marketed for scripts and orchestration under the subscription |
+| Anthropic (`claude`) | Documented and metered against the plan; limits "assume ordinary, individual usage" |
+| Google (`agy`) † | Reportedly permitted since 2026-12-01, including as a subagent of another harness; not as a "raw model proxy"; suspensions still reported |
+| OpenAI (`codex`) † | OpenAI publishes a Claude Code plugin doing this on a ChatGPT sign-in; terms not read |
+| xAI (`grok`) † | Headless use on a cached login is documented; acceptable use policy not read |
 
-Whatever the exact reading turns out to be, the repository has no way to express it.
-Nothing in `agents.yaml` says which credential a CLI lane uses, nothing says for which
-vendors unattended subscription use is acceptable, and the tier order actively prefers
-the riskiest route. Account suspension on a primary subscription is a high-cost,
-hard-to-reverse outcome, so the default has to be closed.
+No vendor's text, as read, prohibits the pattern for individual use, so the summary
+that prompted this change overstated the restriction. Three things remain true and
+are what this change addresses:
+
+- **The position is unstable.** Google's wording reportedly reversed within two months,
+  Anthropic has announced and paused a change to how `claude -p` is metered, and
+  suspensions are reported even where the text permits the use.
+- **The repository cannot express any of it.** Nothing in `agents.yaml` says which
+  credential a CLI lane uses, nothing records why unattended subscription use of a
+  vendor is considered acceptable or when that was last checked, and a vendor cannot be
+  switched to its API key without editing lane definitions.
+- **Credentials can cross silently.** A vendor CLI is handed every variable with its
+  vendor prefix, so whether a run bills the subscription or the API depends on what
+  happens to be exported.
+
+Account suspension on a primary subscription is costly and hard to reverse, so a new
+subscription lane should be denied until someone records a basis for allowing it.
 
 ## What Changes
 
@@ -41,18 +53,20 @@ hard-to-reverse outcome, so the default has to be closed.
 2. **Declare where unattended subscription use is allowed.** A new
    `policies.subscription_headless` block lists the `policy_vendor`s allowed to be
    dispatched headlessly on a subscription, each with a `basis` and a `reviewed` date.
-   Anything not listed is denied. Initial allow list: `codex` (maintainer decision 2026-12-10: kept while the
-   terms do not address the pattern) and `grok`. Task 1.1 confirms or revises both.
+   Anything not listed is denied. `codex` is allowed by maintainer decision
+   (2026-12-10). The rest of the initial allow list is an open question in `design.md`;
+   the review supports allowing `claude` and `grok`, and `antigravity` once its live
+   terms are confirmed.
 3. **Gate discovery on the policy.** `discover_reviewers` never selects a
    `subscription` CLI lane whose vendor is not allowed. It falls through to that
    vendor's API-key lanes (SDK, API-key CLI, OpenAI-compatible) or skips the vendor.
-   It never falls back to the subscription CLI. **BREAKING** for anyone relying on
-   `claude-local` or `antigravity-local` as headless reviewers.
+   It never falls back to the subscription CLI. **BREAKING** for any vendor left
+   off the allow list, whose local CLI lane stops being a headless reviewer.
 4. **Isolate credentials in the subprocess environment.** A `subscription` lane's
    environment has the vendor's API-key variables removed, so a subscription run cannot
    silently bill the API. An `api_key` lane requires its declared key and fails closed
    without it.
-5. **Provide metered replacements for the two denied vendors.** Add a Gemini SDK lane
+5. **Provide metered lanes for vendors that are denied or later become denied.** Add a Gemini SDK lane
    (`google` joins `credential_vendors`); Claude keeps its existing `claude-remote` SDK
    lane. An API-key Claude CLI lane is added only if an empirical probe shows the CLI
    uses the key and not the stored login (task 4.3).
