@@ -82,6 +82,7 @@ packages:
         - "docs/enforcement/rules.yaml"
     context_impact:
       surfaces:
+        - "apis"
         - "capabilities"
         - "documentation"
         - "decisions"
