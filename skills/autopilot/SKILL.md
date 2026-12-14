@@ -127,7 +127,7 @@ carries no token.
 - **Permission denials.** When the harness denies a tool call, do not retry or wait:
   `runner.py park <change-id> --kind permission_blocked --tool <tool> --rule "<matched
   rule>" --command "<command>" --reason "<classifier reason>"`, commit
-  `loop-state.json`, emit the result, and stop. The command is stored redacted.
+  `loop-state.json`, emit the result, and stop. The command is stored redacted. How a park clears: [references/parks.md](references/parks.md).
 - **Probing.** Run only `execution_profile.probe_command`. Never read environment
   variables or credentials to discover capabilities.
 - **Degradations.** Record every degraded path with `runner.py record-degradation`
