@@ -161,3 +161,20 @@ Single-vendor review (claude_code only dispatchable); no blocking findings.
 ### Context
 Local validation passed.
 
+
+---
+
+## Phase: Submit PR (2026-12-14)
+
+**Agent**: claude_code | **Session**: session_017qfSLYuSiyd2b5URwLucoq
+
+### Decisions
+1. **Recover the goal-gate escalation by producing the missing evidence, not by bypassing it** — The first SUBMIT_PR transition escalated: VALIDATE had been advanced with a bare transition, so no validation-report.md or VALIDATE passed record existed. Committed the report (Spec Compliance maps every scenario to its test), recorded VALIDATE passed with apply-outcome, resumed via the escalate_resume gate under gate-decision:e1406a51-919f-4024-9139-8e6ab599cd57, and the goal gate then passed.
+
+### Completed Work
+- PR #793 opened against main; not merged, auto-merge not enabled
+- loop-state reaches DONE with goal_gate passed (required section: Spec Compliance)
+- No launch marker exists, so no dispatch result is emitted
+
+### Next Steps
+- Operator merge decision on PR #793
