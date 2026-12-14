@@ -21,6 +21,13 @@ from jsonschema import ValidationError, validate
 from openbao_credentials import agent_principal_id, project_principals
 
 from src.isolation_contract import ISOLATION_MODES, IsolationMode, validate_isolation
+from src.principle_pointers import (
+    PrincipleLookupError,
+    PrinciplePointer,
+    principles_block,
+    principles_block_violation,
+    resolve_principles,
+)
 from src.profile_loader import _INTERPOLATION_RE, _load_secrets_file, interpolate
 from src.trust_levels import MAX_TRUST, MIN_TRUST, TrustLevel
 
@@ -266,11 +273,13 @@ ARCHETYPES_SCHEMA: dict[str, Any] = {
     "properties": {
         # schema_version selects optional structure: v2 enables phase_mapping (OpenSpec
         # add-per-phase-archetype-resolution), v3 adds model_aliases / tier models, v4
-        # adds the optional per-archetype `procedure_mode` (add-skill-audit D3). Note:
+        # adds the optional per-archetype `procedure_mode` (add-skill-audit D3), v5 adds
+        # the optional per-archetype `principles` list
+        # (inject-citable-principle-files-into-archetype-prompts D4). Note:
         # `write_capable` is REQUIRED on every archetype regardless of version (fail-loud,
         # design D3 — no implicit default). A pre-existing v1 file that omits it must add
         # `write_capable` on migration; the version does NOT grandfather the field away.
-        "schema_version": {"type": "integer", "enum": [1, 2, 3, 4]},
+        "schema_version": {"type": "integer", "enum": [1, 2, 3, 4, 5]},
         # Host class of the machine serving the `local` provider. Optional:
         # absent means the GB10 defaults apply (DEFAULT_LOCAL_HOST_CLASS).
         "local_host_class": _LOCAL_HOST_CLASS_SCHEMA,
@@ -322,6 +331,17 @@ ARCHETYPES_SCHEMA: dict[str, Any] = {
                     "procedure_mode": {
                         "type": "string",
                         "enum": list(PROCEDURE_MODES),
+                    },
+                    # Optional principle ids (docs/principles/<id>.md). Each id's
+                    # bar is appended to the resolved prompt after the
+                    # procedure-mode sentence; an unknown id fails the load.
+                    "principles": {
+                        "type": "array",
+                        "items": {
+                            "type": "string",
+                            "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+                        },
+                        "uniqueItems": True,
                     },
                     "escalation": {
                         "type": ["object", "null"],
@@ -839,8 +859,9 @@ class ArchetypeConfig:
     """A named agent archetype from ``archetypes.yaml``.
 
     Bundles model preference, system prompt, optional complexity escalation
-    rules, and the procedure mode (one of :data:`PROCEDURE_MODES`; defaults
-    to :data:`DEFAULT_PROCEDURE_MODE` when the YAML omits it).
+    rules, the procedure mode (one of :data:`PROCEDURE_MODES`; defaults
+    to :data:`DEFAULT_PROCEDURE_MODE` when the YAML omits it), and the
+    principles the archetype carries, resolved to their bars at load time.
     """
 
     name: str
@@ -849,6 +870,7 @@ class ArchetypeConfig:
     write_capable: bool = False
     escalation: EscalationConfig | None = None
     procedure_mode: str = DEFAULT_PROCEDURE_MODE
+    principles: tuple[PrinciplePointer, ...] = ()
 
 
 @dataclass
@@ -2329,6 +2351,16 @@ def _parse_archetypes_file(
                 f"archetype {name!r} declares unknown procedure_mode "
                 f"{procedure_mode!r}; expected one of {', '.join(PROCEDURE_MODES)}"
             )
+        # Principle pointers (inject-citable-principle-files-into-archetype-
+        # prompts D4/D5). A roster without principles never touches the
+        # filesystem; an unknown id or an over-budget block fails the load.
+        try:
+            principles = resolve_principles(name, data.get("principles") or ())
+        except PrincipleLookupError as exc:
+            raise ValueError(str(exc)) from exc
+        violation = principles_block_violation(name, principles)
+        if violation is not None:
+            raise ValueError(violation)
         result[name] = ArchetypeConfig(
             name=name,
             model=data["model"],
@@ -2336,6 +2368,7 @@ def _parse_archetypes_file(
             write_capable=write_capable,
             escalation=esc_config,
             procedure_mode=procedure_mode,
+            principles=principles,
         )
 
     # Phase mapping (optional, schema_version=2). Validate archetype refs after
@@ -2865,8 +2898,11 @@ def _resolve_archetype_for_phase_static(
         archetype name, procedure mode, and a reasons trace. For a non-guided
         ``procedure_mode`` the archetype's ``system_prompt`` is returned with
         the mode's sentence from :data:`PROCEDURE_MODE_SENTENCES` appended
-        after one blank line (add-skill-audit D3). This is the only injection
-        point; ``guided`` returns the prompt unchanged.
+        after one blank line (add-skill-audit D3). An archetype with
+        ``principles`` then gets the principles block (id and bar per
+        principle) appended after one more blank line. This is the only
+        injection point; a ``guided`` archetype without principles returns the
+        prompt unchanged.
 
     Raises:
         KeyError: If *phase* is not present in ``phase_mapping``.
@@ -2951,6 +2987,13 @@ def _resolve_archetype_for_phase_static(
     sentence = PROCEDURE_MODE_SENTENCES.get(archetype.procedure_mode)
     if sentence is not None:
         system_prompt = system_prompt.rstrip("\n") + "\n\n" + sentence
+    # Principles block (inject-citable-principle-files-into-archetype-prompts
+    # D5): appended right after the procedure sentence and nowhere else, so
+    # adaptive routing, which copies this prompt, carries the same text. An
+    # archetype without principles resolves byte-identically.
+    block = principles_block(archetype.principles)
+    if block:
+        system_prompt = system_prompt.rstrip("\n") + "\n\n" + block
 
     return ResolvedArchetype(
         model=spec.model,

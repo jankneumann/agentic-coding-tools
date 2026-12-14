@@ -1959,6 +1959,15 @@ jobs:
       - name: Every enforcer fails on its recorded commit
         run: skills/.venv/bin/python scripts/prove_enforcer.py --all
 
+      - name: Principle files are well-formed
+        run: skills/.venv/bin/python scripts/principle_files.py check
+
+      - name: AGENTS.md principle index matches the files
+        run: skills/.venv/bin/python scripts/principle_files.py render --check
+
+      - name: Session-log principle citations name existing principles
+        run: skills/.venv/bin/python scripts/principle_files.py citations --all
+
   # The codebase-atlas renderer must keep working, and its view-model must stay
   # deterministic — that property is what makes `make atlas-check` meaningful.
   # The rendered HTML itself is gitignored, so it is never checked for drift here.

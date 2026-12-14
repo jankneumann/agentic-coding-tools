@@ -1,9 +1,9 @@
 {
   "schema_version": 6,
   "change_id": "inject-citable-principle-files-into-archetype-prompts",
-  "current_phase": "IMPLEMENT",
+  "current_phase": "SUBMIT_PR",
   "iteration": 0,
-  "total_iterations": 5,
+  "total_iterations": 9,
   "max_phase_iterations": 3,
   "findings_trend": [],
   "blocking_findings": [],
@@ -24,7 +24,7 @@
   ],
   "last_handoff_id": "inline-gatekeeper-1",
   "started_at": "2026-12-14T12:20:48.106476+00:00",
-  "phase_started_at": "2026-12-14T12:32:08.077272+00:00",
+  "phase_started_at": "2026-12-14T12:46:59.184561+00:00",
   "previous_phase": null,
   "escalation_reason": null,
   "val_review_enabled": false,
@@ -94,6 +94,11 @@
       "code": "audit_sink_failed",
       "detail": "coordinator health degraded (db unreachable); project-state submit returned capability_unavailable",
       "phase": "INIT"
+    },
+    {
+      "code": "single_vendor_review",
+      "phase": "IMPL_REVIEW",
+      "detail": "vendor=claude_code; check-vendors 1/2"
     }
   ]
 }

@@ -76,3 +76,88 @@ Refined the plan-roadmap scaffold for ri-06 into a full artifact set, building o
 
 ### Next Steps
 - IMPLEMENT
+
+---
+
+## Phase: Implementation (2026-12-14)
+
+**Agent**: claude_code | **Session**: session_017qfSLYuSiyd2b5URwLucoq
+
+### Decisions
+1. **Reuse ri-05's registry module instead of a second id grammar** `principle: subtract-before-you-add` — principle_files.py loads scripts/enforcement_registry.py for ID_RE, load_registry and rules_of, so a principle's rule link is validated against exactly the ids prove_enforcer knows.
+2. **Ship the checks as one CLI with drift guards, wired into the enforcement-proofs job** `principle: build-the-lever` — check, render --check and citations --all run in CI next to the rule-table guard; the AGENTS.md index is generated, never hand-edited.
+3. **Prove the injection tests observe behaviour by mutation** `architectural: agent-archetypes` `principle: test-behaviour-not-wiring` — Disabling the single `if block:` append made 12 of 25 archetype tests fail; the prompt assertions compare exact text, not that a helper was called.
+
+### Completed Work
+- docs/principles/: five seed files plus README; only test-behaviour-not-wiring links a rule (vacuous-worker-result-rejected)
+- scripts/principle_files.py: check, render [--check|--write], citations [--all|--phase|--transcript]
+- agent-coordinator/src/principle_pointers.py and agents_config.py: schema v5 `principles`, load-time resolution, 1200-char budget, one injection point after the procedure sentence
+- phase_record.py Decision.principles round-trips as `principle: <id>` spans; phase-record schema gains the optional property
+- Dockerfile copies docs/principles/ (build context is the repo root)
+
+### Next Steps
+- IMPL_ITERATE
+
+### Relevant Files
+- `scripts/principle_files.py` — Linter, index renderer, citation validator
+- `agent-coordinator/src/principle_pointers.py` — Prompt-side resolver and budget
+
+### Context
+Implemented the principle-file linter, AGENTS.md index, session-log citations and archetype injection test-first, in one sequential package (wp-main), inline because no sub-agent tool is exposed.
+
+---
+
+## Phase: Implementation Iteration 1 (2026-12-14)
+
+**Agent**: claude_code | **Session**: session_017qfSLYuSiyd2b5URwLucoq
+
+### Decisions
+1. **Leave existing formatting drift in ri-05's registry script alone** — ruff format would rewrite enforcement_registry.py too; that file is out of scope and ruff check (the CI gate) is clean on every changed file.
+
+### Completed Work
+- Fixed two E501 lines in test_archetype_principles.py and made principle_files.py executable (EXE001)
+- mypy clean on principle_pointers.py and agents_config.py under the coordinator's config
+- Confirmed the runner archetype test asserts the prompt still ends with the verbatim procedure sentence
+- Ran `citations --transcript` against this session's real transcript: it crashed on a JSON-schema `type` that is an object. Fixed the scan to accept only string types, added a regression test, and the re-run passes with all 3 citations read
+
+### Next Steps
+- IMPL_REVIEW
+
+### Context
+Self-review of the implementation diff; fixed lint findings, kept the tests behaviour-level.
+
+---
+
+## Phase: Implementation Review (2026-12-14)
+
+**Agent**: claude_code | **Session**: session_017qfSLYuSiyd2b5URwLucoq
+
+### Decisions
+1. **Converge on a single-vendor implementation review** — review_dispatcher --check-vendors found 1 of 2 required vendors; recorded as single_vendor_review. Checked acceptance outcomes 1-4 against tests: missing bar and unknown rule id rejected, prompt carries id and bar under budget, unknown cited id fails, AGENTS.md index generated.
+
+### Completed Work
+- No blocking findings; Docker COPY verified against the repo-root build context in ci.yml, docker-compose and railway.toml
+
+### Next Steps
+- VALIDATE
+
+### Context
+Single-vendor review (claude_code only dispatchable); no blocking findings.
+
+---
+
+## Phase: Validation (2026-12-14)
+
+**Agent**: claude_code | **Session**: session_017qfSLYuSiyd2b5URwLucoq
+
+### Completed Work
+- skills: principles, phase-record-compaction, session-log, enforcement, openspec_paths, ci_coverage suites: 2437 passed
+- agent-coordinator: archetype principles 25 passed; archetype/agents_config/phase-resolution/routing/docker suites 505 passed
+- ruff check clean; openspec validate --strict valid; enforcement_registry check and render --check OK; principle_files check/render --check/citations --all OK; make decisions output committed
+
+### Next Steps
+- SUBMIT_PR
+
+### Context
+Local validation passed.
+

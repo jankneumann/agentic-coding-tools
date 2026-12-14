@@ -109,6 +109,15 @@
           "description": "Reference to a prior decision being reversed. Format: '<change-id>#D<n>' or '<change-id>#<phase-slug>/D<n>'. Renders as `supersedes: <ref>` inline span.",
           "pattern": "^[a-z0-9-]+#([a-z-]+/)?D[0-9]+$",
           "default": null
+        },
+        "principles": {
+          "type": "array",
+          "description": "Principle ids (docs/principles/<id>.md) this decision cites. Each renders as a `principle: <id>` inline span. Omitted when empty. Validated by scripts/principle_files.py citations.",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+          },
+          "uniqueItems": true
         }
       }
     },

@@ -146,6 +146,9 @@ testpaths = [
     # generated AGENTS.md table, waiver guard and prove_enforcer self-tests.
     # Proving the real seeded rules needs full history: enforcement-proofs job.
     "tests/enforcement",
+    # Principle files (scripts/principle_files.py): format, AGENTS.md index,
+    # session-log citations and the phase_record principles round trip.
+    "tests/principles",
     # vision: content invariants plus the localization guards that keep the
     # upstream-adapted evidence ladder and verdict channel from regressing on a
     # future upstream sync.
