@@ -1,9 +1,9 @@
 {
   "schema_version": 6,
   "change_id": "apply-arena-discipline-to-prototype-feature",
-  "current_phase": "PLAN",
+  "current_phase": "SUBMIT_PR",
   "iteration": 0,
-  "total_iterations": 2,
+  "total_iterations": 9,
   "max_phase_iterations": 3,
   "findings_trend": [],
   "blocking_findings": [],
@@ -24,7 +24,7 @@
   ],
   "last_handoff_id": "inline-gatekeeper-20261214",
   "started_at": "2026-12-14T12:19:56.388153+00:00",
-  "phase_started_at": "2026-12-14T12:20:41.986849+00:00",
+  "phase_started_at": "2026-12-14T12:49:00.463125+00:00",
   "previous_phase": null,
   "escalation_reason": null,
   "val_review_enabled": false,
@@ -74,6 +74,25 @@
       "phase": "PLAN",
       "recorded_at": "2026-12-14T12:29:15.889144+00:00",
       "note": "Operator approved the ri-10 wave at roadmap altitude; relayed-gate-answer found no per-gate decision on the roadmap branch (exit 2)"
+    },
+    {
+      "gate": "pr_creation",
+      "outcome": "proceed",
+      "resolution": "auto",
+      "authorizing_disposition": "auto",
+      "reason": "gate 'pr_creation' auto-approved by trust posture",
+      "approval_id": null,
+      "default_action": null,
+      "posture_present": true,
+      "notified": null,
+      "timeout_seconds": null,
+      "provenance": {
+        "source": "posture",
+        "posture_digest": "e8262346bb6004a61154ca0832650ed5ec4fa6a4d9b5cde30302333c0f067a24"
+      },
+      "disposition": "auto",
+      "phase": "SUBMIT_PR",
+      "recorded_at": "2026-12-14T12:49:04.074721+00:00"
     }
   ],
   "pending_gate": null,
@@ -94,6 +113,51 @@
       "code": "handoff_local_fallback",
       "phase": "PLAN",
       "detail": "coordinator handoff write failed (trust_resolution_failed); handoffs written locally"
+    },
+    {
+      "code": "phase_fallback_inline",
+      "phase": "PLAN_ITERATE",
+      "detail": "no sub-agent dispatch tool in this harness; phase ran inline"
+    },
+    {
+      "code": "phase_fallback_inline",
+      "phase": "PLAN_REVIEW",
+      "detail": "one review lane (claude_code); inline author self-review stood in for multi-vendor convergence"
+    },
+    {
+      "code": "phase_fallback_inline",
+      "phase": "IMPLEMENT",
+      "detail": "no sub-agent dispatch adapter available in this worker; implemented inline, sequential tier (coordinator degraded)"
+    },
+    {
+      "code": "phase_fallback_inline",
+      "phase": "IMPL_ITERATE",
+      "detail": "self-review iteration ran inline; no dispatch adapter"
+    },
+    {
+      "code": "review_skipped",
+      "phase": "IMPL_REVIEW",
+      "detail": "fewer than 2 dispatchable review lanes (only claude_code); multi-vendor implementation review skipped"
+    },
+    {
+      "code": "handoff_local_fallback",
+      "phase": "IMPLEMENT",
+      "detail": "coordinator handoff write failed (trust_resolution_failed); implementation handoff written locally"
+    },
+    {
+      "code": "phase_fallback_inline",
+      "phase": "VALIDATE",
+      "detail": "validation ran inline; no dispatch adapter"
+    },
+    {
+      "code": "handoff_local_fallback",
+      "phase": "VALIDATE",
+      "detail": "coordinator handoff write failed (trust_resolution_failed); validation handoff written locally"
+    },
+    {
+      "code": "audit_sink_failed",
+      "phase": "SUBMIT_PR",
+      "detail": "audit sink reported failure for auto-approved pr_creation gate"
     }
   ]
 }

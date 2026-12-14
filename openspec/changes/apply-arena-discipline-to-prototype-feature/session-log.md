@@ -35,3 +35,30 @@ No sub-agent dispatch tool is exposed in this harness, so every dispatching phas
 ### Context
 Refined the preliminary sketches into a code-enforced arena on the existing prototype-feature, parallel-infrastructure and iterate-on-plan modules. Spec delta moved from the roadmap-named capability to skill-workflow, where the prototype requirements already live. PLAN_REVIEW is skipped (review_skipped): the vendor probe found one dispatchable lane, below the quorum of two.
 
+---
+
+## Phase: Implementation (2026-12-14)
+
+**Agent**: claude_code | **Session**: N/A
+
+### Decisions
+1. **Prompts are rendered by code, not copied from SKILL prose** — render_variant_prompt plus assert_prompt_hides_rubric make outcome 1 testable; SKILL step 4 calls the renderer and a test pins that.
+2. **Held-out set sealed under the git common dir** — The common dir sits outside every variant worktree, so no variant can read the checks; a digest detects tampering before scoring.
+3. **Aspect picks on non-winners count toward the graft cap** — A pick on a non-winning variant's aspect is a graft whether or not it was named; counting both closes the bypass and dedupes a named part with the same aspect.
+4. **Legacy findings files load with a low arena-unrecorded finding** — Existing prototype-findings.md files keep working; their findings are otherwise unchanged.
+
+### Alternatives Considered
+- Judge verdict shown to the human before the pick: rejected because rejected: the SKILL withholds it until the human pick is recorded, to avoid anchoring
+
+### Context
+Implemented sections 1-9 test-first with synthetic fixtures. Implement and self-review iteration ran inline (phase_fallback_inline): no dispatch adapter. IMPL_REVIEW skipped (review_skipped): one review lane.
+
+---
+
+## Phase: Validation (2026-12-14)
+
+**Agent**: claude_code | **Session**: N/A
+
+### Context
+Validation ran inline. 3019 passed in the touched trees; the 2 failures are pre-existing and unrelated. ruff clean; openspec validate --strict passes. validation-report.md maps every spec scenario to a test.
+
