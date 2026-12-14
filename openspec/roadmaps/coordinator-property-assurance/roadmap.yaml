@@ -1,0 +1,188 @@
+schema_version: 1
+roadmap_id: coordinator-property-assurance
+source_proposal: openspec/roadmaps/coordinator-property-assurance/proposal.md
+status: planning
+policy:
+  default_action: wait_if_budget_exceeded
+  max_switch_attempts_per_item: 2
+items:
+- item_id: ri-01
+  title: Add model-based coordinator state-machine tests
+  status: candidate
+  priority: 1
+  effort: L
+  depends_on: []
+  description: Add Hypothesis RuleBasedStateMachine tests that drive the real LockService
+    and WorkQueueService against Postgres and compare every result and the database
+    rows with a reference model, plus multi-connection concurrency tests and a checked-in
+    mapping to formal/coordination.tla. The existing model-only files are relabelled,
+    the shared model moves to one test-support module, and the roadmap's single fault-report
+    format and location is defined here (reusing the evidence-ledger skill where it
+    fits) because this is the first item that can surface a defect.
+  rationale: The current property suites import nothing from src, so a defect in the
+    acquire_lock or claim_task SQL cannot fail them. This closes the largest gap named
+    in the proposal and gives the catalog, the mutation check and the fault harness
+    a real workload to point at.
+  change_id: add-model-based-coordinator-state-machine-tests
+  acceptance_outcomes:
+  - A state-machine test imports LockService and WorkQueueService from src and fails
+    when the holder check in the acquire_lock SQL function is removed in a scratch
+    database.
+  - After every rule, an invariant asserts that the file_locks and work_queue rows
+    equal the reference model's state, comparing values and not only types.
+  - Concurrent tests show that N simultaneous acquires of one path yield exactly one
+    holder, and N simultaneous claims of one task yield exactly one claimant.
+  - A checked-in table maps each state-machine rule and invariant (acquire, release,
+    claim, complete, cancel, lock expiry) to its counterpart in formal/coordination.tla,
+    and a test fails when a TLA+ invariant has no counterpart.
+  - The unit job (pytest -m "not e2e and not integration") still runs without a database,
+    and the new tests run in the existing test-integration job under a default profile.
+- item_id: ri-02
+  title: Add coordinator property catalog
+  status: candidate
+  priority: 2
+  effort: M
+  depends_on:
+  - ri-01
+  description: Write a catalog of lock and work-queue properties, each with an identifier,
+    a type (safety, liveness or reachability), the code and SQL it rests on, a test
+    status, and its own evidence file, together with an open-questions list, regression
+    properties from closed coordinator bugs, and a coverage-balance evaluation. A
+    validator enforces the catalog's shape and its links to tests.
+  rationale: Today six properties sit in a docstring and three invariants in the TLA+
+    file, all safety, with no recorded evidence. The catalog states what should hold,
+    including liveness and reachability, and is the index the mutation check and fault
+    harness read from; its coverage column is filled in from the model-based tests.
+  change_id: add-coordinator-property-catalog
+  acceptance_outcomes:
+  - The catalog holds at least fifteen properties for locks and the work queue, with
+    at least three liveness and three reachability properties.
+  - Every property has an evidence file that cites the specific file and line, or
+    SQL function, that enforces it.
+  - A validator fails when a property lacks a type, an evidence file, or a test status,
+    and when a test names a property identifier that is not in the catalog.
+  - Each property covered by the model-based state-machine tests names the test that
+    covers it, and uncovered properties are listed as gaps.
+  - An open-questions list and a coverage evaluation across the seven discovery focuses
+    (data integrity, concurrency, failure recovery, lifecycle transitions, idempotency,
+    security boundaries, resource boundaries) are checked in alongside the catalog.
+- item_id: ri-03
+  title: Add property-test review discipline to skills
+  status: candidate
+  priority: 4
+  effort: L
+  depends_on: []
+  description: Adapt the method of the hegel and hegel-review skills into this repository's
+    own skills as a property-testing reference file and a review checklist, keeping
+    Hypothesis as the engine. Add an adversarial derivation step in which a single
+    reviewer agent receives the implementation and its contract but not the tests,
+    and the difference from the tested property set becomes review findings.
+  rationale: Current generators draw from three keys and three agents, oracles assert
+    only types, no property tests the reject direction, and nobody other than the
+    author reviews the properties. Putting the discipline into the skills makes every
+    later property test in this roadmap and beyond reviewable against one checklist.
+  change_id: add-property-test-review-discipline-to-skills
+  acceptance_outcomes:
+  - The test-driven-development skill links to a property-testing reference file,
+    and its SKILL.md does not grow in line count.
+  - The parallel-review-implementation skill applies the checklist when a diff adds
+    or changes Hypothesis tests, and its findings validate against review-findings.schema.json.
+  - A fixture test using a three-value sampled_from generator and a type-only assertion
+    yields a narrowed-generator finding and a weak-oracle finding.
+  - The adversarial reviewer's prompt, as built by the dispatcher, contains the implementation
+    and contract and none of the test files.
+  - Text adapted from hegeldev/hegel-skill carries its MIT attribution and licence
+    notice.
+- item_id: ri-04
+  title: Add per-property SQL mutation check
+  status: candidate
+  priority: 3
+  effort: M
+  depends_on:
+  - ri-01
+  - ri-02
+  description: Add a SQL-mutant backend behind the MutationRunner protocol in packages/test-oracle-audit
+    that applies a hand-written patch to a function in a scratch database, runs the
+    named tests, and restores the original. For each catalogued property one targeted
+    mutant breaks the code its evidence file cites, producing a property-by-mutant
+    table; a property whose mutant survives is reported as vacuous and written up
+    as a fault report.
+  rationale: Nothing currently shows that a property can fail, and the existing AST
+    and mutmut backends cannot mutate the SQL the properties rest on. This needs the
+    model-based tests (tests that run real code) and the catalog (which says what
+    each property's evidence is). It is distinct from the replay-suite mutation-score
+    guardrail in the skill-rightsizing roadmap.
+  change_id: add-per-property-sql-mutation-check
+  acceptance_outcomes:
+  - A SQL-mutant backend satisfies the MutationRunner protocol, and its probe returns
+    false when no scratch database is reachable.
+  - Every catalog property marked as tested has at least one mutant, and the run fails
+    when one has none.
+  - Run against the pre-existing model-only suites, the holder-check mutant survives;
+    run against the model-based state-machine tests, it is detected.
+  - The scratch database is left with the original function definitions after a run,
+    including a run that is interrupted.
+  - The backend refuses to apply a mutant to any database the run did not create,
+    and a test shows it refusing a DSN for coord.rotkohl.ai and for the developer
+    database on port 54322.
+- item_id: ri-05
+  title: Add fault-injection harness
+  status: candidate
+  priority: 5
+  effort: L
+  depends_on:
+  - ri-01
+  - ri-02
+  - ri-04
+  description: Run the model-based workload under scripted, seeded faults in a container
+    stack created for the run and destroyed after it. Faults are database clock skew,
+    connection drop and delay between coordinator and database, the coordinator process
+    stopped between a claim and its completion, and a database restart during a transaction.
+    The harness checks the catalog's safety properties continuously and its liveness
+    properties once faults stop, and writes one fault report per issue without fixing
+    what it finds.
+  rationale: No test today skews the clock against a lock TTL, drops the database
+    connection, or stops an agent between claim and complete. The harness reuses the
+    model-based workload and the catalog's liveness properties, and its acceptance
+    uses a mutant from the per-property mutation check.
+  change_id: add-fault-injection-harness
+  acceptance_outcomes:
+  - The harness refuses to start unless the database host is one it created for the
+    run, and a test shows it refusing a DSN for coord.rotkohl.ai and for the developer
+    database on port 54322.
+  - Each of the four fault types has a test showing that the fault took effect, for
+    example that the database's NOW() moved by the configured skew.
+  - A run with a fixed seed produces the same fault schedule twice.
+  - With a holder-check mutant applied, a faulted run writes a fault report naming
+    the lock-exclusivity property, with the seed and the fault schedule.
+  - The harness runs on demand and on a schedule, and is not part of the per-push
+    CI jobs.
+- item_id: ri-06
+  title: Add kanban-viz UI property tests
+  status: candidate
+  priority: 6
+  effort: M
+  depends_on: []
+  description: Add Bombadil property tests for apps/kanban-viz that drive the page
+    with generated actions and check TypeScript specifications covering no uncaught
+    exception or console error, each task in exactly one column, counts equal to cards
+    shown, and filters never showing a non-matching card. Bombadil is a pinned dev
+    dependency of the app, and a thin repository skill points to the guides shipped
+    in the binary instead of copying them. Failures are written in the roadmap's shared
+    fault-report format.
+  rationale: apps/kanban-viz is the only user interface in the repository and has
+    component tests only. This extends property assurance to the UI; it is independent
+    of the other items and has the lowest priority.
+  change_id: add-kanban-viz-ui-property-tests
+  acceptance_outcomes:
+  - apps/kanban-viz has a Bombadil specification with at least four properties and
+    a script that runs it against the app served with fixture data.
+  - A deliberately introduced defect, a card rendered in two columns, is caught by
+    the run.
+  - A failing run writes a fault report containing the action sequence that reproduces
+    it.
+  - The run is on demand and scheduled, and does not block per-push CI.
+  - Bombadil is a pinned dev dependency of apps/kanban-viz, and a repository skill
+    under skills/ points to the bombadil skill show commands without copying the guide
+    text.
+updated_at: '2026-12-14T07:48:00.640535+00:00'
