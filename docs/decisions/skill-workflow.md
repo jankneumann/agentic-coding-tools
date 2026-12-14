@@ -5,6 +5,28 @@
 
 ---
 
+## 2026-12-14 — apply-arena-discipline-to-prototype-feature
+
+### Phase: Plan
+
+**Enforce the arena in code, not prose** — The rubric guard, held-out ordering, graft cap and divergence are Python checks with tests, so acceptance outcomes 1-4 are verifiable without running the real fan-out.
+
+- Status: `active`
+- Source: [openspec/changes/apply-arena-discipline-to-prototype-feature/session-log.md](/openspec/changes/apply-arena-discipline-to-prototype-feature/session-log.md) (D2)
+
+---
+
+## 2026-12-14 — apply-arena-discipline-to-prototype-feature
+
+### Phase: Plan
+
+**Graft cap lives in synthesize_variants** — Convergence is the step every consumer passes through; the findings writer repeats the check so an over-limit selection is never written.
+
+- Status: `active`
+- Source: [openspec/changes/apply-arena-discipline-to-prototype-feature/session-log.md](/openspec/changes/apply-arena-discipline-to-prototype-feature/session-log.md) (D3)
+
+---
+
 ## 2026-12-10 — audit-decision-trails-cross-model-against-the-transcript
 
 ### Phase: Plan
