@@ -1,0 +1,112 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://rotkohl.ai/schemas/arena-record.v1.schema.json",
+  "title": "ArenaRecord",
+  "description": "Selection record written beside the variant descriptors in prototype-findings.md: hidden rubric, held-out results, optional cross-family judge verdict, the human pick with at most two grafts, and the divergence check.",
+  "type": "object",
+  "required": ["record", "rubric", "held_out", "judge", "human_pick", "divergence"],
+  "additionalProperties": false,
+  "properties": {
+    "record": { "const": "arena" },
+    "rubric": {
+      "type": "object",
+      "required": ["visibility"],
+      "additionalProperties": false,
+      "properties": {
+        "visibility": { "const": "hidden" }
+      }
+    },
+    "held_out": {
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "required": ["sha256", "sealed_at", "scored_at", "check_ids", "results"],
+          "additionalProperties": false,
+          "properties": {
+            "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+            "sealed_at": { "type": "string", "minLength": 1 },
+            "scored_at": { "type": "string", "minLength": 1 },
+            "check_ids": {
+              "type": "array",
+              "minItems": 1,
+              "items": { "type": "string", "minLength": 1 }
+            },
+            "results": {
+              "type": "object",
+              "propertyNames": { "pattern": "^v[1-9][0-9]*$" },
+              "additionalProperties": {
+                "type": "object",
+                "required": ["passed", "total", "failed"],
+                "additionalProperties": false,
+                "properties": {
+                  "passed": { "type": "integer", "minimum": 0 },
+                  "total": { "type": "integer", "minimum": 0 },
+                  "failed": { "type": "array", "items": { "type": "string" } }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "judge": {
+      "type": "object",
+      "required": ["status"],
+      "additionalProperties": false,
+      "properties": {
+        "status": { "enum": ["disabled", "unavailable", "recorded", "invalid"] },
+        "vendor": { "type": ["string", "null"] },
+        "model": { "type": ["string", "null"] },
+        "tier": { "type": ["string", "null"] },
+        "family": { "type": ["string", "null"] },
+        "independence": { "type": ["object", "null"] },
+        "recommendation": {
+          "oneOf": [
+            { "type": "null" },
+            { "type": "string", "pattern": "^v[1-9][0-9]*$" }
+          ]
+        },
+        "rationale": { "type": ["string", "null"] },
+        "reason": { "type": ["string", "null"] }
+      }
+    },
+    "human_pick": {
+      "type": "object",
+      "required": ["winner", "grafts", "picked_by"],
+      "additionalProperties": false,
+      "properties": {
+        "winner": { "type": "string", "pattern": "^v[1-9][0-9]*$" },
+        "grafts": {
+          "type": "array",
+          "maxItems": 2,
+          "items": {
+            "type": "object",
+            "required": ["variant_id", "part"],
+            "additionalProperties": false,
+            "properties": {
+              "variant_id": { "type": "string", "pattern": "^v[1-9][0-9]*$" },
+              "part": { "type": "string", "minLength": 1 }
+            }
+          }
+        },
+        "picked_by": { "const": "human" }
+      }
+    },
+    "divergence": {
+      "type": "object",
+      "required": ["metric", "threshold", "score", "changed_paths"],
+      "additionalProperties": false,
+      "properties": {
+        "metric": { "const": "mean-pairwise-jaccard" },
+        "threshold": { "type": "number", "minimum": 0, "maximum": 1 },
+        "score": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+        "changed_paths": {
+          "type": "object",
+          "propertyNames": { "pattern": "^v[1-9][0-9]*$" },
+          "additionalProperties": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    }
+  }
+}

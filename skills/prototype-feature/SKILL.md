@@ -22,6 +22,19 @@ This skill is the **divergence stage on the generation side of the approval gate
 
 - `--variants N` — number of competing skeletons to dispatch. Default `3`. Bounded `2 ≤ N ≤ 6`. Out-of-range values fail fast.
 - `--angles "a,b,c"` — comma-separated angle prompts (default `simplest,extensible,pragmatic` per D5). The count of angles MUST equal `--variants` exactly. When `--variants ≠ 3` and `--angles` is omitted, the skill fails fast (silent guessing of fewer-than-3 angles is ambiguous).
+- `--held-out-checks <file>` — a JSON list of `{id, description, command}` checks (command is an argv list, run without a shell). The set is sealed outside every worktree before dispatch, never shown to a variant, and scored only after every variant has finished (step 5b). Omitted → the arena record carries `held_out: null`.
+- `--judge` — enable the optional cross-family judge (step 6b). Its model family is resolved from `archetypes.yaml` tiers and must differ from every variant's under the shared `model_independence` rule; its recommendation is advisory and recorded beside the human pick. Off by default.
+- `--divergence-threshold F` — mean pairwise Jaccard distance of the variants' changed paths above which convergence emits `convergence.reframe`. Default `0.7`; must be in `[0, 1]`.
+
+## Arena Discipline
+
+The variants compete under arena rules (change `apply-arena-discipline-to-prototype-feature`):
+
+- **Hidden rubric** — the variant prompt is rendered by `render_variant_prompt`, which refuses any text that names how variants are judged. Scoring itself is unchanged (step 5).
+- **Held-out checks** — sealed before dispatch, verified unseen, scored after all variants are terminal.
+- **The pick stays human** — an optional judge from a different model family recommends; the operator decides. The judge's verdict is withheld until the human pick is recorded.
+- **Bounded grafting** — one winner plus at most **two** parts from non-winning variants (`MAX_GRAFTS = 2`), enforced in `synthesize_variants` and re-checked before the findings file is written.
+- **Divergence** — a breach of `--divergence-threshold` emits a `convergence.reframe` finding that `/iterate-on-plan --prototype-context` consumes.
 
 ## Prerequisites
 
@@ -94,41 +107,63 @@ Variant agents NEVER write to the feature branch or to each other's branches —
 
 **Spec scenarios covered**: `PrototypeFeatureSkill.isolated-worktree-per-variant`.
 
+### 3a. Seal the held-out check set (only with `--held-out-checks`)
+
+Seal the checks in the shared git directory — inside no worktree, so no variant branch can commit or diff it — before anything is dispatched:
+
+```python
+import subprocess
+from pathlib import Path
+from held_out import load_checks, seal_check_set
+
+common = Path(subprocess.check_output(["git", "rev-parse", "--git-common-dir"], text=True).strip())
+SEALED = None
+if args.held_out_checks:
+    SEALED = seal_check_set(
+        load_checks(Path(args.held_out_checks)),
+        common.resolve() / "prototype-holdout" / CHANGE_ID,
+    )
+```
+
+`seal_check_set` refuses an empty set or duplicate ids and records the `checks.json` digest. Do not paste the checks, their ids or the holdout path into any prompt, message or file a variant can read.
+
 ### 4. Dispatch variant agents in parallel
 
-For each variant, dispatch a Task() agent rooted in its worktree:
+Render every variant prompt with `render_variant_prompt` — never inline a prompt here. The renderer states the angle, the context, the goal and the constraints, and raises `RubricLeak` if the text (including operator `--angles` text or the single-vendor style nudge) names how variants are judged. When a check set was sealed in step 3a, `verify_unseen` runs on the rendered prompts and worktree paths before the first dispatch and raises `HeldOutLeak` on any exposure.
+
+```python
+import yaml
+from dispatch_variants import render_variant_prompt
+from held_out import verify_unseen
+
+defaults = yaml.safe_load(Path("<skill-base-dir>/angles.yaml").read_text())["defaults"]
+ANGLE_PROMPTS = {a["id"]: a["prompt"] for a in defaults}
+
+prompts = {
+    spec.variant_id: render_variant_prompt(
+        spec,
+        CHANGE_ID,
+        ANGLE_PROMPTS.get(spec.angle, spec.angle),
+        variation=style_nudges.get(spec.variant_id) if assignment.fallback else None,
+    )
+    for spec in plan.variants
+}
+if SEALED is not None:
+    verify_unseen(SEALED, prompts, [Path(spec.worktree_relpath) for spec in plan.variants])
+```
+
+Then dispatch one Task() agent per variant, rooted in its worktree, passing the rendered prompt unchanged:
 
 ```
 Task(
   subagent_type="general-purpose",
   description=f"Variant {variant_id}: {angle} angle",
-  prompt=f"""You are variant {variant_id} for OpenSpec change {change_id}.
-
-## Angle (your design value)
-{angle_prompt_from_angles_yaml}
-
-## Context
-- proposal.md, design.md, specs/, tasks.md from the approved proposal
-- worktree: {worktree_relpath}
-- branch: {branch}  (you commit here; never touch other branches)
-
-## Goal
-Produce a *working skeleton* that demonstrates how your angle would
-shape the implementation. Skeletons need not be feature-complete — they
-must compile/run cheaply enough that ``/validate-feature --phase smoke,spec``
-can score them.
-
-## Constraints
-- Do not modify openspec/changes/{change_id}/ — the proposal is fixed.
-- Commit incrementally with conventional messages.
-- Stop after producing the skeleton; do NOT iterate based on test failures
-  unless the failure is a syntactic mistake in your own code.
-""",
+  prompt=prompts[variant_id],
   run_in_background=True,
 )
 ```
 
-Wait for all N agents to complete (or report failure). Failures are recorded, not raised — D7 says even a partially-failed dispatch should still feed pick-and-choose with the surviving variants.
+Wait for all N agents to complete (or report failure) and record each variant's status as `finished` or `failed`. Failures are recorded, not raised — D7 says even a partially-failed dispatch should still feed pick-and-choose with the surviving variants.
 
 ### 5. Score each variant via /validate-feature smoke + spec
 
@@ -142,6 +177,33 @@ cd .git-worktrees/${CHANGE_ID}/${VARIANT_ID}
 Capture the per-phase `pass`/`fail` and the `covered`/`total`/`missing` numbers. A failed smoke phase IS a valid scoring outcome — record it and continue.
 
 **Spec scenarios covered**: `VariantScoring.smoke-and-spec`, `skeleton-fails-to-deploy`.
+
+### 5b. Score the held-out checks (only when a set was sealed)
+
+Only after **every** variant is terminal (`finished` or `failed`):
+
+```python
+from held_out import score_held_out, held_out_record
+
+scored = score_held_out(
+    SEALED,
+    variant_status,                       # {variant_id: "finished" | "failed"}
+    {spec.variant_id: Path(spec.worktree_relpath) for spec in plan.variants},
+)
+HELD_OUT = held_out_record(SEALED, scored)
+```
+
+`score_held_out` raises `HeldOutOrderError` if any variant is still running and `HeldOutTampered` if `checks.json` changed since sealing. A failed variant scores `0/total` without running anything. Each variant's `{passed, total, failed}` goes onto its descriptor (`held_out=`) in step 7.
+
+### 5c. Collect changed paths for the divergence check
+
+```python
+from collect_outcomes import changed_paths
+
+paths_by_variant = {
+    spec.variant_id: changed_paths(spec.branch, "main") for spec in plan.variants
+}
+```
 
 ### 6. Gather human pick-and-choose feedback
 
@@ -175,7 +237,34 @@ human_picks = {
 
 Optionally collect a free-form `synthesis_hint` per variant (e.g. "prefer v1 data model but steal v3 test naming") — this carries forward into `synthesis_notes` in the synthesis plan.
 
+Then ask for the **winner** (one variant id, the base the plan converges on) and up to **two** named grafts from non-winning variants (`{variant_id, part}`; a part may be an aspect name or a short named piece such as `retry policy`). Non-winner aspect picks above count toward the same cap. Record it as:
+
+```python
+HUMAN_PICK = {"winner": winner_id, "grafts": named_grafts, "picked_by": "human"}
+```
+
+If the selection takes more than two parts from non-winners, `build_arena_record` raises `GraftLimitExceeded` in step 7 before anything is written; re-ask the operator to pick a different winner or drop grafts.
+
 **Spec scenarios covered**: `PrototypeFindingsArtifact.human-pick-and-choose`.
+
+### 6b. Cross-family judge (only with `--judge`)
+
+```python
+from judge import variant_identity, select_judge, render_judge_prompt, parse_judge_verdict, judge_record
+
+identities = [variant_identity(assignment.per_variant[s.variant_id]) for s in plan.variants]
+selection = select_judge(identities, available=healthy)
+verdict = None
+if selection["status"] == "selected":
+    reply = dispatch_to(selection["vendor"], selection["model"],
+                        render_judge_prompt(CHANGE_ID, [s.variant_id for s in plan.variants]))
+    verdict = parse_judge_verdict(reply, [s.variant_id for s in plan.variants])
+JUDGE = judge_record(selection, verdict)
+```
+
+- The judge's model is resolved from `archetypes.yaml` tiers (`reviewer` archetype) and its family must differ from every variant's (`shared/model_independence.py`). When no independent judge is available — or a variant's family cannot be determined — the judge does not run and the record says `unavailable` with the reason. Never substitute a same-family judge.
+- Run the judge after step 6's pick is recorded, or keep its verdict hidden from the operator until then. The verdict never changes `HUMAN_PICK`.
+- Without `--judge`, `JUDGE = None` and the record says `disabled`.
 
 ### 7. Build descriptors and write prototype-findings.md
 
@@ -194,18 +283,32 @@ descriptors = [
         human_picks=human_picks_by_variant[spec.variant_id],
         vendor_fallback=assignment.fallback,
         synthesis_hint=hints_by_variant.get(spec.variant_id),
+        model=variant_identity(assignment.per_variant[spec.variant_id])["model"],
+        held_out=scored["results"].get(spec.variant_id) if SEALED else None,
     )
     for spec in plan.variants
 ]
+arena = build_arena_record(
+    descriptors=descriptors,
+    human_pick=HUMAN_PICK,
+    changed_paths_by_variant=paths_by_variant,
+    held_out=HELD_OUT if SEALED else None,
+    judge=JUDGE,
+    divergence_threshold=float(args.divergence_threshold or 0.7),
+)
 write_findings_file(
     change_dir=Path("openspec/changes") / CHANGE_ID,
     descriptors=descriptors,
+    arena=arena,
 )
 ```
+
+(`build_arena_record` comes from `collect_outcomes`; `variant_identity` from `judge`.)
 
 The output file `openspec/changes/<change-id>/prototype-findings.md` carries:
 - A human-readable section per variant (angle, vendor, branch, scores, picks)
 - A fenced JSON block per variant conforming to `contracts/schemas/variant-descriptor.schema.json` for machine consumption by `/iterate-on-plan --prototype-context`
+- A `## Selection` section: a two-column table — **Human pick (decides)** and **Judge recommendation (advisory)** — the divergence score against its threshold, held-out results, and a fenced JSON arena record (`"record": "arena"`, `contracts/schemas/arena-record.schema.json`)
 
 **Spec scenarios covered**: `PrototypeFindingsArtifact.findings-artifact-produced`.
 
@@ -217,13 +320,14 @@ Print the next-step pointer:
 Next: /iterate-on-plan <change-id> --prototype-context <change-id>
 ```
 
-`/iterate-on-plan --prototype-context` reads `prototype-findings.md`, loads each variant's branch diff against `main`, and emits `convergence.*` findings to refine `design.md` and `tasks.md` before `/implement-feature` runs.
+`/iterate-on-plan --prototype-context` reads `prototype-findings.md`, loads each variant's branch diff against `main`, and emits `convergence.*` findings to refine `design.md` and `tasks.md` before `/implement-feature` runs. With an arena record it re-checks the graft cap (fail closed), sources aspects from the human winner, emits `convergence.graft-<vid>-<part>` per named graft, and emits `convergence.reframe` when divergence exceeds the threshold; a legacy file without one gets a low `convergence.arena-unrecorded` finding.
 
 The `prototype/<change-id>/v*` branches and worktrees are kept (auto-pinned) until `/cleanup-feature` deletes them as part of feature cleanup (per D4).
 
 ## Outputs
 
-- `openspec/changes/<change-id>/prototype-findings.md` — single source of truth for variant outcomes + human picks
+- `openspec/changes/<change-id>/prototype-findings.md` — single source of truth for variant outcomes, human picks and the arena record
+- `$(git rev-parse --git-common-dir)/prototype-holdout/<change-id>/checks.json` — the sealed held-out set (only with `--held-out-checks`; outside every worktree)
 - `prototype/<change-id>/v<n>` branches (one per variant)
 - `.git-worktrees/<change-id>/v<n>/` worktrees (auto-pinned, kept for `/cleanup-feature`)
 
@@ -233,3 +337,8 @@ The `prototype/<change-id>/v*` branches and worktrees are kept (auto-pinned) unt
 - **Zero vendors available** → fail fast; never silently dispatch to nothing.
 - **One variant fails to commit a skeleton** → recorded with `automated_scores.smoke.pass=False` and excluded from `assignment.per_variant` rendering, but the surviving variants still proceed to scoring + human pick-and-choose. Synthesis runs on whoever made it.
 - **Operator declines pick-and-choose** → no findings file is written; existing prototype branches remain (cleanup will remove them at feature close).
+- **Variant prompt names the rubric** (e.g. an `--angles` value mentioning how variants are judged) → `RubricLeak` before any dispatch.
+- **Held-out set exposed** (in a prompt or inside a variant worktree) → `HeldOutLeak` before any dispatch. **Scored too early** → `HeldOutOrderError`. **Changed after sealing** → `HeldOutTampered`; no held-out results are recorded.
+- **More than two grafts** → `GraftLimitExceeded`; nothing is written. A hand-edited findings file with excess grafts fails closed in `/iterate-on-plan --prototype-context`.
+- **No independent judge available** → judge recorded as `unavailable` with the reason; the run continues on the human pick alone. A malformed judge reply is recorded as `invalid`, never raised.
+- **Non-human pick** (`picked_by` other than `human`) → `ValueError`; the judge can never be the one that picks.

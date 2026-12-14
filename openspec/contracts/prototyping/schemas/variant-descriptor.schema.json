@@ -27,7 +27,12 @@
     "vendor": {
       "type": "string",
       "minLength": 1,
-      "description": "Model identifier that produced this variant (e.g. 'claude-opus-4-6', 'gpt-5-codex', 'gemini-2.5-pro'). Records what actually ran, including fallback."
+      "description": "Vendor (harness) that produced this variant. Records what actually ran, including fallback."
+    },
+    "model": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Optional model the variant ran on, resolved from its archetype tier in archetypes.yaml. Used to decide the judge's model family."
     },
     "vendor_fallback": {
       "type": "boolean",
@@ -73,6 +78,21 @@
               "type": "array",
               "items": { "type": "string" },
               "description": "Scenario identifiers not covered by this skeleton."
+            }
+          }
+        },
+        "held_out": {
+          "type": "object",
+          "required": ["passed", "total", "failed"],
+          "additionalProperties": false,
+          "description": "Optional held-out check results, scored only after every variant finished. The variant never saw these checks.",
+          "properties": {
+            "passed": { "type": "integer", "minimum": 0 },
+            "total": { "type": "integer", "minimum": 0 },
+            "failed": {
+              "type": "array",
+              "items": { "type": "string", "minLength": 1 },
+              "description": "Ids of held-out checks this variant failed."
             }
           }
         }
