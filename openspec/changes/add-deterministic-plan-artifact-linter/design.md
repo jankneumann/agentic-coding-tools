@@ -112,3 +112,10 @@ file and resolve it through `change_dir()`.
 how each skill surfaces findings (plan-feature fixes them before Gate 2;
 iterate-on-plan records them as critical findings). No line is added or removed
 and no Gate section is edited.
+
+The guide lives in the shared `skills/references/` library, which `install.sh`
+syncs next to the installed skills, rather than in `skills/plan-feature/references/`.
+Both skills then cite the same `references/plan-lint.md`, and the
+`assert_references_resolve` invariant (skill-local or shared library) holds for
+each; a `../plan-feature/references/` citation from `iterate-on-plan` would not
+resolve under that invariant.

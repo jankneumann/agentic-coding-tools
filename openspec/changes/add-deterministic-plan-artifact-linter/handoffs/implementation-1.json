@@ -1,0 +1,39 @@
+{
+  "schema_version": 1,
+  "written_at": "2026-12-14T12:42:26.216953+00:00",
+  "coordinator_error": {
+    "error_type": "rpc_failed",
+    "message": "trust_resolution_failed: 500: Trust level unresolvable for registry-declared agent 'claude-remote' (type 'claude_code'): profile lookup failed: [Errno -2] Name or service not known. The agent_profiles projection of agents.yaml is broken; restart the coordinator to re-run profile sync. (HTTP 200)",
+    "http_status": null
+  },
+  "payload": {
+    "agent_name": "claude_code",
+    "session_id": null,
+    "summary": "Linter, fixtures, 5 test modules, baseline, CI step, skill wiring, registry row proven on 7254cf980d9e.",
+    "completed_work": [],
+    "in_progress": [],
+    "decisions": [
+      {
+        "title": "Prove commit 7254cf980d9e (add-local-agent-probe plan)",
+        "rationale": "A real full plan whose scenario references are prose names and whose requirements had no citing task; archived since, so not grandfathered.",
+        "capability": "plan-artifact-lint",
+        "supersedes": null
+      }
+    ],
+    "next_steps": [],
+    "relevant_files": [
+      {
+        "path": "skills/plan-feature/scripts/plan_lint.py",
+        "description": ""
+      },
+      {
+        "path": "docs/enforcement/plan-lint-baseline.txt",
+        "description": ""
+      },
+      {
+        "path": "skills/references/plan-lint.md",
+        "description": ""
+      }
+    ]
+  }
+}

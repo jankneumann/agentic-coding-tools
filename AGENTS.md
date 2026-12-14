@@ -91,6 +91,7 @@ _Generated from [`docs/enforcement/rules.yaml`](docs/enforcement/rules.yaml); re
 | [expedite-fails-closed-without-validation](openspec/specs/expedite/spec.md) | test | [`test_expedite.py`](skills/expedite/scripts/tests/test_expedite.py) | `707009c36d04` |
 | [vacuous-worker-result-rejected](openspec/specs/parallel-infrastructure/spec.md) | test | [`test_package_executor.py`](skills/parallel-infrastructure/scripts/tests/test_package_executor.py) | `139b89bc8f0c` |
 | [merge-pinned-to-reviewed-head](openspec/specs/merge-pull-requests/spec.md) | test | [`test_merge_pr_head_pin.py`](skills/merge-pull-requests/scripts/tests/test_merge_pr_head_pin.py) | `a97929c37fdb` |
+| [plan-artifact-lint](skills/references/plan-lint.md) | test | [`test_plan_lint_gate.py`](skills/tests/plan-feature/test_plan_lint_gate.py) | `7254cf980d9e` |
 | [conventional-commits](docs/guides/git-conventions.md) | docs | — | — |
 | [managed-worktree](docs/guides/worktree-management.md) | docs | — | — |
 <!-- GENERATED: end enforcement-rules -->

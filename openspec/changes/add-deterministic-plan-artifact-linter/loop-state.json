@@ -1,9 +1,9 @@
 {
   "schema_version": 6,
   "change_id": "add-deterministic-plan-artifact-linter",
-  "current_phase": "PLAN_ITERATE",
+  "current_phase": "VALIDATE",
   "iteration": 0,
-  "total_iterations": 3,
+  "total_iterations": 8,
   "max_phase_iterations": 3,
   "findings_trend": [],
   "blocking_findings": [],
@@ -24,7 +24,7 @@
   ],
   "last_handoff_id": "inline-gatekeeper-fallback",
   "started_at": "2026-12-14T12:20:19.851196+00:00",
-  "phase_started_at": "2026-12-14T12:26:53.248179+00:00",
+  "phase_started_at": "2026-12-14T12:43:03.650024+00:00",
   "previous_phase": null,
   "escalation_reason": null,
   "val_review_enabled": false,
@@ -89,6 +89,41 @@
       "code": "phase_fallback_inline",
       "detail": "no sub-agent dispatch adapter (Agent tool) exposed in this implementer session; signal-only permissive verdict",
       "phase": "GATEKEEPER"
+    },
+    {
+      "code": "phase_fallback_inline",
+      "phase": "PLAN_ITERATE",
+      "detail": "no sub-agent dispatch tool in this implementer session; analysis ran inline"
+    },
+    {
+      "code": "audit_sink_failed",
+      "phase": "PLAN",
+      "detail": "gate-check proposal_approval reported audit sink failure"
+    },
+    {
+      "code": "handoff_local_fallback",
+      "phase": "PLAN",
+      "detail": "coordinator handoff write failed (trust_resolution_failed); handoffs written under handoffs/"
+    },
+    {
+      "code": "single_vendor_review",
+      "phase": "PLAN_REVIEW",
+      "detail": "vendor=claude_code (implementer self-review inline); no second lane dispatchable"
+    },
+    {
+      "code": "phase_fallback_inline",
+      "phase": "IMPLEMENT",
+      "detail": "no sub-agent dispatch tool; work package wp-main implemented inline"
+    },
+    {
+      "code": "phase_fallback_inline",
+      "phase": "IMPL_ITERATE",
+      "detail": "no sub-agent dispatch tool; one inline iteration (portability fixes: shared-ref link, canonical path)"
+    },
+    {
+      "code": "single_vendor_review",
+      "phase": "IMPL_REVIEW",
+      "detail": "vendor=claude_code (implementer self-review inline); no second lane dispatchable"
     }
   ]
 }

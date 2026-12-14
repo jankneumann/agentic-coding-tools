@@ -579,9 +579,9 @@ Assign verification tier per package: Tier A (full), Tier B (CI), Tier C (static
 
 ### 9. Validate All Artifacts [all tiers]
 
-**All tiers:**
+**All tiers** (plan-lint findings and exit codes: `references/plan-lint.md`):
 ```bash
-openspec validate <change-id> --strict
+openspec validate <change-id> --strict; python3 "<skill-base-dir>/scripts/plan_lint.py" <change-id>
 ```
 
 **Local-parallel+ tiers** (additionally):

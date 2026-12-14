@@ -48,7 +48,7 @@ becomes a registry-backed enforcer with a recorded failing commit.
 - **Skills**: `plan-feature` Step 9 and `iterate-on-plan` Steps 3 and 8 run the
   linter next to `openspec validate --strict`, with line-neutral `SKILL.md`
   edits; how to read and surface findings lives in
-  `skills/plan-feature/references/plan-lint.md`. Gate 1 and Gate 2 text is not
+  `skills/references/plan-lint.md`. Gate 1 and Gate 2 text is not
   touched. `iterate-on-plan` declares `plan-feature` as a cross-skill dependency
   in `skills/install-manifest.json`.
 - **Registry**: a `plan-artifact-lint` row in `docs/enforcement/rules.yaml`
@@ -118,7 +118,7 @@ the reasons recorded above.
 
 - New capability spec: `plan-artifact-lint`.
 - New files: `skills/plan-feature/scripts/plan_lint.py`,
-  `skills/plan-feature/references/plan-lint.md`,
+  `skills/references/plan-lint.md`,
   `docs/enforcement/plan-lint-baseline.txt`, tests and fixtures under
   `skills/tests/plan-feature/`.
 - Modified files: `skills/plan-feature/SKILL.md` and

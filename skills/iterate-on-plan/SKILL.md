@@ -149,8 +149,8 @@ If any core files are missing, abort and recommend running `/plan-feature` first
 ### 3. Run Baseline Validation
 
 ```bash
-# Strict validation as starting point
-openspec validate $CHANGE_ID --strict
+# Strict validation + plan lint as starting point (lint findings are critical; see references/plan-lint.md)
+openspec validate $CHANGE_ID --strict; python3 "<skill-base-dir>/../plan-feature/scripts/plan_lint.py" $CHANGE_ID
 ```
 
 Record any validation failures. These become automatic critical-level findings in the first iteration.
@@ -385,8 +385,8 @@ For findings that are outside the scope of the current proposal:
 ### 8. Run Quality Checks
 
 ```bash
-# Validate proposal structure
-openspec validate $CHANGE_ID --strict
+# Validate proposal structure and plan lint (references/plan-lint.md)
+openspec validate $CHANGE_ID --strict; python3 "<skill-base-dir>/../plan-feature/scripts/plan_lint.py" $CHANGE_ID
 ```
 
 Additionally verify:

@@ -51,7 +51,7 @@ packages:
     scope:
       write_allow:
         - "skills/plan-feature/scripts/**"
-        - "skills/plan-feature/references/**"
+        - "skills/references/plan-lint.md"
         - "skills/plan-feature/SKILL.md"
         - "skills/iterate-on-plan/SKILL.md"
         - "skills/install-manifest.json"
