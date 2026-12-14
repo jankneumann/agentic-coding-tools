@@ -1,0 +1,94 @@
+{
+  "schema_version": 6,
+  "change_id": "add-deterministic-plan-artifact-linter",
+  "current_phase": "PLAN_ITERATE",
+  "iteration": 0,
+  "total_iterations": 3,
+  "max_phase_iterations": 3,
+  "findings_trend": [],
+  "blocking_findings": [],
+  "vendor_availability": {},
+  "packages_status": {},
+  "package_authors": {},
+  "implementation_strategy": {},
+  "memory_ids": [],
+  "handoff_ids": [
+    "inline-gatekeeper-fallback"
+  ],
+  "phase_history": [
+    {
+      "at": "2026-12-14T12:20:45.175229+00:00",
+      "outcome": "proceed",
+      "phase": "GATEKEEPER"
+    }
+  ],
+  "last_handoff_id": "inline-gatekeeper-fallback",
+  "started_at": "2026-12-14T12:20:19.851196+00:00",
+  "phase_started_at": "2026-12-14T12:26:53.248179+00:00",
+  "previous_phase": null,
+  "escalation_reason": null,
+  "val_review_enabled": false,
+  "cli_review_enabled": true,
+  "error": null,
+  "phase_archetype": "architect",
+  "force": false,
+  "gate_signals": {},
+  "gate_verdict": "proceed",
+  "gate_decisions": [
+    {
+      "gate": "proposal_approval",
+      "outcome": "blocked",
+      "resolution": "posture_block",
+      "authorizing_disposition": "block",
+      "reason": "gate 'proposal_approval' parked: trust posture disposition is block (unscoped fallback: auto requires a launch marker carrying a roadmap_approval_ref)",
+      "approval_id": null,
+      "default_action": null,
+      "posture_present": true,
+      "notified": null,
+      "timeout_seconds": null,
+      "provenance": {
+        "source": "posture",
+        "posture_digest": "e8262346bb6004a61154ca0832650ed5ec4fa6a4d9b5cde30302333c0f067a24"
+      },
+      "scope": "unscoped",
+      "disposition": "block",
+      "phase": "PLAN",
+      "recorded_at": "2026-12-14T12:20:49.371645+00:00"
+    },
+    {
+      "gate": "proposal_approval",
+      "outcome": "proceed",
+      "resolution": "console_approved",
+      "authorizing_disposition": "block",
+      "reason": "gate 'proposal_approval' approved by the operator \u2014 operator wave approval at roadmap altitude relayed by supervisor; relayed-gate-answer found no per-change decision on the roadmap branch (exit 2)",
+      "approval_id": null,
+      "default_action": null,
+      "posture_present": true,
+      "notified": null,
+      "timeout_seconds": null,
+      "provenance": {
+        "source": "human",
+        "approval_ref": "gate-decision:e1406a51-919f-4024-9139-8e6ab599cd57"
+      },
+      "disposition": "block",
+      "phase": "PLAN",
+      "recorded_at": "2026-12-14T12:22:35.692164+00:00",
+      "note": "operator wave approval at roadmap altitude relayed by supervisor; relayed-gate-answer found no per-change decision on the roadmap branch (exit 2)"
+    }
+  ],
+  "pending_gate": null,
+  "goal_gate": null,
+  "park": null,
+  "degradations": [
+    {
+      "code": "review_skipped",
+      "detail": "fewer than 2 dispatchable review lanes (only claude_code)",
+      "phase": "PLAN_REVIEW"
+    },
+    {
+      "code": "phase_fallback_inline",
+      "detail": "no sub-agent dispatch adapter (Agent tool) exposed in this implementer session; signal-only permissive verdict",
+      "phase": "GATEKEEPER"
+    }
+  ]
+}

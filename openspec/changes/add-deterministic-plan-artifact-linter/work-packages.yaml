@@ -1,0 +1,105 @@
+schema_version: 1
+
+feature:
+  id: add-deterministic-plan-artifact-linter
+  title: "Add deterministic plan-artifact linter"
+  plan_revision: 1
+  created_by: claude_code
+  created_at: "2026-12-14T00:00:00Z"
+  deployable: false
+
+contracts:
+  revision: 1
+  openapi:
+    primary: "openspec/changes/add-deterministic-plan-artifact-linter/contracts/README.md"
+    files:
+      - "openspec/changes/add-deterministic-plan-artifact-linter/contracts/README.md"
+
+defaults:
+  priority: 5
+  lock_ttl_minutes: 120
+  timeout_minutes: 60
+  retry_budget: 1
+  verification_tier_required: B
+  min_trust_level: 2
+
+packages:
+  - package_id: wp-main
+    title: "Plan linter, grandfather baseline, skill wiring and registry row"
+    task_type: implement
+    role: implementer
+    description: >-
+      Tasks 1.x-4.x. skills/plan-feature/scripts/plan_lint.py with proposal,
+      task-field, reference and coverage rules (D1-D4); the shrink-only
+      grandfather baseline and the enforcement-proofs CI step (D5, D6); the
+      registry gate test, dogfood test and plan-artifact-lint rules.yaml row
+      proven by prove_enforcer (D7); line-neutral wiring into plan-feature and
+      iterate-on-plan with references/plan-lint.md (D8).
+    priority: 1
+    depends_on: []
+    timeout_minutes: 120
+    retry_budget: 1
+    min_trust_level: 2
+    locks:
+      files:
+        - "docs/enforcement/rules.yaml"
+        - "AGENTS.md"
+      keys:
+        - "feature:add-deterministic-plan-artifact-linter:planlint"
+      ttl_minutes: 120
+      reason: "Appends one registry row and regenerates the AGENTS.md table"
+    scope:
+      write_allow:
+        - "skills/plan-feature/scripts/**"
+        - "skills/plan-feature/references/**"
+        - "skills/plan-feature/SKILL.md"
+        - "skills/iterate-on-plan/SKILL.md"
+        - "skills/install-manifest.json"
+        - "skills/tests/plan-feature/**"
+        - "docs/enforcement/**"
+        - "AGENTS.md"
+        - ".github/workflows/ci.yml"
+        - "openspec/changes/add-deterministic-plan-artifact-linter/**"
+      read_allow:
+        - "scripts/**"
+        - "skills/tests/_shared/**"
+        - "skills/plan-feature/install_assets/**"
+        - "openspec/changes/**"
+      deny:
+        - "docs/architecture-analysis/**"
+        - "openspec/roadmaps/**"
+    context_impact:
+      surfaces:
+        - "capabilities"
+        - "documentation"
+        - "decisions"
+        - "semantic_code"
+    worktree:
+      name: wp-main
+      mode: isolated
+    verification:
+      tier_required: B
+      steps:
+        - name: "Plan-feature tests"
+          kind: command
+          command: "skills/.venv/bin/python -m pytest skills/tests/plan-feature -q"
+          evidence:
+            artifacts: []
+            result_keys: ["plan_lint_tests"]
+        - name: "Prove the plan-artifact-lint enforcer"
+          kind: command
+          command: "skills/.venv/bin/python scripts/prove_enforcer.py plan-artifact-lint"
+          evidence:
+            artifacts: []
+            result_keys: ["enforcer_proof"]
+        - name: "Strict OpenSpec validation"
+          kind: command
+          command: "openspec validate add-deterministic-plan-artifact-linter --strict"
+          evidence:
+            artifacts: []
+            result_keys: ["openspec_strict"]
+    outputs:
+      result_keys: ["plan_lint_tests", "enforcer_proof", "openspec_strict"]
+    metadata:
+      loc_estimate: 900
+      package_kind: algorithm
