@@ -161,6 +161,13 @@ def load_harness_session(
         normalized = adapter.normalize_session(session_id)
     except Exception as exc:  # adapters raise AdapterError, OSError, ValueError…
         raise TranscriptError(f"{harness} session {session_id!r}: {exc}") from exc
+    if not normalized:
+        # Adapters log and return [] for a missing or unreadable session rather
+        # than raising; an empty transcript would make every recorded decision
+        # look missing-from-transcript.
+        raise TranscriptError(
+            f"{harness} session {session_id!r} produced no events (missing or unreadable)"
+        )
     transcript = _from_events([event.to_dict() for event in normalized])
     transcript.harness = transcript.harness or harness
     transcript.session_id = transcript.session_id or session_id

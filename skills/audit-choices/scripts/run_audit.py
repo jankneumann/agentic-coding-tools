@@ -309,6 +309,9 @@ def _run_audit_inner(
         # a silent "no transcript": nothing is written.
         return AuditRunResult(ok=False, change_id=change_id, error=f"transcript: {exc}")
 
+    # An identity with only empty values (the CLI's no-flags record) is truthy
+    # but names no one; drop it so the transcript can still supply the author.
+    author = {k: v for k, v in (author or {}).items() if v} or None
     if not author and transcript is not None:
         inferred = {
             "vendor": vendor_for_harness(transcript.harness),
