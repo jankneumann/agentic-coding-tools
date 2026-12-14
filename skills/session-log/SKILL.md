@@ -186,6 +186,8 @@ The decision index then renders bidirectional **Supersedes** / **Superseded by**
 
 If the target change has multiple phases that both carry a D<n> at the same bullet position (e.g., `Plan` D1 AND `Implementation` D1), use the phased form ``` `supersedes: <change-id>#<phase-slug>/D<n>` ``` — e.g., `` `supersedes: 2026-02-10-example#plan/D1` `` — to disambiguate. The phase slug is the phase name lowercased with spaces replaced by hyphens. The bare form is accepted when unambiguous (target change has only one phase at that bullet index); when ambiguous, the emitter emits a warning and skips the link rather than silently marking every matching phase as superseded.
 
+**Principle citations** — a decision that applied a principle from `docs/principles/` may carry one ``` `principle: <id>` ``` span per principle, after the other tags (`Decision.principles` in `phase_record.py`). Cite a principle only after reading its file in the same session. `python scripts/principle_files.py citations <session-log.md>` rejects ids with no principle file; add `--transcript <session.jsonl>` to also reject ids whose file the session never read.
+
 ## Append-Sanitize-Verify Flow
 
 Every skill follows this 3-step pattern:
