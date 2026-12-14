@@ -145,8 +145,14 @@ def validate_rule(rule: Mapping[str, Any], root: Path = REPO_ROOT) -> list[str]:
     for key in ROW_REQUIRED:
         if key not in rule:
             problems.append(f"{rid}: missing key {key!r}")
-    if isinstance(rule.get("id"), str) and not ID_RE.match(rule["id"]):
-        problems.append(f"{rid}: id must be kebab-case")
+    if "id" in rule:
+        raw_id = rule["id"]
+        if not isinstance(raw_id, str):
+            # An empty YAML `id:` is None; it would otherwise slip past both
+            # this check and the duplicate check, leaving an unaddressable row.
+            problems.append(f"{rid}: id must be a kebab-case string, got {raw_id!r}")
+        elif not ID_RE.match(raw_id):
+            problems.append(f"{rid}: id must be kebab-case")
     if _blank(rule.get("statement")) and "statement" in rule:
         problems.append(f"{rid}: statement is empty")
     level = rule.get("level")

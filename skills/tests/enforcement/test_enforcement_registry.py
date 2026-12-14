@@ -103,6 +103,10 @@ def test_duplicate_id_fails(er, fake_repo):
     "overrides, needle",
     [
         ({"id": "Not_Kebab"}, "kebab-case"),
+        # An empty YAML `id:` parses as None; neither it nor a number can be
+        # addressed by the CLI's string rule id or cited by a waiver.
+        ({"id": None}, "<no id>: id must be a kebab-case string, got None"),
+        ({"id": 7}, "<no id>: id must be a kebab-case string, got 7"),
         ({"level": "vibes"}, "is not one of"),
         ({"source": "docs/missing.md"}, "source 'docs/missing.md' does not exist"),
         ({"statement": " "}, "statement is empty"),
