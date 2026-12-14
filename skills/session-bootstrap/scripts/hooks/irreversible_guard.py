@@ -499,9 +499,47 @@ def _git(args: list[str]) -> Verdict | None:
         return Verdict(DENY, "git clean -f deletes untracked files")
     if sub == "stash" and rest[:1] in (["drop"], ["clear"]):
         return Verdict(DENY, "dropping stashes loses work")
+    # A deleted branch or a hard reset is recoverable from the reflog until
+    # unreachable objects are pruned. These commands remove that safety net.
+    if sub == "reflog" and rest[:1] in (["expire"], ["delete"]):
+        return Verdict(DENY, "expiring the reflog removes the record that recovers lost commits")
+    if sub == "prune" and not _prune_dry_run(rest):
+        return Verdict(DENY, "git prune deletes unreachable commits for good")
+    if sub == "gc" and any(_prunes_now(a) for a in rest):
+        return Verdict(DENY, "gc --prune=now deletes unreachable commits for good")
+    if sub == "worktree" and rest[:1] == ["remove"]:
+        if "f" in _short_flags(rest[1:]) or _has_long(rest[1:], "--force", 3):
+            return Verdict(ASK, "forced worktree removal discards its uncommitted changes")
     if sub in ("filter-branch", "filter-repo"):
         return Verdict(ASK, "rewriting repository history")
     return None
+
+
+def _prune_dry_run(args: list[str]) -> bool:
+    """Whether ``git prune`` ends up in dry-run mode.
+
+    ``-n``/``--dry-run`` and ``--no-dry-run`` can follow each other and the
+    last one wins, so the setting is resolved in argument order. Words after
+    ``--`` are ref names, not options.
+    """
+    dry = False
+    for a in args:
+        if a == "--":
+            break
+        name = a.partition("=")[0]
+        if a.startswith("-") and not a.startswith("--") and "n" in a[1:]:
+            dry = True
+        elif len(name) >= 3 and "--dry-run".startswith(name):
+            dry = True
+        elif len(name) >= 6 and "--no-dry-run".startswith(name):
+            dry = False
+    return dry
+
+
+def _prunes_now(arg: str) -> bool:
+    """``--prune=now`` / ``--prune=all`` (or an abbreviation): no grace period."""
+    name, _, value = arg.partition("=")
+    return len(name) >= 4 and "--prune".startswith(name) and value in ("now", "all")
 
 
 def _rm(args: list[str]) -> Verdict | None:
