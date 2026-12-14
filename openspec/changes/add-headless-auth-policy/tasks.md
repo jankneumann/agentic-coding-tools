@@ -6,15 +6,15 @@
 
 ## 1. Terms review and decision record
 
-- [ ] 1.1 Read the current consumer terms and CLI documentation for Anthropic, Google, OpenAI and xAI; record per vendor the clause relied on, its URL and the date read, and the resulting allow/deny decision.
-  - First pass done 2026-12-14 and recorded in `design.md` ("Terms review"). Antigravity terms and FAQ and the OpenAI Terms of Use confirmed verbatim the same day. Remaining, in a browser: xAI acceptable use policy and subscription terms (`x.ai` blocks automated clients) and the Codex non-interactive docs (`learn.chatgpt.com`); then settle the allow list.
+- [x] 1.1 Read the current consumer terms and CLI documentation for Anthropic, Google, OpenAI and xAI; record per vendor the clause relied on, its URL and the date read, and the resulting allow/deny decision.
+  - Done 2026-12-14 and recorded in `design.md` ("Terms review"); allow list decided by the maintainer the same day. Not read, and not relied on: xAI consumer and subscription terms, Codex non-interactive docs.
   - Requirement: Declarative Lane Auth and Subscription Headless Policy (supplies `basis`/`reviewed`)
   - Files: `openspec/changes/add-headless-auth-policy/design.md`, `openspec/changes/add-headless-auth-policy/session-log.md` (`docs/decisions/` is generated from session-log entries by `make decisions`)
   - Dependencies: none
 
 ## 2. Registry schema and configuration
 
-- [ ] 2.1 Tests: `cli.auth` required and enum-checked; `api_key` needs `api_key_env` and non-empty `vendor_credentials`; allow-entry validation (basis, reviewed, unknown vendor, duplicate); `get_dispatch_configs()` carries `auth` and the allow list.
+- [ ] 2.1 Tests: `cli.auth` required and enum-checked; `api_key` needs `api_key_env` and non-empty `vendor_credentials`; allow-entry validation (basis, reviewed, unknown vendor, duplicate, undeclared mode, non-positive `max_parallel`); `get_dispatch_configs()` carries `auth` and the allow list.
   - Requirement: Declarative Lane Auth and Subscription Headless Policy
   - Files: `agent-coordinator/tests/test_agents_config_headless_auth.py`
   - Dependencies: none
@@ -22,14 +22,14 @@
   - Requirement: Declarative Lane Auth and Subscription Headless Policy
   - Files: `agent-coordinator/src/agents_config.py`
   - Dependencies: 2.1
-- [ ] 2.3 Add `auth` to all eight `cli` blocks (`pi-local`: `api_key`; `ocr-local`: `none`; the rest `subscription`) and add `policies.subscription_headless` allowing `codex` (basis: maintainer decision 2026-12-10, terms silent) and `grok`.
+- [ ] 2.3 Add `auth` to all eight `cli` blocks (`pi-local`: `api_key`; `ocr-local`: `none`; the rest `subscription`) and add `policies.subscription_headless` with the four allow entries from `design.md` D3 (`antigravity` limited to `modes: [review, quick]`).
   - Requirement: Declarative Lane Auth and Subscription Headless Policy
   - Files: `agent-coordinator/agents.yaml`
   - Dependencies: 2.2
 
 ## 3. Dispatcher gate, environment and probe
 
-- [ ] 3.1 Tests: gate scenarios (fall-through to SDK, skip, allowed lane, missing `auth`, env bypass attempt, `--check-vendors` count, OpenAI-compatible precedence).
+- [ ] 3.1 Tests: gate scenarios (fall-through to SDK, skip, allowed lane, mode outside the entry, missing `auth`, env bypass attempt, `--check-vendors` count, OpenAI-compatible precedence).
   - Requirement: Subscription Headless Dispatch Gate; OpenAI-Compatible Dispatcher Discovery
   - Files: `skills/tests/parallel-infrastructure/test_headless_auth_gate.py`
   - Dependencies: none
@@ -61,8 +61,12 @@
   - Requirement: Subscription Headless Dispatch Gate (scenario: manually started session)
   - Files: `agent-coordinator/tests/test_agents_config_headless_auth.py`
   - Dependencies: 2.2
+- [ ] 3.9 Tests then implementation: machine-wide per-vendor slots for subscription lanes (serialisation across processes, timeout failure without running, release on crash, raised cap, API-key lanes uncapped, no probe-cache or circuit-breaker effect).
+  - Requirement: Subscription Lane Concurrency Cap
+  - Files: `skills/tests/parallel-infrastructure/test_subscription_slots.py`, `skills/parallel-infrastructure/scripts/subscription_slots.py`, `skills/parallel-infrastructure/scripts/review_dispatcher.py`
+  - Dependencies: 3.4
 
-## 4. Metered replacement lanes
+## 4. Metered lanes (optional; needed only if a vendor is later removed from the allow list)
 
 - [ ] 4.1 Add `google` to `credential_vendors` and an `antigravity-remote` agent with an `sdk` block (`google` package); cover with a registry test and a `_call_google` dispatch test using an injected client.
   - Requirement: Subscription Headless Dispatch Gate (scenario: denied lane falls through to SDK)
@@ -76,14 +80,9 @@
   - Requirement: Credential Isolation by Lane Auth
   - Files: `openspec/changes/add-headless-auth-policy/design.md`, `agent-coordinator/agents.yaml`
   - Dependencies: 4.2
-- [ ] 4.4 After 1.1, update each `policies.subscription_headless.allow` entry's `basis` and `reviewed` from the primary sources, or remove the entry.
-  - Requirement: Declarative Lane Auth and Subscription Headless Policy
-  - Files: `agent-coordinator/agents.yaml`
-  - Dependencies: 1.1, 4.3
-
 ## 5. Vendor UX
 
-- [ ] 5.1 Tests then implementation: `vendor_health.py` reports `auth`, `headless_dispatch`, replacement route and stale-review warning, in table and `--json`.
+- [ ] 5.1 Tests then implementation: `vendor_health.py` reports `auth`, per-mode `headless_dispatch`, `max_parallel`, replacement route and stale-review warning, in table and `--json`.
   - Requirement: Headless Auth Policy Reporting; Health Check Dimensions
   - Files: `skills/tests/parallel-infrastructure/test_vendor_health.py`, `skills/parallel-infrastructure/scripts/vendor_health.py`
   - Dependencies: 3.2
@@ -98,10 +97,10 @@
 
 ## 6. Documentation and rollout
 
-- [ ] 6.1 Document the operating model (interactive on subscription, automated on allowed CLIs / API keys / gateway, manual handoff with advisory ingestion, manually started sessions outside the gate) and extend the data-sharing grant to name the Anthropic and Google APIs.
+- [ ] 6.1 Document the operating model (interactive on subscription, automated on allowed CLIs / API keys / gateway, manual handoff with advisory ingestion, manually started sessions outside the gate) and, only if section 4 is implemented, extend the data-sharing grant to name the Anthropic and Google APIs.
   - Requirement: Manual Handoff for Policy-Excluded Lanes
   - Files: `docs/guides/workflow.md`, `AGENTS.md`
-  - Dependencies: 4.4
+  - Dependencies: 5.3
 - [ ] 6.2 Run `openspec validate add-headless-auth-policy --strict`, both test suites, `ruff` and `mypy`; run `/vendor-status` on the workstation and confirm quorum with the final allow list.
   - Requirement: Subscription Headless Dispatch Gate
   - Files: none

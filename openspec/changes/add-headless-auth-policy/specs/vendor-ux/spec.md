@@ -3,7 +3,8 @@
 ### Requirement: Headless Auth Policy Reporting
 
 For each CLI lane, `vendor_health.py` SHALL report the lane's declared `auth` and a
-`headless_dispatch` value of `allowed`, `denied_by_policy`, or `not_applicable` (for `none`). For a
+`headless_dispatch` value of `allowed`, `denied_by_policy`, or `not_applicable` (for `none`),
+evaluated per dispatch mode, together with the vendor's `max_parallel`. For a
 vendor with at least one lane denied by policy it SHALL report which lane, if any, will carry
 headless dispatch instead. For each `policies.subscription_headless.allow` entry whose `reviewed`
 date is older than `review_after_days`, it SHALL emit a warning naming the vendor and the date; a
@@ -17,6 +18,10 @@ output SHALL carry the same fields.
 #### Scenario: A denied vendor with no replacement is reported as having no headless route
 - **WHEN** `antigravity-local` is denied by policy and the vendor has no other lane that can dispatch
 - **THEN** the report SHALL show the vendor's headless route as none
+
+#### Scenario: A mode-limited allowance is reported per mode
+- **WHEN** the allow entry for `antigravity` declares `modes: [review, quick]`
+- **THEN** the report SHALL show `antigravity-local` as `allowed` for `review` and `quick` and `denied_by_policy` for `alternative`
 
 #### Scenario: A stale terms review produces a warning only
 - **WHEN** the allow entry for `codex` has `reviewed` 200 days in the past and `review_after_days` is 180

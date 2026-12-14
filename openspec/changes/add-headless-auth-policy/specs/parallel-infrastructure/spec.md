@@ -3,7 +3,8 @@
 ### Requirement: Subscription Headless Dispatch Gate
 
 `discover_reviewers` SHALL NOT select a CLI lane whose `cli.auth` is `subscription` unless the
-lane's `policy_vendor` appears in `policies.subscription_headless.allow`. A CLI lane whose
+lane's `policy_vendor` appears in `policies.subscription_headless.allow` and, when that entry
+declares `modes`, the requested dispatch mode is one of them. A CLI lane whose
 dispatch configuration carries no `auth` value SHALL be treated as `subscription`, and an absent
 `policies.subscription_headless` block SHALL be treated as an empty allow list. The gate SHALL be
 evaluated before tier selection and on every discovery; its outcome SHALL NOT be read from or
@@ -32,6 +33,11 @@ session a human started.
 - **WHEN** `grok-local` declares `auth: subscription` and `grok` is in the allow list
 - **THEN** `discover_reviewers` SHALL return `grok-local` with `dispatch_tier` `cli`
 
+#### Scenario: An allowed vendor is denied for a mode outside its entry
+- **WHEN** the allow entry for `antigravity` declares `modes: [review, quick]` and discovery runs for mode `alternative`
+- **THEN** `antigravity-local` SHALL be excluded with reason `policy_subscription_headless_denied` and mode `alternative`
+- **AND** discovery for mode `review` SHALL return `antigravity-local` with `dispatch_tier` `cli`
+
 #### Scenario: A lane with no auth value is denied
 - **WHEN** a dispatch configuration from an older coordinator carries a `cli` block with no `auth` key and the lane's vendor is not in the allow list
 - **THEN** the lane SHALL be excluded with reason `policy_subscription_headless_denied`
@@ -48,6 +54,40 @@ session a human started.
 - **WHEN** a human has started a `claude` session that claims work-queue tasks, and `claude` is not in the allow list
 - **THEN** the session's claims SHALL succeed exactly as without this policy
 - **AND** `discover_reviewers` SHALL still exclude `claude-local` from dispatcher-started review
+
+### Requirement: Subscription Lane Concurrency Cap
+
+Before starting a CLI process for a lane whose `cli.auth` is `subscription`, the dispatcher SHALL
+acquire one of the vendor's `max_parallel` slots from the allow entry (default 1), and SHALL hold
+it until the process exits or is killed on timeout. Slots SHALL be shared by every dispatcher
+process on the machine and SHALL be released when the holding process terminates for any reason.
+A dispatch that cannot acquire a slot SHALL wait within its own timeout budget and, when the
+budget is exhausted, SHALL fail with reason `subscription_parallel_limit` without starting the
+vendor CLI. That failure SHALL NOT be recorded as a runtime failure in the probe cache and SHALL
+NOT count toward circuit-breaker thresholds. Lanes declaring `api_key` or `none` SHALL NOT be
+capped by this requirement.
+
+#### Scenario: A second concurrent dispatch waits for the first
+- **WHEN** `max_parallel` for `codex` is 1 and two dispatcher processes dispatch `codex-local` at the same time
+- **THEN** at most one `codex` subprocess SHALL be running at any moment
+- **AND** the second SHALL start after the first exits
+
+#### Scenario: A dispatch that cannot get a slot in time fails without running
+- **WHEN** a slot for `grok` is held for longer than a second dispatch's timeout budget
+- **THEN** the second dispatch SHALL fail with reason `subscription_parallel_limit` and no `grok` subprocess SHALL have been started for it
+- **AND** no runtime failure for `grok-local` SHALL be written to the probe cache
+
+#### Scenario: A crashed holder releases its slot
+- **WHEN** a dispatcher process holding the only `claude` slot is killed
+- **THEN** a later dispatch SHALL acquire the slot without manual cleanup
+
+#### Scenario: A raised cap admits that many processes
+- **WHEN** `max_parallel` for `codex` is 2 and three dispatches start together
+- **THEN** two `codex` subprocesses SHALL run concurrently and the third SHALL wait
+
+#### Scenario: API-key lanes are not capped
+- **WHEN** two dispatches to `pi-local` (`auth: api_key`) start together
+- **THEN** both SHALL start without waiting for a slot
 
 ### Requirement: Credential Isolation by Lane Auth
 
