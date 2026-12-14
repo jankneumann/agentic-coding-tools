@@ -84,18 +84,20 @@ monitoring advised. This supports the maintainer's 2026-12-10 decision to keep `
 allowed. The Terms of Use clause on programmatic extraction of Output is general and is
 not tied to Codex by any text read; how OpenAI applies it to `codex exec` is unknown.
 
-### xAI (`grok`, product name Grok Build) — documented, legal pages not read
+### xAI (`grok`, product name Grok Build) — documented; policy turns on "unauthorized"
 
 | Source | Status | Text relied on |
 |---|---|---|
 | [grok-build headless guide](https://github.com/xai-org/grok-build/blob/main/crates/codegen/xai-grok-pager/docs/user-guide/14-headless-mode.md) | Read | "Use it to automate tasks, script workflows, build integrations, and parse output programmatically." Headless authentication lists `XAI_API_KEY`, device-code login and browser login; "If you've previously logged in, cached credentials are used automatically." |
 | [grok-build authentication guide](https://github.com/xai-org/grok-build/blob/main/crates/codegen/xai-grok-pager/docs/user-guide/02-authentication.md) | Read | "For CI/CD, automation, or environments without browser access, use an API key from console.x.ai" … "If you have already signed in interactively, the stored session token takes precedence." |
 | [Announcement](https://x.ai/news/grok-build-cli), reportedly 2026-05-25 | Snippet | "Now in early beta for all SuperGrok and X Premium Plus subscribers." |
-| [Acceptable Use Policy](https://x.ai/legal/acceptable-use-policy) | Snippet (secondhand) | Prohibits "accessing the Services through unauthorized automated or non-human means, whether through a bot, script, or otherwise" and "circumventing any rate limits". |
+| [Acceptable Use Policy](https://x.ai/legal/acceptable-use-policy), titled "SpaceX Super Intelligence Acceptable Use Policy", effective 2026-08-14 | Supplied by the maintainer 2026-12-14 (pasted text; `x.ai` blocks automated clients) | Lists as prohibited: "Accessing the Services through unauthorized automated or non-human means, whether through a bot, script, or otherwise"; "Modifying, copying, translating, leasing, selling, reselling, distributing, distilling, manipulating, using bots to access, reverse engineer, decompile, disassemble or otherwise seek to obtain the source code of our Service"; "Scraping, harvesting or reselling any Input or Output, or distilling model data or Outputs"; "circumventing any rate limits or restrictions or protective measures and safety mitigations". The text does not mention Grok Build, headless mode, or subscription plans. |
 
-Reading: the product documentation describes scripted headless use on a cached login.
-Whether that makes it "authorized" under the acceptable use policy for subscription
-accounts is an inference.
+Reading: the bar is on *unauthorized* automated access. xAI's own CLI documentation
+describes scripted headless use on a cached login, which is a reasonable basis for
+treating that use as authorized, but no text read says so in those words. The "using
+bots to access" phrase sits in a list about obtaining source code and its scope is
+unclear. The consumer and subscription terms were not read.
 
 ### Consequences for this change
 
@@ -107,16 +109,12 @@ accounts is an inference.
    cannot record which credential a lane uses or why its use is considered acceptable.
 3. The common limit is volume, not the act of spawning: "ordinary, individual usage"
    (Anthropic), "drain usage limits" with monitoring advised (OpenAI), "raw model
-   proxy" (Google), "circumventing any rate limits" (xAI). See Open Questions.
-4. The allow list is a maintainer decision informed by this table. The recommendation
-   is in Open Questions; `agents.yaml` is not changed until it is decided.
+   proxy" (Google), "circumventing any rate limits" (xAI). See D10.
+4. The allow list was decided by the maintainer on 2026-12-14; see D3.
 
-Still unread after the hosts were allowed on 2026-12-14, and needing a browser:
-
-- xAI acceptable use policy, consumer terms and subscription terms: `x.ai` refuses
-  automated clients (Cloudflare block), so the maintainer has to read these directly.
-- xAI announcement and docs: now served from `grok.com` and `docs.grok.com`.
-- Codex non-interactive and authentication docs: now served from `learn.chatgpt.com`.
+Still unread: the xAI consumer and subscription terms, the xAI announcement (now on
+`grok.com`), and the Codex non-interactive and authentication docs (now on
+`learn.chatgpt.com`). None is relied on for an allow entry.
 
 ## Decisions
 
@@ -152,23 +150,33 @@ its own shell defeats the point.
 ```yaml
 policies:
   subscription_headless:
-    allow:
-      - vendor: codex
-        basis: "<one line, with the URL of the term relied on>"
-        reviewed: 2026-11-20
-      - vendor: grok
-        basis: "<...>"
-        reviewed: 2026-11-20
     review_after_days: 180
+    allow:
+      - vendor: claude
+        basis: "Vendor docs: subscription token 'for CI pipelines and scripts' (code.claude.com/docs/en/authentication); claude -p on a plan sign-in draws from plan limits (support.claude.com article 15036540). Limit: 'ordinary, individual usage'."
+        reviewed: 2026-12-14
+      - vendor: codex
+        basis: "Maintainer decision 2026-12-10. OpenAI publishes codex-plugin-cc (Claude Code drives local Codex on a ChatGPT sign-in). Terms of Use bar programmatic extraction of Output in general terms."
+        reviewed: 2026-12-14
+      - vendor: grok
+        basis: "Vendor docs: headless mode 'to automate tasks, script workflows' with cached login (xai-org/grok-build user guide 14). AUP bars only 'unauthorized' automated access."
+        reviewed: 2026-12-14
+      - vendor: antigravity
+        modes: [review, quick]
+        basis: "Express permission: 'calling it as a tool or subagent from another harness, using the Antigravity CLI in headless mode' (antigravity.google/terms). Not as 'a raw model proxy for an external agent loop'."
+        reviewed: 2026-12-14
 ```
+
+Each entry also accepts `max_parallel` (default 1; see D10) and `modes` (default: all
+of the lane's dispatch modes; see D11).
 
 `vendor-status` warns when `reviewed` is older than `review_after_days`. It is a
 warning, not a denial: terms going stale should prompt a re-read, not break dispatch
 mid-run.
 
-`codex` is on the allow list by maintainer decision (2026-12-10) although the terms
-are read as silent, not as granting permission. Its `basis` states that, so the entry
-is distinguishable from one resting on an express permission. Task 1.1 may revise it.
+The strength of the basis differs by vendor and the `basis` text says which kind it
+is: express permission (`antigravity`), vendor documentation of scripted use (`claude`,
+`grok`), or a published vendor integration plus maintainer decision (`codex`).
 
 ### D4 — Tier order stays; the gate is a filter in front of tier 1
 
@@ -193,10 +201,10 @@ recomputed on every discovery, and must not expire after a TTL.
 `REVIEW_DISPATCH_ENV_PASSTHROUGH` cannot re-add a removed key name for a
 `subscription` lane.
 
-### D6 — Metered replacements for denied vendors
+### D6 — Metered lanes for a vendor that is later denied
 
-- **Claude:** `claude-remote`'s `anthropic` SDK lane already exists and becomes the
-  selected route. An agentic alternative, `claude --print` with `auth: api_key`, is
+- **Claude:** `claude-remote`'s `anthropic` SDK lane already exists and would become
+  the selected route. An agentic alternative, `claude --print` with `auth: api_key`, is
   added only if task 4.3 shows by observation that the CLI authenticates with the key
   when a stored login is also present. This follows the repository's practice of
   recording CLI behaviour empirically before configuring it.
@@ -249,6 +257,36 @@ The boundary is who starts the process. If a later change has an agent launch qu
 workers on a subscription CLI, that launch is a dispatcher-started process and falls
 under the gate.
 
+### D10 — Concurrency cap on subscription lanes
+
+Volume is the limit every vendor names, so each allow entry carries `max_parallel`,
+default 1. Before starting a `subscription` CLI process the dispatcher takes one of the
+vendor's `max_parallel` slots, implemented as lock files in the per-machine state
+directory the probe cache already uses, so the cap holds across concurrent dispatcher
+processes and worktrees. The slot is held for the life of the subprocess and released
+on exit, timeout or crash (the lock is tied to the holding process).
+
+A dispatch that cannot get a slot waits, bounded by its own timeout budget. If the
+budget runs out it fails with reason `subscription_parallel_limit`. That is a local
+scheduling outcome, not a vendor fault: it is not written to the probe cache and does
+not trip the circuit breaker. `api_key` and `none` lanes are not capped.
+
+*Alternative: cap inside one dispatcher process only.* Rejected. Parallel work packages
+and worktrees each run their own dispatcher, which is exactly the fan-out to bound.
+
+*Alternative: a token or request-rate budget.* Deferred. It needs vendor quota data
+that the usage ledger (`add-model-usage-ledger`) will supply.
+
+### D11 — Allow entries can be limited to dispatch modes
+
+An entry's optional `modes` list names the dispatch modes it covers. A subscription
+lane is denied for any mode not listed. `antigravity` is allowed for `review` and
+`quick` only: its terms permit being called "as a tool or subagent from another
+harness" and prohibit acting as "a raw model proxy for an external agent loop", and the
+`alternative` (implementer) mode inside an iterate loop is the use closest to that
+boundary. The exclusion reason for a mode outside the list is the same
+`policy_subscription_headless_denied`, with the mode recorded.
+
 ## Sequence
 
 ```mermaid
@@ -256,18 +294,21 @@ sequenceDiagram
     participant S as Skill (review / quick-task)
     participant D as discover_reviewers
     participant P as policy (agents.yaml)
+    participant L as per-vendor slot (machine-wide)
     participant C as CLI lane
     participant K as SDK / OpenAI-compatible lane
     S->>D: discover(mode)
-    D->>P: lane.auth, subscription_headless.allow
-    alt auth=subscription and vendor not allowed
+    D->>P: lane.auth, allow entry (modes, max_parallel)
+    alt auth=subscription and (vendor not allowed or mode not in entry.modes)
         D-->>S: excluded_lanes += policy_subscription_headless_denied
         D->>K: can_dispatch(mode)?
         K-->>D: yes (API key resolved) / no → skip vendor
-    else allowed or auth=api_key
-        D->>C: can_dispatch(mode)? (env isolated per D5)
+    else allowed
+        D-->>S: reviewer (cli)
+        S->>L: acquire slot (wait within timeout budget)
+        L-->>S: slot / subscription_parallel_limit
+        S->>C: run with isolated env (D5), release slot on exit
     end
-    D-->>S: reviewers + exclusions
     opt --handoff
         S->>S: write handoffs/<agent>-<mode>.md for denied lanes
     end
@@ -277,20 +318,20 @@ sequenceDiagram
 
 | Risk | Mitigation |
 |---|---|
-| Quorum drops where neither API keys nor Codex/Grok are available | `--check-vendors` already fails below quorum; the exclusion reason names the fix |
-| Metered Claude/Gemini spend grows unnoticed | Depends on `add-model-usage-ledger`; SDK lanes are selected only when a key is provisioned |
-| Codex or Grok terms change | `reviewed` date and staleness warning (D3); removal is a one-line edit |
-| SDK reviewers see only the packet, not the worktree | Review packets already embed the diff and selected files; task 4.3 may add an agentic API-key lane |
+| A vendor's terms change or enforcement tightens | `reviewed` date and staleness warning (D3); removal is a one-line edit; metered lane and handoff remain |
+| A cap of 1 slows parallel work packages | `max_parallel` is per vendor and editable; waits are bounded by the dispatch timeout |
+| A crashed dispatcher leaves a slot held | Slots are process-tied locks released by the OS on exit |
+| Quorum drops if a vendor is later denied and has no key | `--check-vendors` already fails below quorum; the exclusion reason names the fix |
+| `claude -p` defaults to `--bare` in a future release and stops using the subscription login | Task 4.3 records current behaviour; the probe's L1 flag check catches a changed CLI |
 | Collision with `openrouter-review-lane` in `discover_reviewers` | Land sequentially; the gate is a self-contained pre-filter |
 
 ## Migration
 
-1. Add `auth` to all eight `cli` blocks and the policy block, with `codex` and `grok`
-   on the allow list (D3).
-2. Land the gate. `claude-local` and `antigravity-local` are now denied for headless
-   dispatch; their SDK lanes, pi and OpenAI-compatible lanes carry that work.
-3. After task 1.1, update each allow entry's `basis` and `reviewed`, or remove it.
-4. Re-run `install.sh` so runtime skill copies in consumer repositories pick up the
+1. Add `auth` to all eight `cli` blocks and the policy block with the D3 allow list.
+2. Land the gate, credential isolation and concurrency cap. The only behaviour change
+   on the maintainer's workstation is that `antigravity-local` no longer dispatches in
+   `alternative` mode and each subscription vendor runs one process at a time.
+3. Re-run `install.sh` so runtime skill copies in consumer repositories pick up the
    new dispatcher.
 
 ## Resolved Questions
@@ -301,21 +342,8 @@ Decided by the maintainer on 2026-12-10:
 2. `codex` stays on the allow list for now (D3).
 3. A completed manual handoff is ingestible as advisory, non-quorum findings (D7).
 
-## Open Questions
+Decided by the maintainer on 2026-12-14, after the terms review:
 
-Raised by the 2026-12-14 terms review:
-
-1. **Allow list.** Recommended: all four vendors allowed, each with the basis quoted
-   above. `antigravity` rests on express permission; `claude` and `grok` on vendor
-   documentation of scripted use; `codex` on OpenAI's published plugin and the
-   maintainer's decision. This removes the breaking effect on existing lanes and makes
-   the metered lanes (D6) optional capacity. The gate then has no vendor to deny on day
-   one; its value is the recorded basis, the credential isolation, and a one-line
-   switch when a vendor's terms change.
-2. **Volume cap.** Should each allow entry carry a `max_parallel` (default 1) so that
-   subscription lanes cannot be fanned out, since volume is the limit all four vendors
-   name? This would be a new requirement; it is currently a non-goal.
-3. **`agy` as a worker loop.** The terms permit calling `agy` "as a tool or subagent
-   from another harness" and prohibit using it as "a raw model proxy for an external
-   agent loop". Review and quick-task dispatch are on the permitted side. Should the
-   allow entry be limited to those modes, leaving `alternative` (implementer) denied?
+4. All four vendors are allowed, each with its quoted basis (D3).
+5. Subscription lanes are capped at `max_parallel`, default 1 (D10).
+6. `antigravity` is allowed for `review` and `quick` modes only (D11).
