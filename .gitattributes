@@ -40,3 +40,15 @@ docs/architecture-analysis/architecture.graph.json merge=binary
 docs/architecture-analysis/architecture.diagnostics.json merge=binary
 docs/architecture-analysis/treesitter_enrichment.json merge=binary
 docs/architecture-analysis/parallel_zones.json merge=binary
+
+# Effects journals — union merge.
+#
+# This IS the case union merge is correct for, unlike the files above. An
+# effects.jsonl is an append-only event log with one self-contained JSON object
+# per line and no document structure, so a line-wise union of both branches is
+# exactly the merged history. When both branches touched the same effect, the
+# journal's fold resolves the interleaving conservatively: identical duplicate
+# lines are ignored, `completed` stays completed, and any other illegal
+# sequence quarantines the effect for a human verdict. See
+# docs/guides/effects-journal.md.
+openspec/changes/**/effects.jsonl merge=union

@@ -1,0 +1,7 @@
+{
+  "change_id": "add-effects-journal-core-with-replay-policies",
+  "validator_vendors": [],
+  "worker_vendors": [
+    "claude"
+  ]
+}

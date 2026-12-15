@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "key": "ek1_b6535754dc89fc236c3803db8beec7b2d743747d9510d94c0048f2d9bbb9b424",
+  "event": "started",
+  "change_id": "demo-change",
+  "phase": "skill:cleanup-feature",
+  "transition_sequence": 0,
+  "effect_kind": "teardown",
+  "target": "worktree:demo-change",
+  "operation_digest": "sha256:b3b2944f400b569ca063d6b4e91dc80b6e05894309dbc858bfdebeb88d0afa53",
+  "at": "2026-12-10T12:00:00Z",
+  "policy": "never_replay",
+  "attempt": 2
+}

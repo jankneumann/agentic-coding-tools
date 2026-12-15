@@ -1,0 +1,361 @@
+schema_version: 1
+
+feature:
+  id: add-effects-journal-core-with-replay-policies
+  title: "Add effects journal core with replay policies (durable-execution ri-01)"
+  plan_revision: 1
+  created_by: claude-code
+  # Offline shared library, schema and docs; no running service. validate-feature skips
+  # deploy/smoke/scan phases.
+  deployable: false
+
+contracts:
+  revision: 1
+  # No OpenAPI surface (see contracts/README.md). The schema requires an openapi block, so
+  # `primary` points at the README recording that decision; the real inter-package
+  # boundaries are the journal entry JSON Schema and the two .pyi signature contracts.
+  openapi:
+    primary: "openspec/changes/add-effects-journal-core-with-replay-policies/contracts/README.md"
+    files:
+      - "openspec/changes/add-effects-journal-core-with-replay-policies/contracts/README.md"
+      - "openspec/changes/add-effects-journal-core-with-replay-policies/contracts/schemas/effects-journal-entry.schema.json"
+      - "openspec/changes/add-effects-journal-core-with-replay-policies/contracts/api/effects_journal.pyi"
+      - "openspec/changes/add-effects-journal-core-with-replay-policies/contracts/api/effects_park.pyi"
+
+defaults:
+  priority: 5
+  lock_ttl_minutes: 120
+  timeout_minutes: 60
+  retry_budget: 2
+  verification_tier_required: B
+  min_trust_level: 2
+
+packages:
+  # ─────────────────────────────────────────────────────────────────────
+  # wp-contracts — promote the entry schema, fixture corpus (DAG root)
+  # ─────────────────────────────────────────────────────────────────────
+  - package_id: wp-contracts
+    title: "Contracts — promote effects-journal-entry.schema.json, drift test, fixture corpus"
+    task_type: contracts
+    description: |
+      tasks.md 1.1-1.3 (design D11). Write the schema drift test, promote the change-local
+      draft byte-identically to openspec/schemas/, and add the shared valid/invalid fixture
+      corpus that the module validator is later checked against. Must not alter the draft
+      without bumping contracts.revision.
+    priority: 1
+    depends_on: []
+    locks:
+      files:
+        - "openspec/schemas/effects-journal-entry.schema.json"
+      keys:
+        - "contract:openspec/changes/add-effects-journal-core-with-replay-policies/contracts/schemas/effects-journal-entry.schema.json"
+      ttl_minutes: 60
+      reason: "Journal entry schema consumed by the core package and by ri-02/ri-05/ri-06/ri-08/ri-09"
+    scope:
+      write_allow:
+        - "openspec/schemas/effects-journal-entry.schema.json"
+        - "skills/tests/shared/test_effects_journal_schema_copies.py"
+        - "skills/tests/shared/test_effects_journal_schema_corpus.py"
+        - "skills/tests/shared/fixtures/effects_journal/valid/**"
+        - "skills/tests/shared/fixtures/effects_journal/invalid/**"
+      read_allow:
+        - "openspec/**"
+        - "skills/**"
+    context_impact:
+      surfaces:
+        - "apis"
+        - "semantic_code"
+    worktree:
+      name: add-effects-journal-core-wp-contracts
+      mode: isolated
+    timeout_minutes: 30
+    retry_budget: 1
+    min_trust_level: 2
+    verification:
+      tier_required: B
+      steps:
+        - name: "Schema copies identical and corpus classified by schema"
+          kind: command
+          command: "uv run pytest tests/shared/test_effects_journal_schema_copies.py tests/shared/test_effects_journal_schema_corpus.py -q"
+          cwd: "skills"
+          expect_exit_code: 0
+          evidence:
+            artifacts: []
+            result_keys: ["schema_copies_identical"]
+    metadata:
+      loc_estimate: 200
+      complexity: low
+    inputs: {}
+    outputs:
+      result_keys: ["schema_copies_identical"]
+      artifacts:
+        - "openspec/schemas/effects-journal-entry.schema.json"
+
+  # ─────────────────────────────────────────────────────────────────────
+  # wp-journal-core — skills/shared/effects_journal.py and its tests
+  # ─────────────────────────────────────────────────────────────────────
+  - package_id: wp-journal-core
+    title: "Core — effects_journal.py: identity, storage, lifecycle, policies, resolution, run_effect, CLI"
+    task_type: backend
+    description: |
+      tasks.md 2.1-8.3 (design D1-D7, D9-D12, D14). TDD in the order listed: identity, entry
+      validation, storage and fold, effect lock and lifecycle, registry, resolve_interrupted,
+      release_quarantine, run_effect with the SIGKILL fault-injection matrix, observer seam
+      and guards, then the status/release CLI. Standard library only. Public names and
+      parameters must match contracts/api/effects_journal.pyi.
+    priority: 2
+    depends_on: ["wp-contracts"]
+    locks:
+      files:
+        - "skills/shared/effects_journal.py"
+      keys:
+        - "contract:openspec/changes/add-effects-journal-core-with-replay-policies/contracts/api/effects_journal.pyi"
+      ttl_minutes: 180
+      reason: "Journal module API consumed by the park hook and by roadmap items ri-02, ri-05, ri-06, ri-08"
+    scope:
+      write_allow:
+        - "skills/shared/effects_journal.py"
+        - "skills/tests/shared/test_effects_journal_keys.py"
+        - "skills/tests/shared/test_effects_journal_entries.py"
+        - "skills/tests/shared/test_effects_journal_storage.py"
+        - "skills/tests/shared/test_effects_journal_lifecycle.py"
+        - "skills/tests/shared/test_effects_journal_registry.py"
+        - "skills/tests/shared/test_effects_journal_resolution.py"
+        - "skills/tests/shared/test_effects_journal_release.py"
+        - "skills/tests/shared/test_effects_journal_run_effect.py"
+        - "skills/tests/shared/test_effects_journal_fault_injection.py"
+        - "skills/tests/shared/test_effects_journal_guards.py"
+        - "skills/tests/shared/test_effects_journal_cli.py"
+        - "skills/tests/shared/fixtures/effects_journal/child_effect.py"
+      read_allow:
+        - "openspec/**"
+        - "skills/**"
+        - "docs/**"
+    context_impact:
+      surfaces:
+        - "architecture"
+        - "semantic_code"
+    worktree:
+      name: add-effects-journal-core-wp-journal-core
+      mode: isolated
+    timeout_minutes: 180
+    retry_budget: 2
+    min_trust_level: 2
+    verification:
+      tier_required: B
+      steps:
+        - name: "Effects journal suite green"
+          kind: command
+          command: "uv run pytest tests/shared -k effects_journal -q"
+          cwd: "skills"
+          expect_exit_code: 0
+          evidence:
+            artifacts: []
+            result_keys: ["journal_tests_green", "fault_injection_green"]
+        - name: "Ruff clean on module and tests"
+          kind: command
+          command: "uv run ruff check shared/effects_journal.py tests/shared"
+          cwd: "skills"
+          expect_exit_code: 0
+          evidence:
+            artifacts: []
+            result_keys: ["ruff_clean"]
+    metadata:
+      loc_estimate: 1900
+      complexity: high
+    inputs:
+      result_keys: ["schema_copies_identical"]
+    outputs:
+      result_keys: ["journal_tests_green", "fault_injection_green", "ruff_clean"]
+      artifacts:
+        - "skills/shared/effects_journal.py"
+
+  # ─────────────────────────────────────────────────────────────────────
+  # wp-park-hook — autopilot-side hook that parks a run on quarantine
+  # ─────────────────────────────────────────────────────────────────────
+  - package_id: wp-park-hook
+    title: "Park hook — effects_park.py routes a quarantine through runner.py escalate"
+    task_type: backend
+    description: |
+      tasks.md 9.1-9.2 (design D9). Write the test, then skills/autopilot/scripts/effects_park.py
+      exposing park_on_quarantine(change_id). The hook uses the existing `runner.py escalate`
+      command path and never writes loop-state.json directly. No new park kind; no schema
+      change. runner.py and autopilot.py are read-only for this package.
+    priority: 3
+    depends_on: ["wp-journal-core"]
+    locks:
+      files:
+        - "skills/autopilot/scripts/effects_park.py"
+      keys:
+        - "contract:openspec/changes/add-effects-journal-core-with-replay-policies/contracts/api/effects_park.pyi"
+      ttl_minutes: 60
+      reason: "Park hook consumed by ri-02 call sites"
+    scope:
+      write_allow:
+        - "skills/autopilot/scripts/effects_park.py"
+        - "skills/tests/autopilot/test_effects_park.py"
+      read_allow:
+        - "openspec/**"
+        - "skills/**"
+      deny:
+        - "skills/autopilot/scripts/runner.py"
+        - "skills/autopilot/scripts/autopilot.py"
+    context_impact:
+      surfaces:
+        - "architecture"
+        - "semantic_code"
+    worktree:
+      name: add-effects-journal-core-wp-park-hook
+      mode: isolated
+    timeout_minutes: 45
+    retry_budget: 1
+    min_trust_level: 2
+    verification:
+      tier_required: B
+      steps:
+        - name: "Park hook tests green"
+          kind: command
+          command: "uv run pytest tests/autopilot/test_effects_park.py -q"
+          cwd: "skills"
+          expect_exit_code: 0
+          evidence:
+            artifacts: []
+            result_keys: ["park_hook_green"]
+    metadata:
+      loc_estimate: 160
+      complexity: low
+    inputs:
+      result_keys: ["journal_tests_green"]
+    outputs:
+      result_keys: ["park_hook_green"]
+      artifacts:
+        - "skills/autopilot/scripts/effects_park.py"
+
+  # ─────────────────────────────────────────────────────────────────────
+  # wp-docs — state-artifacts row, effects-journal guide, merge=union rule
+  # ─────────────────────────────────────────────────────────────────────
+  - package_id: wp-docs
+    title: "Docs — state-artifacts row, effects-journal guide, .gitattributes union rule"
+    task_type: docs
+    description: |
+      tasks.md 10.1-10.5 (design D8, D13). Register the journal in docs/guides/state-artifacts.md
+      (one inventory row, one "Effect resolution" section, numbered rehydration steps
+      untouched), write docs/guides/effects-journal.md including the application_journal
+      mapping, link it from the documentation index, and add the merge=union rule with its
+      git-merge test. Independent of wp-journal-core: the merge test uses raw fixture lines.
+    priority: 2
+    depends_on: ["wp-contracts"]
+    locks:
+      files:
+        - "docs/guides/state-artifacts.md"
+        - "docs/guides/effects-journal.md"
+        - "docs/guides/documentation.md"
+        - ".gitattributes"
+      keys: []
+      ttl_minutes: 90
+      reason: "Shared guides and repository attributes edited by several changes"
+    scope:
+      write_allow:
+        - "docs/guides/state-artifacts.md"
+        - "docs/guides/effects-journal.md"
+        - "docs/guides/documentation.md"
+        - ".gitattributes"
+        - "skills/tests/state-artifacts/test_effects_journal_row.py"
+        - "skills/tests/shared/test_effects_journal_union_merge.py"
+      read_allow:
+        - "openspec/**"
+        - "skills/**"
+        - "docs/**"
+        - ".gitattributes"
+    context_impact:
+      surfaces:
+        - "documentation"
+        - "semantic_code"
+    worktree:
+      name: add-effects-journal-core-wp-docs
+      mode: isolated
+    timeout_minutes: 60
+    retry_budget: 1
+    min_trust_level: 2
+    verification:
+      tier_required: B
+      steps:
+        - name: "State-artifacts guide and union-merge tests green"
+          kind: command
+          command: "uv run pytest tests/state-artifacts tests/shared/test_effects_journal_union_merge.py -q"
+          cwd: "skills"
+          expect_exit_code: 0
+          evidence:
+            artifacts: []
+            result_keys: ["docs_guards_green"]
+    metadata:
+      loc_estimate: 320
+      complexity: low
+    inputs:
+      result_keys: ["schema_copies_identical"]
+    outputs:
+      result_keys: ["docs_guards_green"]
+      artifacts:
+        - "docs/guides/effects-journal.md"
+
+  # ─────────────────────────────────────────────────────────────────────
+  # wp-integration — merge, cross-package check, full validation (DAG sink)
+  # ─────────────────────────────────────────────────────────────────────
+  - package_id: wp-integration
+    title: "Integration — merge packages, fold the union-merged fixture, run suites"
+    task_type: integration
+    description: |
+      tasks.md 11.1-11.2. Merge package branches in DAG order, extend the union-merge test
+      to fold the merged journal with the real module, then run the shared, state-artifacts,
+      autopilot, supervise and install suites plus `openspec validate --strict`.
+    priority: 4
+    depends_on: ["wp-contracts", "wp-journal-core", "wp-park-hook", "wp-docs"]
+    locks:
+      files:
+        - "openspec/changes/add-effects-journal-core-with-replay-policies/tasks.md"
+      keys: []
+      ttl_minutes: 60
+      reason: "Integration sink"
+    scope:
+      write_allow:
+        - "openspec/changes/add-effects-journal-core-with-replay-policies/tasks.md"
+        - "skills/tests/shared/test_effects_journal_union_merge.py"
+      read_allow:
+        - "**"
+    context_impact:
+      surfaces:
+        - "documentation"
+        - "semantic_code"
+    worktree:
+      name: add-effects-journal-core-wp-integration
+      mode: shared
+    timeout_minutes: 60
+    retry_budget: 1
+    min_trust_level: 2
+    verification:
+      tier_required: B
+      steps:
+        - name: "Journal, guide, autopilot, supervise and install suites green"
+          kind: command
+          command: "uv run pytest tests/shared tests/state-artifacts tests/autopilot tests/supervise tests/install_sh tests/openspec_paths -q"
+          cwd: "skills"
+          expect_exit_code: 0
+          evidence:
+            artifacts: []
+            result_keys: ["suites_green"]
+        - name: "OpenSpec valid"
+          kind: command
+          command: "openspec validate add-effects-journal-core-with-replay-policies --strict"
+          cwd: "."
+          expect_exit_code: 0
+          evidence:
+            artifacts: []
+            result_keys: ["openspec_valid"]
+    metadata:
+      loc_estimate: 30
+      complexity: low
+    inputs:
+      result_keys: ["journal_tests_green", "park_hook_green", "docs_guards_green"]
+    outputs:
+      result_keys: ["suites_green", "openspec_valid"]
+      artifacts: []
