@@ -1,0 +1,87 @@
+{
+  "schema_version": 1,
+  "written_at": "2026-12-10T22:02:25.248200+00:00",
+  "coordinator_error": {
+    "error_type": "rpc_failed",
+    "message": "skipped, coordinator_unavailable",
+    "http_status": null
+  },
+  "payload": {
+    "agent_name": "claude-code",
+    "session_id": null,
+    "summary": "Planned roadmap item multiplayer-collaboration/ri-03: every coordinator audit entry, approval, handoff, event and phase record carries a human-terminated on_behalf_of chain plus correlation/causation IDs, with a causal-chain query and a hop-count loop guard. The plan-roadmap scaffold was replaced with a full plan (local-parallel tier, 8 work packages, 54 tasks). The user was not present: Gate 1 (approach) and the discovery questions were NOT answered by the user; the selected approach and six assumed defaults are recorded as provisional in proposal.md, and Gate 2 (plan approval) is still open.",
+    "completed_work": [
+      "proposal.md with three approaches, provisional selection, open questions with assumed defaults, NFR table",
+      "specs/causal-trace/spec.md: 18 requirements, 67 scenarios",
+      "design.md: decisions D1-D16, risks, downstream interfaces",
+      "tasks.md: 54 tasks (30 S, 24 M), TDD-ordered, 12 checkpoints",
+      "contracts/: envelope schema, OpenAPI draft, DB contract and seed, event schema, type stubs",
+      "work-packages.yaml: 8 packages; validate_work_packages.py and parallel_zones.py --validate-packages pass"
+    ],
+    "in_progress": [],
+    "decisions": [
+      {
+        "title": "Audit log is the causal spine; one action per operation invocation",
+        "rationale": "Provisional (awaiting user confirmation). No second store, 36 log_operation call sites untouched; records of one request share an action_id and the chain query is a recursive CTE over audit_log.",
+        "capability": "causal-trace",
+        "supersedes": null
+      },
+      {
+        "title": "Ambient TraceContext via contextvars, established at the request boundary",
+        "rationale": "Avoids threading a trace argument through every service signature; a completeness guard test inventories write paths to catch unattributed ones.",
+        "capability": "causal-trace",
+        "supersedes": null
+      },
+      {
+        "title": "Events take their trace from a transaction-local app.trace setting read by coordinator_notify",
+        "rationale": "Keeps the seven-parameter notify signature (no overload) and needs no work_queue column, so it does not collide with team-work-queue (ri-08).",
+        "capability": "causal-trace",
+        "supersedes": null
+      },
+      {
+        "title": "New capability causal-trace and a git-native skills/trace-context library",
+        "rationale": "The library mints the same envelope with no coordinator and is the interface ri-04 (attribution-trailers) builds on; ri-18 uses the chain query.",
+        "capability": "causal-trace",
+        "supersedes": null
+      },
+      {
+        "title": "Tier local-parallel",
+        "rationale": "Coordinator unavailable at plan time; the change crosses the coordinator, its database and the skills tree.",
+        "capability": null,
+        "supersedes": null
+      }
+    ],
+    "next_steps": [
+      "User review at Gate 1 (approach, assumed defaults) and Gate 2 (plan approval); neither has happened",
+      "Run openspec validate causal-trace-ids --strict where the CLI is installed (checked by hand in this session)",
+      "After approval: /implement-feature causal-trace-ids, starting with wp-contracts",
+      "Coordinate migration number 047 and coordination_api.py edits with team-work-queue (ri-08)"
+    ],
+    "relevant_files": [
+      {
+        "path": "openspec/changes/causal-trace-ids/proposal.md",
+        "description": "proposal with provisional approach and open questions"
+      },
+      {
+        "path": "openspec/changes/causal-trace-ids/design.md",
+        "description": "decisions D1-D16 and risks"
+      },
+      {
+        "path": "openspec/changes/causal-trace-ids/specs/causal-trace/spec.md",
+        "description": "spec delta for the new capability"
+      },
+      {
+        "path": "openspec/changes/causal-trace-ids/tasks.md",
+        "description": "implementation plan"
+      },
+      {
+        "path": "openspec/changes/causal-trace-ids/work-packages.yaml",
+        "description": "package DAG"
+      },
+      {
+        "path": "openspec/changes/causal-trace-ids/contracts/README.md",
+        "description": "contract index"
+      }
+    ]
+  }
+}
