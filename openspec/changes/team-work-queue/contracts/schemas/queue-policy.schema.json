@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/jankneumann/agentic-coding-tools/openspec/schemas/queue-policy.schema.json",
+  "title": "Team queue priority policy",
+  "description": "openspec/queue-policy.yaml: the owned cross-principal ordering policy for the team work queue. Read from the canonical ref only. Design D6, D7 of change team-work-queue.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "owner", "ordering"],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "owner": {
+      "$ref": "#/$defs/PrincipalId",
+      "description": "Human principal id from the principal registry whose acceptance makes a revision of this file take effect."
+    },
+    "canonical_ref": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$",
+      "description": "Git ref whose history decides the in-force revision and which a publisher's HEAD must contain. Default: the remote default branch."
+    },
+    "require_signed": {
+      "type": "boolean",
+      "default": false,
+      "description": "When true in the in-force revision, a later revision must also pass git verify-commit."
+    },
+    "ordering": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["strategy"],
+      "properties": {
+        "strategy": { "enum": ["item_priority", "principal_order", "weighted_round_robin"] },
+        "principals": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id"],
+            "properties": {
+              "id": { "$ref": "#/$defs/PrincipalId" },
+              "weight": { "type": "integer", "minimum": 1, "maximum": 100 }
+            }
+          }
+        },
+        "unlisted": { "enum": ["last", "first"], "default": "last" }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "strategy": { "enum": ["principal_order", "weighted_round_robin"] } } },
+          "then": { "required": ["principals"] }
+        },
+        {
+          "if": { "properties": { "strategy": { "const": "item_priority" } } },
+          "then": { "not": { "required": ["principals"] } }
+        }
+      ]
+    }
+  },
+  "$defs": {
+    "PrincipalId": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$" }
+  }
+}

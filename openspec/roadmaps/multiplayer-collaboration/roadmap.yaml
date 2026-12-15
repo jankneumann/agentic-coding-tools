@@ -260,7 +260,9 @@ items:
   rationale: The execution model makes the shared queue the primary execution surface
     (P10) and implementation a commons (P2); cross-principal ordering is an intent
     decision (P3). This is the foundation for queue-dispatched implementation and
-    escalation parking.
+    escalation parking. The always-on roadmap's tracker adapter (ri-07) and dispatcher
+    daemon (ri-08) are not prerequisites; they will plug in through the work tracker
+    port this change defines.
   change_id: team-work-queue
   acceptance_outcomes:
   - Roadmap items from two principals' roadmaps appear in one queue, each entry attributed
@@ -273,9 +275,6 @@ items:
     owner.
   - With a single principal and no owners.yaml, queue ordering and claim behavior
     match the pre-change behavior in the existing work-queue tests.
-  external_depends_on:
-  - roadmap-always-on-agent-automation:ri-07
-  - roadmap-always-on-agent-automation:ri-08
 - item_id: ri-09
   title: Route approvals and escalations to resolved owners
   status: approved

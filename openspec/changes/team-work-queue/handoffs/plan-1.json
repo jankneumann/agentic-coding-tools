@@ -1,0 +1,87 @@
+{
+  "schema_version": 1,
+  "written_at": "2026-12-10T22:01:28.691898+00:00",
+  "coordinator_error": {
+    "error_type": "rpc_failed",
+    "message": "skipped, coordinator_unavailable",
+    "http_status": null
+  },
+  "payload": {
+    "agent_name": "claude_code",
+    "session_id": null,
+    "summary": "Replaced the plan-roadmap scaffold for multiplayer-collaboration ri-08 with a full plan: a git-derived team-queue projection that the coordinator converges to atomically, an owned priority policy in git, policy-ranked owner-independent claims, and queue-drawn execution in /supervise and /autopilot-roadmap. Planned non-interactively: Gate 1 and Gate 2 were not answered by the operator; the selected approach is provisional and six discovery questions are recorded with assumed defaults in proposal.md.",
+    "completed_work": [],
+    "in_progress": [],
+    "decisions": [
+      {
+        "title": "Queue is a git-derived desired set, set-reconciled into the coordinator",
+        "rationale": "Keeps the policy and every ordering input in git so a rebuilt queue reproduces the same entries, and keeps ri-09, ri-11 and ri-13 out of coordinator SQL. Provisional pending operator confirmation (Gate 1 not answered).",
+        "capability": "roadmap-orchestration",
+        "supersedes": null
+      },
+      {
+        "title": "Priority policy lives in openspec/queue-policy.yaml and only owner-accepted revisions on the canonical ref take effect",
+        "rationale": "Cross-principal order is an intent decision (P3); reading the newest owner-accepted revision fails closed when a non-owner edits the file.",
+        "capability": "roadmap-orchestration",
+        "supersedes": null
+      },
+      {
+        "title": "One state predicate in the projector; the coordinator stores state and never computes it",
+        "rationale": "ri-09 (parked -> held) and ri-11 (contract_complete readiness) then change one function and no SQL.",
+        "capability": "roadmap-orchestration",
+        "supersedes": null
+      },
+      {
+        "title": "Reconcile never releases a live claim because of elapsed time",
+        "rationale": "A crashed claimant and a claimant whose commit is not yet visible are indistinguishable to the coordinator; claims end on canonical evidence, claimant-driven recovery, or explicit release.",
+        "capability": "agent-coordinator",
+        "supersedes": null
+      },
+      {
+        "title": "roadmap_item rows use a constant work_queue.priority and order by published rank",
+        "rationale": "Copying item priority into the leading ORDER BY column would let item priority override the cross-principal policy; ordinary rows keep priority, created_at order exactly.",
+        "capability": "agent-coordinator",
+        "supersedes": null
+      },
+      {
+        "title": "Requirements are split across roadmap-orchestration, agent-coordinator, supervise and multiplayer-simulation; the scaffolded multiplayer-collaboration delta is removed",
+        "rationale": "Each requirement sits with the component that enforces it; the multiplayer-collaboration capability specifies the descriptive guide.",
+        "capability": null,
+        "supersedes": null
+      },
+      {
+        "title": "Tier local-parallel with seven work packages",
+        "rationale": "No coordinator was reachable at plan time and the change spans agent-coordinator and skills; projector and coordinator packages share no file and meet at the promoted contracts.",
+        "capability": null,
+        "supersedes": null
+      }
+    ],
+    "next_steps": [
+      "Operator confirms or changes the provisional approach and the six assumed defaults.",
+      "Resolve Q1 before /autopilot-roadmap can dispatch this item.",
+      "Implementation starts with wp-contracts (tasks 1.1-1.7), then wp-projector and wp-coordinator in parallel."
+    ],
+    "relevant_files": [
+      {
+        "path": "openspec/changes/team-work-queue/proposal.md",
+        "description": "proposal with approaches, provisional selection and open questions"
+      },
+      {
+        "path": "openspec/changes/team-work-queue/design.md",
+        "description": "decisions D1-D13"
+      },
+      {
+        "path": "openspec/changes/team-work-queue/tasks.md",
+        "description": "62 tasks in 7 phases"
+      },
+      {
+        "path": "openspec/changes/team-work-queue/work-packages.yaml",
+        "description": "7 work packages"
+      },
+      {
+        "path": "openspec/changes/team-work-queue/contracts/README.md",
+        "description": "contract inventory"
+      }
+    ]
+  }
+}

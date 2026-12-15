@@ -1,0 +1,1642 @@
+{
+  "schema_version": 1,
+  "description": "Seed conformance cases for team-queue reconcile, claim, the claimable listing and the head snapshot (design D5, D8, D10, D12, D15, D16). Executed against both the coordinator's reconcile_team_queue/claim_task and the simulation harness's in-memory reference. Row objects are normalized: no row ids or timestamps. wp-contracts extends this set (reactivation of a terminal row, a completed row whose document state is failed, a terminal row absent from the document followed by a read_head that no longer lists it, in_flight with a pending row, own-claim release, reserved task type, a list_claimable case whose serial group has an in_flight member) before promoting it.",
+  "cases": [
+    {
+      "id": "first-publication",
+      "design": "D5, D8",
+      "given": {
+        "head": null,
+        "rows": []
+      },
+      "when": {
+        "operation": "reconcile",
+        "document": {
+          "schema_version": 1,
+          "queue_id": "team-queue",
+          "source": {
+            "commit": "1111111111111111111111111111111111111111",
+            "canonical_ref": "origin/main",
+            "readiness_fingerprint": "468d019ea81224aeca7ee270b11959d8a187f6f0b6a3febff1c34dc1d66c8d85",
+            "ownership_mode": "team"
+          },
+          "policy": {
+            "status": "builtin",
+            "strategy": "item_priority",
+            "digest": "2f0177192e8bdee58fd3d5e4479c148d52b55d3f0205f5d9b17973aa261277c2"
+          },
+          "entries": [
+            {
+              "entry_key": "alpha:ri-01",
+              "roadmap_id": "alpha",
+              "item_id": "ri-01",
+              "change_id": "alpha-ri-01",
+              "title": "alpha ri-01",
+              "item_priority": 1,
+              "effort": "M",
+              "owners": [
+                "alex"
+              ],
+              "decision_rights": [
+                "alex"
+              ],
+              "acceptance_rights": [
+                "alex"
+              ],
+              "owner_source": "explicit",
+              "depends_on": [],
+              "state": "ready",
+              "serial_group": null,
+              "eligibility": {
+                "implementer": "queue"
+              },
+              "rank": 0
+            },
+            {
+              "entry_key": "alpha:ri-02",
+              "roadmap_id": "alpha",
+              "item_id": "ri-02",
+              "change_id": "alpha-ri-02",
+              "title": "alpha ri-02",
+              "item_priority": 1,
+              "effort": "M",
+              "owners": [
+                "alex"
+              ],
+              "decision_rights": [
+                "alex"
+              ],
+              "acceptance_rights": [
+                "alex"
+              ],
+              "owner_source": "explicit",
+              "depends_on": [
+                {
+                  "ref": "alpha:ri-01",
+                  "on": "implementation"
+                }
+              ],
+              "state": "blocked",
+              "serial_group": null,
+              "eligibility": {
+                "implementer": "queue"
+              },
+              "rank": 2
+            },
+            {
+              "entry_key": "beta:ri-01",
+              "roadmap_id": "beta",
+              "item_id": "ri-01",
+              "change_id": "beta-ri-01",
+              "title": "beta ri-01",
+              "item_priority": 1,
+              "effort": "M",
+              "owners": [
+                "blake"
+              ],
+              "decision_rights": [
+                "blake"
+              ],
+              "acceptance_rights": [
+                "blake"
+              ],
+              "owner_source": "explicit",
+              "depends_on": [],
+              "state": "ready",
+              "serial_group": "serial:9f2c",
+              "eligibility": {
+                "implementer": "queue"
+              },
+              "rank": 1
+            },
+            {
+              "entry_key": "beta:ri-02",
+              "roadmap_id": "beta",
+              "item_id": "ri-02",
+              "change_id": "beta-ri-02",
+              "title": "beta ri-02",
+              "item_priority": 2,
+              "effort": "M",
+              "owners": [
+                "blake"
+              ],
+              "decision_rights": [
+                "blake"
+              ],
+              "acceptance_rights": [
+                "blake"
+              ],
+              "owner_source": "explicit",
+              "depends_on": [],
+              "state": "ready",
+              "serial_group": "serial:9f2c",
+              "eligibility": {
+                "implementer": "queue"
+              },
+              "rank": 3
+            }
+          ],
+          "diagnostics": [],
+          "projection_digest": "f6fc5ab0f677b251eb17532ba6d7e1974f2a8a9e82e020b29f7d851a64eaa212"
+        },
+        "expected_head_digest": null,
+        "claim_grace_seconds": 900
+      },
+      "then": {
+        "success": true,
+        "inserted": [
+          "alpha:ri-01",
+          "alpha:ri-02",
+          "beta:ri-01",
+          "beta:ri-02"
+        ],
+        "updated": [],
+        "released": [],
+        "cancelled": [],
+        "suspect_claims": [],
+        "rows": [
+          {
+            "entry_key": "alpha:ri-01",
+            "status": "pending",
+            "claimed_by": null,
+            "state": "ready",
+            "rank": 0
+          },
+          {
+            "entry_key": "alpha:ri-02",
+            "status": "pending",
+            "claimed_by": null,
+            "state": "blocked",
+            "rank": 2
+          },
+          {
+            "entry_key": "beta:ri-01",
+            "status": "pending",
+            "claimed_by": null,
+            "state": "ready",
+            "rank": 1
+          },
+          {
+            "entry_key": "beta:ri-02",
+            "status": "pending",
+            "claimed_by": null,
+            "state": "ready",
+            "rank": 3
+          }
+        ]
+      }
+    },
+    {
+      "id": "rebuild-after-row-deletion",
+      "design": "D5 (replay converges), acceptance outcome 3",
+      "given": {
+        "head": {
+          "projection_digest": "f6fc5ab0f677b251eb17532ba6d7e1974f2a8a9e82e020b29f7d851a64eaa212",
+          "source_commit": "1111111111111111111111111111111111111111"
+        },
+        "rows": []
+      },
+      "when": {
+        "operation": "reconcile",
+        "document": {
+          "schema_version": 1,
+          "queue_id": "team-queue",
+          "source": {
+            "commit": "1111111111111111111111111111111111111111",
+            "canonical_ref": "origin/main",
+            "readiness_fingerprint": "468d019ea81224aeca7ee270b11959d8a187f6f0b6a3febff1c34dc1d66c8d85",
+            "ownership_mode": "team"
+          },
+          "policy": {
+            "status": "builtin",
+            "strategy": "item_priority",
+            "digest": "2f0177192e8bdee58fd3d5e4479c148d52b55d3f0205f5d9b17973aa261277c2"
+          },
+          "entries": [
+            {
+              "entry_key": "alpha:ri-01",
+              "roadmap_id": "alpha",
+              "item_id": "ri-01",
+              "change_id": "alpha-ri-01",
+              "title": "alpha ri-01",
+              "item_priority": 1,
+              "effort": "M",
+              "owners": [
+                "alex"
+              ],
+              "decision_rights": [
+                "alex"
+              ],
+              "acceptance_rights": [
+                "alex"
+              ],
+              "owner_source": "explicit",
+              "depends_on": [],
+              "state": "ready",
+              "serial_group": null,
+              "eligibility": {
+                "implementer": "queue"
+              },
+              "rank": 0
+            },
+            {
+              "entry_key": "alpha:ri-02",
+              "roadmap_id": "alpha",
+              "item_id": "ri-02",
+              "change_id": "alpha-ri-02",
+              "title": "alpha ri-02",
+              "item_priority": 1,
+              "effort": "M",
+              "owners": [
+                "alex"
+              ],
+              "decision_rights": [
+                "alex"
+              ],
+              "acceptance_rights": [
+                "alex"
+              ],
+              "owner_source": "explicit",
+              "depends_on": [
+                {
+                  "ref": "alpha:ri-01",
+                  "on": "implementation"
+                }
+              ],
+              "state": "blocked",
+              "serial_group": null,
+              "eligibility": {
+                "implementer": "queue"
+              },
+              "rank": 2
+            },
+            {
+              "entry_key": "beta:ri-01",
+              "roadmap_id": "beta",
+              "item_id": "ri-01",
+              "change_id": "beta-ri-01",
+              "title": "beta ri-01",
+              "item_priority": 1,
+              "effort": "M",
+              "owners": [
+                "blake"
+              ],
+              "decision_rights": [
+                "blake"
+              ],
+              "acceptance_rights": [
+                "blake"
+              ],
+              "owner_source": "explicit",
+              "depends_on": [],
+              "state": "ready",
+              "serial_group": "serial:9f2c",
+              "eligibility": {
+                "implementer": "queue"
+              },
+              "rank": 1
+            },
+            {
+              "entry_key": "beta:ri-02",
+              "roadmap_id": "beta",
+              "item_id": "ri-02",
+              "change_id": "beta-ri-02",
+              "title": "beta ri-02",
+              "item_priority": 2,
+              "effort": "M",
+              "owners": [
+                "blake"
+              ],
+              "decision_rights": [
+                "blake"
+              ],
+              "acceptance_rights": [
+                "blake"
+              ],
+              "owner_source": "explicit",
+              "depends_on": [],
+              "state": "ready",
+              "serial_group": "serial:9f2c",
+              "eligibility": {
+                "implementer": "queue"
+              },
+              "rank": 3
+            }
+          ],
+          "diagnostics": [],
+          "projection_digest": "f6fc5ab0f677b251eb17532ba6d7e1974f2a8a9e82e020b29f7d851a64eaa212"
+        },
+        "expected_head_digest": "f6fc5ab0f677b251eb17532ba6d7e1974f2a8a9e82e020b29f7d851a64eaa212",
+        "claim_grace_seconds": 900
+      },
+      "then": {
+        "success": true,
+        "inserted": [
+          "alpha:ri-01",
+          "alpha:ri-02",
+          "beta:ri-01",
+          "beta:ri-02"
+        ],
+        "updated": [],
+        "released": [],
+        "cancelled": [],
+        "suspect_claims": [],
+        "rows": [
+          {
+            "entry_key": "alpha:ri-01",
+            "status": "pending",
+            "claimed_by": null,
+            "state": "ready",
+            "rank": 0
+          },
+          {
+            "entry_key": "alpha:ri-02",
+            "status": "pending",
+            "claimed_by": null,
+            "state": "blocked",
+            "rank": 2
+          },
+          {
+            "entry_key": "beta:ri-01",
+            "status": "pending",
+            "claimed_by": null,
+            "state": "ready",
+            "rank": 1
+          },
+          {
+            "entry_key": "beta:ri-02",
+            "status": "pending",
+            "claimed_by": null,
+            "state": "ready",
+            "rank": 3
+          }
+        ]
+      }
+    },
+    {
+      "id": "claim-order-and-serial-group",
+      "design": "D10",
+      "given": {
+        "head": {
+          "projection_digest": "f6fc5ab0f677b251eb17532ba6d7e1974f2a8a9e82e020b29f7d851a64eaa212",
+          "source_commit": "1111111111111111111111111111111111111111"
+        },
+        "rows": [
+          {
+            "entry_key": "alpha:ri-01",
+            "status": "pending",
+            "claimed_by": null,
+            "state": "ready",
+            "rank": 0
+          },
+          {
+            "entry_key": "alpha:ri-02",
+            "status": "pending",
+            "claimed_by": null,
+            "state": "blocked",
+            "rank": 2
+          },
+          {
+            "entry_key": "beta:ri-01",
+            "status": "pending",
+            "claimed_by": null,
+            "state": "ready",
+            "rank": 1
+          },
+          {
+            "entry_key": "beta:ri-02",
+            "status": "pending",
+            "claimed_by": null,
+            "state": "ready",
+            "rank": 3
+          }
+        ]
+      },
+      "when": {
+        "operation": "claim_sequence",
+        "agents": [
+          "worker-1",
+          "worker-2",
+          "worker-3"
+        ]
+      },
+      "then": {
+        "claims": [
+          {
+            "agent": "worker-1",
+            "entry_key": "alpha:ri-01"
+          },
+          {
+            "agent": "worker-2",
+            "entry_key": "beta:ri-01"
+          },
+          {
+            "agent": "worker-3",
+            "entry_key": null,
+            "reason": "no_tasks_available"
+          }
+        ],
+        "note": "beta:ri-02 is ready but shares serial:9f2c with the claimed beta:ri-01; alpha:ri-02 is blocked."
+      }
+    },
+    {
+      "id": "claimable-listing-omits-serial-peer-of-claimed-entry",
+      "design": "D10, D16",
+      "given": {
+        "head": {
+          "projection_digest": "f6fc5ab0f677b251eb17532ba6d7e1974f2a8a9e82e020b29f7d851a64eaa212",
+          "source_commit": "1111111111111111111111111111111111111111"
+        },
+        "rows": [
+          {
+            "entry_key": "alpha:ri-01",
+            "status": "pending",
+            "claimed_by": null,
+            "state": "ready",
+            "rank": 0
+          },
+          {
+            "entry_key": "alpha:ri-02",
+            "status": "pending",
+            "claimed_by": null,
+            "state": "blocked",
+            "rank": 2
+          },
+          {
+            "entry_key": "beta:ri-01",
+            "status": "claimed",
+            "claimed_by": "worker-1",
+            "state": "ready",
+            "rank": 1
+          },
+          {
+            "entry_key": "beta:ri-02",
+            "status": "pending",
+            "claimed_by": null,
+            "state": "ready",
+            "rank": 3
+          }
+        ]
+      },
+      "when": {
+        "operation": "list_claimable",
+        "limit": 5
+      },
+      "then": {
+        "entry_keys": [
+          "alpha:ri-01"
+        ],
+        "note": "beta:ri-02 has state ready and a pending row, but shares serial:9f2c with the claimed beta:ri-01, so claim would withhold it and the claimable listing omits it. A following claim_sequence returns alpha:ri-01 and then no_tasks_available."
+      }
+    },
+    {
+      "id": "claimable-listing-is-the-claim-sequence",
+      "design": "D10, D16",
+      "given": {
+        "head": {
+          "projection_digest": "f6fc5ab0f677b251eb17532ba6d7e1974f2a8a9e82e020b29f7d851a64eaa212",
+          "source_commit": "1111111111111111111111111111111111111111"
+        },
+        "rows": [
+          {
+            "entry_key": "alpha:ri-01",
+            "status": "pending",
+            "claimed_by": null,
+            "state": "ready",
+            "rank": 0
+          },
+          {
+            "entry_key": "alpha:ri-02",
+            "status": "pending",
+            "claimed_by": null,
+            "state": "blocked",
+            "rank": 2
+          },
+          {
+            "entry_key": "beta:ri-01",
+            "status": "pending",
+            "claimed_by": null,
+            "state": "ready",
+            "rank": 1
+          },
+          {
+            "entry_key": "beta:ri-02",
+            "status": "pending",
+            "claimed_by": null,
+            "state": "ready",
+            "rank": 3
+          }
+        ]
+      },
+      "when": {
+        "operation": "list_claimable",
+        "limit": 5
+      },
+      "then": {
+        "entry_keys": [
+          "alpha:ri-01",
+          "beta:ri-01"
+        ],
+        "note": "Same rows as claim-order-and-serial-group, and the same sequence its claims return. beta:ri-01 and beta:ri-02 are both claimable alone; only the lower-ranked one is listed, because claiming it makes its peer unclaimable. alpha:ri-02 is blocked."
+      }
+    },
+    {
+      "id": "held-releases-claim-in-flight-keeps-it",
+      "design": "D8 (release on canonical evidence only); seam for ri-09",
+      "given": {
+        "head": {
+          "projection_digest": "f6fc5ab0f677b251eb17532ba6d7e1974f2a8a9e82e020b29f7d851a64eaa212",
+          "source_commit": "1111111111111111111111111111111111111111"
+        },
+        "rows": [
+          {
+            "entry_key": "alpha:ri-01",
+            "status": "claimed",
+            "claimed_by": "worker-1",
+            "state": "ready",
+            "rank": 0
+          },
+          {
+            "entry_key": "alpha:ri-02",
+            "status": "pending",
+            "claimed_by": null,
+            "state": "blocked",
+            "rank": 2
+          },
+          {
+            "entry_key": "beta:ri-01",
+            "status": "claimed",
+            "claimed_by": "worker-2",
+            "state": "ready",
+            "rank": 1
+          },
+          {
+            "entry_key": "beta:ri-02",
+            "status": "pending",
+            "claimed_by": null,
+            "state": "ready",
+            "rank": 3
+          }
+        ]
+      },
+      "when": {
+        "operation": "reconcile",
+        "document": {
+          "schema_version": 1,
+          "queue_id": "team-queue",
+          "source": {
+            "commit": "2222222222222222222222222222222222222222",
+            "canonical_ref": "origin/main",
+            "readiness_fingerprint": "79396ef8980b554cb66116d8c775a13c499189f5681b6d3a2efd2df8990afc55",
+            "ownership_mode": "team"
+          },
+          "policy": {
+            "status": "builtin",
+            "strategy": "item_priority",
+            "digest": "2f0177192e8bdee58fd3d5e4479c148d52b55d3f0205f5d9b17973aa261277c2"
+          },
+          "entries": [
+            {
+              "entry_key": "alpha:ri-01",
+              "roadmap_id": "alpha",
+              "item_id": "ri-01",
+              "change_id": "alpha-ri-01",
+              "title": "alpha ri-01",
+              "item_priority": 1,
+              "effort": "M",
+              "owners": [
+                "alex"
+              ],
+              "decision_rights": [
+                "alex"
+              ],
+              "acceptance_rights": [
+                "alex"
+              ],
+              "owner_source": "explicit",
+              "depends_on": [],
+              "state": "in_flight",
+              "serial_group": null,
+              "eligibility": {
+                "implementer": "queue"
+              },
+              "rank": 0,
+              "queue_claim_task_id": "00000000-0000-4000-8000-000000000001"
+            },
+            {
+              "entry_key": "alpha:ri-02",
+              "roadmap_id": "alpha",
+              "item_id": "ri-02",
+              "change_id": "alpha-ri-02",
+              "title": "alpha ri-02",
+              "item_priority": 1,
+              "effort": "M",
+              "owners": [
+                "alex"
+              ],
+              "decision_rights": [
+                "alex"
+              ],
+              "acceptance_rights": [
+                "alex"
+              ],
+              "owner_source": "explicit",
+              "depends_on": [
+                {
+                  "ref": "alpha:ri-01",
+                  "on": "implementation"
+                }
+              ],
+              "state": "blocked",
+              "serial_group": null,
+              "eligibility": {
+                "implementer": "queue"
+              },
+              "rank": 2
+            },
+            {
+              "entry_key": "beta:ri-01",
+              "roadmap_id": "beta",
+              "item_id": "ri-01",
+              "change_id": "beta-ri-01",
+              "title": "beta ri-01",
+              "item_priority": 1,
+              "effort": "M",
+              "owners": [
+                "blake"
+              ],
+              "decision_rights": [
+                "blake"
+              ],
+              "acceptance_rights": [
+                "blake"
+              ],
+              "owner_source": "explicit",
+              "depends_on": [],
+              "state": "held",
+              "serial_group": "serial:9f2c",
+              "eligibility": {
+                "implementer": "queue"
+              },
+              "rank": 1,
+              "hold_reason": "roadmap_unapproved"
+            },
+            {
+              "entry_key": "beta:ri-02",
+              "roadmap_id": "beta",
+              "item_id": "ri-02",
+              "change_id": "beta-ri-02",
+              "title": "beta ri-02",
+              "item_priority": 2,
+              "effort": "M",
+              "owners": [
+                "blake"
+              ],
+              "decision_rights": [
+                "blake"
+              ],
+              "acceptance_rights": [
+                "blake"
+              ],
+              "owner_source": "explicit",
+              "depends_on": [],
+              "state": "held",
+              "serial_group": "serial:9f2c",
+              "eligibility": {
+                "implementer": "queue"
+              },
+              "rank": 3,
+              "hold_reason": "roadmap_unapproved"
+            }
+          ],
+          "diagnostics": [],
+          "projection_digest": "8f409dd46ad61583249de84c52987c60a4a1bf17b09bce7719de5965f037d91e"
+        },
+        "expected_head_digest": "f6fc5ab0f677b251eb17532ba6d7e1974f2a8a9e82e020b29f7d851a64eaa212",
+        "claim_grace_seconds": 900
+      },
+      "then": {
+        "success": true,
+        "inserted": [],
+        "updated": [
+          "alpha:ri-01",
+          "beta:ri-01",
+          "beta:ri-02"
+        ],
+        "released": [
+          "beta:ri-01"
+        ],
+        "cancelled": [],
+        "suspect_claims": [],
+        "rows": [
+          {
+            "entry_key": "alpha:ri-01",
+            "status": "claimed",
+            "claimed_by": "worker-1",
+            "state": "in_flight",
+            "rank": 0
+          },
+          {
+            "entry_key": "alpha:ri-02",
+            "status": "pending",
+            "claimed_by": null,
+            "state": "blocked",
+            "rank": 2
+          },
+          {
+            "entry_key": "beta:ri-01",
+            "status": "pending",
+            "claimed_by": null,
+            "state": "held",
+            "rank": 1
+          },
+          {
+            "entry_key": "beta:ri-02",
+            "status": "pending",
+            "claimed_by": null,
+            "state": "held",
+            "rank": 3
+          }
+        ]
+      }
+    },
+    {
+      "id": "aged-ready-claim-is-reported-not-released",
+      "design": "D8",
+      "given": {
+        "head": {
+          "projection_digest": "f6fc5ab0f677b251eb17532ba6d7e1974f2a8a9e82e020b29f7d851a64eaa212",
+          "source_commit": "1111111111111111111111111111111111111111"
+        },
+        "rows": [
+          {
+            "entry_key": "alpha:ri-01",
+            "status": "claimed",
+            "claimed_by": "worker-1",
+            "state": "ready",
+            "rank": 0
+          },
+          {
+            "entry_key": "alpha:ri-02",
+            "status": "pending",
+            "claimed_by": null,
+            "state": "blocked",
+            "rank": 2
+          },
+          {
+            "entry_key": "beta:ri-01",
+            "status": "claimed",
+            "claimed_by": "worker-2",
+            "state": "ready",
+            "rank": 1
+          },
+          {
+            "entry_key": "beta:ri-02",
+            "status": "pending",
+            "claimed_by": null,
+            "state": "ready",
+            "rank": 3
+          }
+        ],
+        "claim_age_seconds": {
+          "alpha:ri-01": 3600,
+          "beta:ri-01": 30
+        }
+      },
+      "when": {
+        "operation": "reconcile",
+        "document": {
+          "schema_version": 1,
+          "queue_id": "team-queue",
+          "source": {
+            "commit": "1111111111111111111111111111111111111111",
+            "canonical_ref": "origin/main",
+            "readiness_fingerprint": "468d019ea81224aeca7ee270b11959d8a187f6f0b6a3febff1c34dc1d66c8d85",
+            "ownership_mode": "team"
+          },
+          "policy": {
+            "status": "builtin",
+            "strategy": "item_priority",
+            "digest": "2f0177192e8bdee58fd3d5e4479c148d52b55d3f0205f5d9b17973aa261277c2"
+          },
+          "entries": [
+            {
+              "entry_key": "alpha:ri-01",
+              "roadmap_id": "alpha",
+              "item_id": "ri-01",
+              "change_id": "alpha-ri-01",
+              "title": "alpha ri-01",
+              "item_priority": 1,
+              "effort": "M",
+              "owners": [
+                "alex"
+              ],
+              "decision_rights": [
+                "alex"
+              ],
+              "acceptance_rights": [
+                "alex"
+              ],
+              "owner_source": "explicit",
+              "depends_on": [],
+              "state": "ready",
+              "serial_group": null,
+              "eligibility": {
+                "implementer": "queue"
+              },
+              "rank": 0
+            },
+            {
+              "entry_key": "alpha:ri-02",
+              "roadmap_id": "alpha",
+              "item_id": "ri-02",
+              "change_id": "alpha-ri-02",
+              "title": "alpha ri-02",
+              "item_priority": 1,
+              "effort": "M",
+              "owners": [
+                "alex"
+              ],
+              "decision_rights": [
+                "alex"
+              ],
+              "acceptance_rights": [
+                "alex"
+              ],
+              "owner_source": "explicit",
+              "depends_on": [
+                {
+                  "ref": "alpha:ri-01",
+                  "on": "implementation"
+                }
+              ],
+              "state": "blocked",
+              "serial_group": null,
+              "eligibility": {
+                "implementer": "queue"
+              },
+              "rank": 2
+            },
+            {
+              "entry_key": "beta:ri-01",
+              "roadmap_id": "beta",
+              "item_id": "ri-01",
+              "change_id": "beta-ri-01",
+              "title": "beta ri-01",
+              "item_priority": 1,
+              "effort": "M",
+              "owners": [
+                "blake"
+              ],
+              "decision_rights": [
+                "blake"
+              ],
+              "acceptance_rights": [
+                "blake"
+              ],
+              "owner_source": "explicit",
+              "depends_on": [],
+              "state": "ready",
+              "serial_group": "serial:9f2c",
+              "eligibility": {
+                "implementer": "queue"
+              },
+              "rank": 1
+            },
+            {
+              "entry_key": "beta:ri-02",
+              "roadmap_id": "beta",
+              "item_id": "ri-02",
+              "change_id": "beta-ri-02",
+              "title": "beta ri-02",
+              "item_priority": 2,
+              "effort": "M",
+              "owners": [
+                "blake"
+              ],
+              "decision_rights": [
+                "blake"
+              ],
+              "acceptance_rights": [
+                "blake"
+              ],
+              "owner_source": "explicit",
+              "depends_on": [],
+              "state": "ready",
+              "serial_group": "serial:9f2c",
+              "eligibility": {
+                "implementer": "queue"
+              },
+              "rank": 3
+            }
+          ],
+          "diagnostics": [],
+          "projection_digest": "f6fc5ab0f677b251eb17532ba6d7e1974f2a8a9e82e020b29f7d851a64eaa212"
+        },
+        "expected_head_digest": "f6fc5ab0f677b251eb17532ba6d7e1974f2a8a9e82e020b29f7d851a64eaa212",
+        "claim_grace_seconds": 900
+      },
+      "then": {
+        "success": true,
+        "inserted": [],
+        "updated": [],
+        "released": [],
+        "cancelled": [],
+        "suspect_claims": [
+          "alpha:ri-01"
+        ],
+        "rows": [
+          {
+            "entry_key": "alpha:ri-01",
+            "status": "claimed",
+            "claimed_by": "worker-1",
+            "state": "ready",
+            "rank": 0
+          },
+          {
+            "entry_key": "alpha:ri-02",
+            "status": "pending",
+            "claimed_by": null,
+            "state": "blocked",
+            "rank": 2
+          },
+          {
+            "entry_key": "beta:ri-01",
+            "status": "claimed",
+            "claimed_by": "worker-2",
+            "state": "ready",
+            "rank": 1
+          },
+          {
+            "entry_key": "beta:ri-02",
+            "status": "pending",
+            "claimed_by": null,
+            "state": "ready",
+            "rank": 3
+          }
+        ]
+      }
+    },
+    {
+      "id": "terminal-and-removed-entries",
+      "design": "D8",
+      "given": {
+        "head": {
+          "projection_digest": "8f409dd46ad61583249de84c52987c60a4a1bf17b09bce7719de5965f037d91e",
+          "source_commit": "2222222222222222222222222222222222222222"
+        },
+        "rows": [
+          {
+            "entry_key": "alpha:ri-01",
+            "status": "claimed",
+            "claimed_by": "worker-1",
+            "state": "in_flight",
+            "rank": 0
+          },
+          {
+            "entry_key": "alpha:ri-02",
+            "status": "pending",
+            "claimed_by": null,
+            "state": "blocked",
+            "rank": 2
+          },
+          {
+            "entry_key": "beta:ri-01",
+            "status": "pending",
+            "claimed_by": null,
+            "state": "held",
+            "rank": 1
+          },
+          {
+            "entry_key": "beta:ri-02",
+            "status": "pending",
+            "claimed_by": null,
+            "state": "held",
+            "rank": 3
+          }
+        ]
+      },
+      "when": {
+        "operation": "reconcile",
+        "document": {
+          "schema_version": 1,
+          "queue_id": "team-queue",
+          "source": {
+            "commit": "3333333333333333333333333333333333333333",
+            "canonical_ref": "origin/main",
+            "readiness_fingerprint": "e69e5e6f3541ea47026a711c50e1b0f79537e2898c0a72af9909c1702821ca6c",
+            "ownership_mode": "team"
+          },
+          "policy": {
+            "status": "builtin",
+            "strategy": "item_priority",
+            "digest": "2f0177192e8bdee58fd3d5e4479c148d52b55d3f0205f5d9b17973aa261277c2"
+          },
+          "entries": [
+            {
+              "entry_key": "alpha:ri-01",
+              "roadmap_id": "alpha",
+              "item_id": "ri-01",
+              "change_id": "alpha-ri-01",
+              "title": "alpha ri-01",
+              "item_priority": 1,
+              "effort": "M",
+              "owners": [
+                "alex"
+              ],
+              "decision_rights": [
+                "alex"
+              ],
+              "acceptance_rights": [
+                "alex"
+              ],
+              "owner_source": "explicit",
+              "depends_on": [],
+              "state": "completed",
+              "serial_group": null,
+              "eligibility": {
+                "implementer": "queue"
+              }
+            },
+            {
+              "entry_key": "alpha:ri-02",
+              "roadmap_id": "alpha",
+              "item_id": "ri-02",
+              "change_id": "alpha-ri-02",
+              "title": "alpha ri-02",
+              "item_priority": 1,
+              "effort": "M",
+              "owners": [
+                "alex"
+              ],
+              "decision_rights": [
+                "alex"
+              ],
+              "acceptance_rights": [
+                "alex"
+              ],
+              "owner_source": "explicit",
+              "depends_on": [
+                {
+                  "ref": "alpha:ri-01",
+                  "on": "implementation"
+                }
+              ],
+              "state": "ready",
+              "serial_group": null,
+              "eligibility": {
+                "implementer": "queue"
+              },
+              "rank": 0
+            },
+            {
+              "entry_key": "beta:ri-01",
+              "roadmap_id": "beta",
+              "item_id": "ri-01",
+              "change_id": "beta-ri-01",
+              "title": "beta ri-01",
+              "item_priority": 1,
+              "effort": "M",
+              "owners": [
+                "blake"
+              ],
+              "decision_rights": [
+                "blake"
+              ],
+              "acceptance_rights": [
+                "blake"
+              ],
+              "owner_source": "explicit",
+              "depends_on": [],
+              "state": "ready",
+              "serial_group": null,
+              "eligibility": {
+                "implementer": "queue"
+              },
+              "rank": 1
+            }
+          ],
+          "diagnostics": [],
+          "projection_digest": "a5a455bbfeb4ce5848c476e1755f2984890b03bf7c18072e049d983ab424f66a"
+        },
+        "expected_head_digest": "8f409dd46ad61583249de84c52987c60a4a1bf17b09bce7719de5965f037d91e",
+        "claim_grace_seconds": 900
+      },
+      "then": {
+        "success": true,
+        "inserted": [],
+        "updated": [
+          "alpha:ri-01",
+          "alpha:ri-02",
+          "beta:ri-01"
+        ],
+        "released": [],
+        "cancelled": [
+          "beta:ri-02"
+        ],
+        "suspect_claims": [],
+        "rows": [
+          {
+            "entry_key": "alpha:ri-01",
+            "status": "completed",
+            "claimed_by": null,
+            "state": "completed",
+            "rank": null
+          },
+          {
+            "entry_key": "alpha:ri-02",
+            "status": "pending",
+            "claimed_by": null,
+            "state": "ready",
+            "rank": 0
+          },
+          {
+            "entry_key": "beta:ri-01",
+            "status": "pending",
+            "claimed_by": null,
+            "state": "ready",
+            "rank": 1
+          },
+          {
+            "entry_key": "beta:ri-02",
+            "status": "cancelled",
+            "claimed_by": null,
+            "state": null,
+            "rank": null
+          }
+        ]
+      }
+    },
+    {
+      "id": "stale-base-rejected",
+      "design": "D5",
+      "given": {
+        "head": {
+          "projection_digest": "8f409dd46ad61583249de84c52987c60a4a1bf17b09bce7719de5965f037d91e",
+          "source_commit": "2222222222222222222222222222222222222222"
+        },
+        "rows": [
+          {
+            "entry_key": "alpha:ri-01",
+            "status": "claimed",
+            "claimed_by": "worker-1",
+            "state": "in_flight",
+            "rank": 0
+          },
+          {
+            "entry_key": "alpha:ri-02",
+            "status": "pending",
+            "claimed_by": null,
+            "state": "blocked",
+            "rank": 2
+          },
+          {
+            "entry_key": "beta:ri-01",
+            "status": "pending",
+            "claimed_by": null,
+            "state": "held",
+            "rank": 1
+          },
+          {
+            "entry_key": "beta:ri-02",
+            "status": "pending",
+            "claimed_by": null,
+            "state": "held",
+            "rank": 3
+          }
+        ]
+      },
+      "when": {
+        "operation": "reconcile",
+        "document": {
+          "schema_version": 1,
+          "queue_id": "team-queue",
+          "source": {
+            "commit": "3333333333333333333333333333333333333333",
+            "canonical_ref": "origin/main",
+            "readiness_fingerprint": "e69e5e6f3541ea47026a711c50e1b0f79537e2898c0a72af9909c1702821ca6c",
+            "ownership_mode": "team"
+          },
+          "policy": {
+            "status": "builtin",
+            "strategy": "item_priority",
+            "digest": "2f0177192e8bdee58fd3d5e4479c148d52b55d3f0205f5d9b17973aa261277c2"
+          },
+          "entries": [
+            {
+              "entry_key": "alpha:ri-01",
+              "roadmap_id": "alpha",
+              "item_id": "ri-01",
+              "change_id": "alpha-ri-01",
+              "title": "alpha ri-01",
+              "item_priority": 1,
+              "effort": "M",
+              "owners": [
+                "alex"
+              ],
+              "decision_rights": [
+                "alex"
+              ],
+              "acceptance_rights": [
+                "alex"
+              ],
+              "owner_source": "explicit",
+              "depends_on": [],
+              "state": "completed",
+              "serial_group": null,
+              "eligibility": {
+                "implementer": "queue"
+              }
+            },
+            {
+              "entry_key": "alpha:ri-02",
+              "roadmap_id": "alpha",
+              "item_id": "ri-02",
+              "change_id": "alpha-ri-02",
+              "title": "alpha ri-02",
+              "item_priority": 1,
+              "effort": "M",
+              "owners": [
+                "alex"
+              ],
+              "decision_rights": [
+                "alex"
+              ],
+              "acceptance_rights": [
+                "alex"
+              ],
+              "owner_source": "explicit",
+              "depends_on": [
+                {
+                  "ref": "alpha:ri-01",
+                  "on": "implementation"
+                }
+              ],
+              "state": "ready",
+              "serial_group": null,
+              "eligibility": {
+                "implementer": "queue"
+              },
+              "rank": 0
+            },
+            {
+              "entry_key": "beta:ri-01",
+              "roadmap_id": "beta",
+              "item_id": "ri-01",
+              "change_id": "beta-ri-01",
+              "title": "beta ri-01",
+              "item_priority": 1,
+              "effort": "M",
+              "owners": [
+                "blake"
+              ],
+              "decision_rights": [
+                "blake"
+              ],
+              "acceptance_rights": [
+                "blake"
+              ],
+              "owner_source": "explicit",
+              "depends_on": [],
+              "state": "ready",
+              "serial_group": null,
+              "eligibility": {
+                "implementer": "queue"
+              },
+              "rank": 1
+            }
+          ],
+          "diagnostics": [],
+          "projection_digest": "a5a455bbfeb4ce5848c476e1755f2984890b03bf7c18072e049d983ab424f66a"
+        },
+        "expected_head_digest": "f6fc5ab0f677b251eb17532ba6d7e1974f2a8a9e82e020b29f7d851a64eaa212",
+        "claim_grace_seconds": 900
+      },
+      "then": {
+        "success": false,
+        "reason": "stale_projection_base",
+        "rows": [
+          {
+            "entry_key": "alpha:ri-01",
+            "status": "claimed",
+            "claimed_by": "worker-1",
+            "state": "in_flight",
+            "rank": 0
+          },
+          {
+            "entry_key": "alpha:ri-02",
+            "status": "pending",
+            "claimed_by": null,
+            "state": "blocked",
+            "rank": 2
+          },
+          {
+            "entry_key": "beta:ri-01",
+            "status": "pending",
+            "claimed_by": null,
+            "state": "held",
+            "rank": 1
+          },
+          {
+            "entry_key": "beta:ri-02",
+            "status": "pending",
+            "claimed_by": null,
+            "state": "held",
+            "rank": 3
+          }
+        ]
+      }
+    },
+    {
+      "id": "regressed-source-commit-rejected",
+      "design": "D5",
+      "given": {
+        "head": {
+          "projection_digest": "8f409dd46ad61583249de84c52987c60a4a1bf17b09bce7719de5965f037d91e",
+          "source_commit": "2222222222222222222222222222222222222222"
+        },
+        "head_history": [
+          "1111111111111111111111111111111111111111",
+          "2222222222222222222222222222222222222222"
+        ],
+        "rows": [
+          {
+            "entry_key": "alpha:ri-01",
+            "status": "claimed",
+            "claimed_by": "worker-1",
+            "state": "in_flight",
+            "rank": 0
+          },
+          {
+            "entry_key": "alpha:ri-02",
+            "status": "pending",
+            "claimed_by": null,
+            "state": "blocked",
+            "rank": 2
+          },
+          {
+            "entry_key": "beta:ri-01",
+            "status": "pending",
+            "claimed_by": null,
+            "state": "held",
+            "rank": 1
+          },
+          {
+            "entry_key": "beta:ri-02",
+            "status": "pending",
+            "claimed_by": null,
+            "state": "held",
+            "rank": 3
+          }
+        ]
+      },
+      "when": {
+        "operation": "reconcile",
+        "document": {
+          "schema_version": 1,
+          "queue_id": "team-queue",
+          "source": {
+            "commit": "1111111111111111111111111111111111111111",
+            "canonical_ref": "origin/main",
+            "readiness_fingerprint": "468d019ea81224aeca7ee270b11959d8a187f6f0b6a3febff1c34dc1d66c8d85",
+            "ownership_mode": "team"
+          },
+          "policy": {
+            "status": "builtin",
+            "strategy": "item_priority",
+            "digest": "2f0177192e8bdee58fd3d5e4479c148d52b55d3f0205f5d9b17973aa261277c2"
+          },
+          "entries": [
+            {
+              "entry_key": "alpha:ri-01",
+              "roadmap_id": "alpha",
+              "item_id": "ri-01",
+              "change_id": "alpha-ri-01",
+              "title": "alpha ri-01",
+              "item_priority": 1,
+              "effort": "M",
+              "owners": [
+                "alex"
+              ],
+              "decision_rights": [
+                "alex"
+              ],
+              "acceptance_rights": [
+                "alex"
+              ],
+              "owner_source": "explicit",
+              "depends_on": [],
+              "state": "ready",
+              "serial_group": null,
+              "eligibility": {
+                "implementer": "queue"
+              },
+              "rank": 0
+            },
+            {
+              "entry_key": "alpha:ri-02",
+              "roadmap_id": "alpha",
+              "item_id": "ri-02",
+              "change_id": "alpha-ri-02",
+              "title": "alpha ri-02",
+              "item_priority": 1,
+              "effort": "M",
+              "owners": [
+                "alex"
+              ],
+              "decision_rights": [
+                "alex"
+              ],
+              "acceptance_rights": [
+                "alex"
+              ],
+              "owner_source": "explicit",
+              "depends_on": [
+                {
+                  "ref": "alpha:ri-01",
+                  "on": "implementation"
+                }
+              ],
+              "state": "blocked",
+              "serial_group": null,
+              "eligibility": {
+                "implementer": "queue"
+              },
+              "rank": 2
+            },
+            {
+              "entry_key": "beta:ri-01",
+              "roadmap_id": "beta",
+              "item_id": "ri-01",
+              "change_id": "beta-ri-01",
+              "title": "beta ri-01",
+              "item_priority": 1,
+              "effort": "M",
+              "owners": [
+                "blake"
+              ],
+              "decision_rights": [
+                "blake"
+              ],
+              "acceptance_rights": [
+                "blake"
+              ],
+              "owner_source": "explicit",
+              "depends_on": [],
+              "state": "ready",
+              "serial_group": "serial:9f2c",
+              "eligibility": {
+                "implementer": "queue"
+              },
+              "rank": 1
+            },
+            {
+              "entry_key": "beta:ri-02",
+              "roadmap_id": "beta",
+              "item_id": "ri-02",
+              "change_id": "beta-ri-02",
+              "title": "beta ri-02",
+              "item_priority": 2,
+              "effort": "M",
+              "owners": [
+                "blake"
+              ],
+              "decision_rights": [
+                "blake"
+              ],
+              "acceptance_rights": [
+                "blake"
+              ],
+              "owner_source": "explicit",
+              "depends_on": [],
+              "state": "ready",
+              "serial_group": "serial:9f2c",
+              "eligibility": {
+                "implementer": "queue"
+              },
+              "rank": 3
+            }
+          ],
+          "diagnostics": [],
+          "projection_digest": "f6fc5ab0f677b251eb17532ba6d7e1974f2a8a9e82e020b29f7d851a64eaa212"
+        },
+        "expected_head_digest": "8f409dd46ad61583249de84c52987c60a4a1bf17b09bce7719de5965f037d91e",
+        "claim_grace_seconds": 900
+      },
+      "then": {
+        "success": false,
+        "reason": "stale_source_commit",
+        "rows": [
+          {
+            "entry_key": "alpha:ri-01",
+            "status": "claimed",
+            "claimed_by": "worker-1",
+            "state": "in_flight",
+            "rank": 0
+          },
+          {
+            "entry_key": "alpha:ri-02",
+            "status": "pending",
+            "claimed_by": null,
+            "state": "blocked",
+            "rank": 2
+          },
+          {
+            "entry_key": "beta:ri-01",
+            "status": "pending",
+            "claimed_by": null,
+            "state": "held",
+            "rank": 1
+          },
+          {
+            "entry_key": "beta:ri-02",
+            "status": "pending",
+            "claimed_by": null,
+            "state": "held",
+            "rank": 3
+          }
+        ]
+      }
+    },
+    {
+      "id": "head-snapshot-lists-every-entry-state",
+      "design": "D5, D15",
+      "given": {
+        "head": {
+          "projection_digest": "8f409dd46ad61583249de84c52987c60a4a1bf17b09bce7719de5965f037d91e",
+          "source_commit": "2222222222222222222222222222222222222222"
+        },
+        "rows": [
+          {
+            "entry_key": "alpha:ri-01",
+            "status": "completed",
+            "claimed_by": null,
+            "state": "completed",
+            "rank": null
+          },
+          {
+            "entry_key": "alpha:ri-02",
+            "status": "claimed",
+            "claimed_by": "worker-1",
+            "state": "in_flight",
+            "rank": 0
+          },
+          {
+            "entry_key": "beta:ri-01",
+            "status": "claimed",
+            "claimed_by": "worker-2",
+            "state": "ready",
+            "rank": 1
+          },
+          {
+            "entry_key": "beta:ri-02",
+            "status": "pending",
+            "claimed_by": null,
+            "state": "held",
+            "rank": 2
+          },
+          {
+            "entry_key": "beta:ri-03",
+            "status": "failed",
+            "claimed_by": null,
+            "state": "failed",
+            "rank": null
+          }
+        ]
+      },
+      "when": {
+        "operation": "read_head"
+      },
+      "then": {
+        "head": {
+          "projection_digest": "8f409dd46ad61583249de84c52987c60a4a1bf17b09bce7719de5965f037d91e",
+          "source_commit": "2222222222222222222222222222222222222222"
+        },
+        "entry_states": {
+          "alpha:ri-01": "completed",
+          "alpha:ri-02": "in_flight",
+          "beta:ri-01": "ready",
+          "beta:ri-02": "held",
+          "beta:ri-03": "failed"
+        },
+        "note": "The stored state of every entry, terminal ones included, with the head it belongs to. The state is the published one: beta:ri-01 is claimed and still reads ready. No limit, no filter; the read changes no row."
+      }
+    },
+    {
+      "id": "head-snapshot-of-an-empty-queue",
+      "design": "D5, D15",
+      "given": {
+        "head": null,
+        "rows": []
+      },
+      "when": {
+        "operation": "read_head"
+      },
+      "then": {
+        "head": null,
+        "entry_states": {},
+        "note": "Nothing was published: no head and no entry states. The publisher then derives with the explicit no-base declaration."
+      }
+    }
+  ]
+}

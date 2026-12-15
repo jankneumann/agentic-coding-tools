@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/jankneumann/agentic-coding-tools/openspec/changes/team-work-queue/contracts/schemas/delegated-dispatch-attempt.queue-claim.schema.json",
+  "title": "queue_claim property of a delegated dispatch attempt",
+  "description": "Additive, optional property to merge into openspec/contracts/roadmap-orchestration/schemas/delegated-dispatch-attempt.schema.json under properties.queue_claim (that schema has additionalProperties: false, so the property must be declared there). Records which work-tracker claim an attempt was started from. It is a back-reference for projection (entry.queue_claim_task_id), never an input to the phase machine. task_id is the tracker's opaque claim reference (ClaimedEntry.claim_ref of the work tracker port): the shipped coordinator adapter supplies the work_queue row id, a UUID, but the attempt schema does not require that form, so a different tracker does not force a schema change on persisted checkpoints. tracker names the adapter that issued the claim and is omitted by writers that predate the port. Design D11 and D14 of change team-work-queue.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "task_id",
+    "entry_key",
+    "claimed_by"
+  ],
+  "properties": {
+    "task_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+      "description": "Opaque, tracker-scoped claim reference."
+    },
+    "entry_key": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,127}:[a-z0-9][a-z0-9-]{0,63}$"
+    },
+    "claimed_by": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "tracker": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,63}$",
+      "description": "Work tracker adapter id, for example coordinator-work-queue."
+    }
+  }
+}

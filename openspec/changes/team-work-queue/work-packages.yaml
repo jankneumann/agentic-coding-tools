@@ -1,0 +1,720 @@
+# Work packages for team-work-queue (multiplayer-collaboration ri-08).
+# Tier: local-parallel. DAG: wp-contracts -> {wp-projector, wp-coordinator, wp-tracker-port, wp-docs} ->
+# {wp-simulation (needs projector), wp-skills (needs projector + coordinator + tracker-port)} -> wp-integration.
+# Plan revision 2 (Jan's answer to Q1, design D14): wp-tracker-port added; it owns the work tracker
+# port and its conformance cases, two new files no other parallel package writes.
+# Plan revision 3 (two review findings, design D15 and D16): no package added or re-ordered.
+# wp-projector gains the publication base check (2.16-2.17), wp-coordinator the claimable listing
+# (3.19-3.22), wp-tracker-port the R9 and tightened R6 cases (8.5-8.6), wp-integration the
+# two-publisher end-to-end test (7.6).
+# Plan revision 4 (Jan's choice, design D15): no package added or re-ordered. The git-ancestry
+# rule is replaced by a regression check against the published entry states: wp-projector
+# rewrites 2.16-2.17 and gains 2.18-2.19 (removal rule, --allow-regression), wp-coordinator gains
+# the head snapshot (3.23-3.26), wp-contracts a fourth OpenAPI path and two read_head fixture
+# cases, wp-skills a fifth bridge helper, wp-tracker-port TrackerHead.entry_states.
+# wp-projector and wp-coordinator share no file; they meet at the projection schema and the
+# conformance fixture promoted by wp-contracts. wp-coordinator holds db:migration-slot because
+# causal-trace-ids (ri-03) is planned in parallel and may also add a migration.
+schema_version: 1
+feature:
+  id: team-work-queue
+  title: 'Shared team work queue: git-derived projection, owned priority policy, ranked claims (multiplayer-collaboration
+    ri-08)'
+  plan_revision: 4
+  created_by: claude-code
+  deployable: true
+contracts:
+  revision: 4
+  openapi:
+    primary: openspec/changes/team-work-queue/contracts/openapi/work-queue.team-queue.yaml
+    files:
+      - openspec/changes/team-work-queue/contracts/openapi/work-queue.team-queue.yaml
+      - openspec/changes/team-work-queue/contracts/schemas/team-queue-projection.schema.json
+      - openspec/changes/team-work-queue/contracts/schemas/queue-policy.schema.json
+      - openspec/changes/team-work-queue/contracts/schemas/delegated-dispatch-attempt.queue-claim.schema.json
+      - openspec/changes/team-work-queue/contracts/fixtures/team-queue-conformance.json
+      - openspec/changes/team-work-queue/contracts/interfaces/work_tracker.pyi
+      - openspec/changes/team-work-queue/contracts/README.md
+defaults:
+  priority: 5
+  lock_ttl_minutes: 120
+  timeout_minutes: 60
+  retry_budget: 2
+  verification_tier_required: B
+  min_trust_level: 2
+packages:
+  - package_id: wp-contracts
+    title: 'Contracts: projection schema, policy schema, queue_claim property, work tracker stub, OpenAPI
+      delta, conformance fixture'
+    task_type: contracts
+    description: |
+      tasks.md 1.1-1.10. Promote the change-local drafts under contracts/ to their stable homes: the
+      team-queue projection schema (roadmap-orchestration), the queue policy schema (openspec/schemas
+      and the roadmap-runtime install_assets copy), the optional queue_claim property merged into the
+      delegated dispatch attempt schema, the four team-queue paths merged into the agent-coordinator
+      work-queue OpenAPI contract (its listing carries the claimable parameter, design D16; the head
+      snapshot path is new in revision 4, design D5 and D15), and the
+      reconcile/claim/claimable-listing/head-snapshot conformance fixture, extended with the cases
+      its description names. Also promote the work tracker port stub (work_tracker.pyi, six methods, rules R1-R9) to a new
+      interfaces/ sub-path of the roadmap-orchestration contracts and register that sub-path in
+      openspec/contracts/README.md. Every downstream package validates against the promoted copies,
+      never the drafts (design D2, D5, D6, D11, D12, D14, D15, D16).
+    role: contracts-author
+    priority: 1
+    depends_on: []
+    locks:
+      files:
+        - openspec/contracts/roadmap-orchestration/schemas/delegated-dispatch-attempt.schema.json
+        - openspec/contracts/agent-coordinator/openapi/work-queue.yaml
+        - openspec/schemas/queue-policy.schema.json
+      keys:
+        - contract:team-queue-projection-schema
+        - contract:queue-policy-schema
+        - contract:delegated-dispatch-attempt-schema
+        - contract:work-tracker-port
+        - contract:openapi/work-queue.yaml
+        - api:POST /work/team-queue/reconcile
+        - api:POST /work/team-queue/release
+        - api:GET /work/team-queue
+      ttl_minutes: 60
+      reason: Team-queue contracts for downstream packages
+    scope:
+      write_allow:
+        - openspec/changes/team-work-queue/contracts/**
+        - openspec/contracts/roadmap-orchestration/schemas/team-queue-projection.schema.json
+        - openspec/contracts/roadmap-orchestration/schemas/delegated-dispatch-attempt.schema.json
+        - openspec/contracts/roadmap-orchestration/interfaces/**
+        - openspec/schemas/queue-policy.schema.json
+        - openspec/contracts/agent-coordinator/fixtures/**
+        - openspec/contracts/agent-coordinator/openapi/work-queue.yaml
+        - openspec/contracts/README.md
+        - skills/roadmap-runtime/install_assets/**
+        - skills/tests/roadmap-runtime/test_team_queue_contracts.py
+        - skills/tests/roadmap-runtime/test_work_tracker_contract.py
+        - skills/tests/roadmap-runtime/test_dispatch_schema_parity.py
+        - skills/tests/roadmap-runtime/fixtures/queue-policy/**
+      read_allow:
+        - openspec/**
+        - skills/**
+        - docs/guides/**
+    context_impact:
+      surfaces:
+        - apis
+        - capabilities
+        - documentation
+    worktree:
+      name: team-work-queue-wp-contracts
+      mode: isolated
+    timeout_minutes: 45
+    retry_budget: 1
+    min_trust_level: 2
+    verification:
+      tier_required: B
+      steps:
+        - name: Contract copies pinned, fixture documents valid, attempt schema parity
+          kind: command
+          command: uv run pytest tests/roadmap-runtime/test_team_queue_contracts.py tests/roadmap-runtime/test_dispatch_schema_parity.py
+            tests/roadmap-runtime/test_work_tracker_contract.py -q
+          cwd: skills
+          expect_exit_code: 0
+          evidence:
+            artifacts: []
+            result_keys:
+              - contracts_valid
+    metadata:
+      loc_estimate: 350
+      complexity: low
+      package_kind: config
+    inputs: {}
+    outputs:
+      result_keys:
+        - contracts_valid
+      artifacts:
+        - openspec/contracts/roadmap-orchestration/schemas/team-queue-projection.schema.json
+        - openspec/schemas/queue-policy.schema.json
+        - openspec/contracts/agent-coordinator/fixtures/team-queue-conformance.json
+        - openspec/contracts/roadmap-orchestration/interfaces/work_tracker.pyi
+  - package_id: wp-projector
+    title: 'Projector: policy resolution, rank, entry state, serial groups, projection document, item-restricted
+      prepare'
+    task_type: backend
+    description: |
+      tasks.md 2.1-2.19. skills/roadmap-runtime/scripts/queue_policy.py (canonical ref, in-force
+      revision by owner acceptance, rank for three strategies), team_queue.py (single state predicate
+      over the shared _get_ready_items rule, serial groups from the existing scope classifier, the
+      deterministic projection document and its CLI), check_queue_policy.py, and the only_item_ids /
+      queue_claim parameters of prepare_delegated_batch. For publication the projector takes the
+      publication base explicitly (--base-states, the published entry states of the head the caller
+      read, or --no-base) and refuses a projection that would undo state the base records: a terminal
+      entry reactivated, a completion turned into a failure, or an entry removed without the commit
+      accounting for it (projection_regresses_published_queue, listing the entries). It compares no
+      commits, so squash and rebase merges pass. --allow-regression <entry_key> is the operator-only,
+      per-entry override. Pure and read-only: imports nothing from agent-coordinator, opens no
+      network connection (design D2-D7, D10 serial groups, D11 binding, D15 publication regression
+      check).
+    role: implementer
+    priority: 2
+    depends_on:
+      - wp-contracts
+    locks:
+      files:
+        - skills/autopilot-roadmap/scripts/orchestrator.py
+        - skills/roadmap-runtime/SKILL.md
+      keys:
+        - feature:team-work-queue:projector
+      ttl_minutes: 120
+      reason: Team-queue projector
+    scope:
+      write_allow:
+        - skills/roadmap-runtime/scripts/team_queue.py
+        - skills/roadmap-runtime/scripts/queue_policy.py
+        - skills/roadmap-runtime/scripts/check_queue_policy.py
+        - skills/roadmap-runtime/SKILL.md
+        - skills/autopilot-roadmap/scripts/orchestrator.py
+        - skills/tests/roadmap-runtime/test_queue_policy.py
+        - skills/tests/roadmap-runtime/test_team_queue_state.py
+        - skills/tests/roadmap-runtime/test_team_queue_project.py
+        - skills/tests/roadmap-runtime/test_team_queue_publication_base.py
+        - skills/tests/roadmap-runtime/test_team_queue_regression_allowance.py
+        - skills/tests/roadmap-runtime/test_check_queue_policy.py
+        - skills/tests/roadmap-runtime/fixtures/team-queue/**
+        - skills/tests/autopilot-roadmap/test_prepare_item_restriction.py
+      read_allow: &id001
+        - agent-coordinator/**
+        - skills/**
+        - openspec/**
+        - docs/**
+    context_impact:
+      surfaces:
+        - capabilities
+        - semantic_code
+        - documentation
+    worktree:
+      name: team-work-queue-wp-projector
+      mode: isolated
+    timeout_minutes: 180
+    retry_budget: 2
+    min_trust_level: 2
+    verification:
+      tier_required: B
+      steps:
+        - name: Projector, policy, state and restricted-prepare tests pass
+          kind: command
+          command: uv run pytest tests/roadmap-runtime tests/autopilot-roadmap -q
+          cwd: skills
+          expect_exit_code: 0
+          evidence:
+            artifacts: []
+            result_keys:
+              - projector_tests_green
+    metadata:
+      loc_estimate: 1400
+      complexity: high
+      package_kind: algorithm
+    inputs: {}
+    outputs:
+      result_keys:
+        - projector_tests_green
+      artifacts:
+        - skills/roadmap-runtime/scripts/team_queue.py
+        - skills/roadmap-runtime/scripts/queue_policy.py
+  - package_id: wp-coordinator
+    title: 'Coordinator: migration, reconcile, ranked claim, release, listing on HTTP, MCP, proxy and
+      CLI'
+    task_type: backend
+    description: |
+      tasks.md 3.1-3.26. One migration (number taken under db:migration-slot): team_queue_entries,
+      team_queue_head, team_queue_head_history, the reserved-surface trigger, reconcile_team_queue
+      (queue-wide advisory lock, head compare-and-swap, the convergence table of design D8),
+      release_team_queue_claim, the complete_task guard, and the claim_task revision (entry join,
+      state filter, serial-group exclusion, rank order) that is provably identical for rows without
+      an entry. The claimability predicate is one SQL function, called by claim_task and by the
+      listing's claimable filter, which returns the entries successive claims would return (one per
+      serial group, in rank order). The head snapshot (GET /work/team-queue/head, tasks 3.23-3.26)
+      returns the stored head with the state of every entry in one unlimited read; it is what a
+      publisher checks its projection against, and reconcile itself refuses no regression.
+      WorkQueueService methods and parity across HTTP, direct MCP,
+      HTTP-proxy MCP and coordination-cli. Authorization reuses publish_work_projection on resource
+      team-queue (design D5, D8, D9, D10, D13, D15, D16).
+    role: implementer
+    priority: 2
+    depends_on:
+      - wp-contracts
+    locks:
+      files:
+        - agent-coordinator/src/work_queue.py
+        - agent-coordinator/src/coordination_api.py
+        - agent-coordinator/src/coordination_mcp.py
+        - agent-coordinator/src/http_proxy.py
+        - agent-coordinator/src/coordination_cli.py
+      keys:
+        - db:migration-slot
+        - db:schema:team_queue_entries
+        - db:schema:team_queue_head
+        - db:schema:work_queue
+        - feature:team-work-queue:coordinator
+      ttl_minutes: 120
+      reason: Team-queue coordinator surface
+    scope:
+      write_allow:
+        - agent-coordinator/database/migrations/**
+        - agent-coordinator/src/work_queue.py
+        - agent-coordinator/src/coordination_api.py
+        - agent-coordinator/src/coordination_mcp.py
+        - agent-coordinator/src/http_proxy.py
+        - agent-coordinator/src/coordination_cli.py
+        - agent-coordinator/tests/test_team_queue_*.py
+        - agent-coordinator/tests/integration/test_team_queue_*.py
+      read_allow: *id001
+    context_impact:
+      surfaces:
+        - apis
+        - capabilities
+        - semantic_code
+    worktree:
+      name: team-work-queue-wp-coordinator
+      mode: isolated
+    timeout_minutes: 240
+    retry_budget: 2
+    min_trust_level: 2
+    verification:
+      tier_required: B
+      steps:
+        - name: Team-queue unit tests, types and lint pass
+          kind: command
+          command: uv run pytest tests/test_team_queue_service.py tests/test_work_queue.py tests/test_work_queue_invariants.py
+            tests/test_mcp_work_projection.py tests/test_autopilot_projection_visibility.py -q && uv run
+            mypy --strict src/ && uv run ruff check .
+          cwd: agent-coordinator
+          expect_exit_code: 0
+          evidence:
+            artifacts: []
+            result_keys:
+              - coordinator_unit_green
+        - name: Team-queue integration tests pass against PostgreSQL
+          kind: command
+          command: uv run pytest tests/integration -k 'team_queue or work_queue' -q
+          cwd: agent-coordinator
+          expect_exit_code: 0
+          evidence:
+            artifacts: []
+            result_keys:
+              - coordinator_integration_green
+    metadata:
+      loc_estimate: 1800
+      complexity: high
+      package_kind: migration
+    inputs: {}
+    outputs:
+      result_keys:
+        - coordinator_unit_green
+        - coordinator_integration_green
+      artifacts:
+        - agent-coordinator/src/work_queue.py
+  - package_id: wp-tracker-port
+    title: 'Work tracker port: WorkTracker protocol, tracker table, conformance cases with the reference
+      tracker'
+    task_type: backend
+    description: |
+      tasks.md 8.1-8.6. skills/roadmap-runtime/scripts/work_tracker.py: the six-method WorkTracker
+      protocol (head, publish against a base, ready, claim, claims_of, release), the locator-only
+      value types with TrackerHead (base token plus the published state of every entry), the single
+      TrackerUnavailable error, and resolve() over a closed tracker table whose one row names the
+      coordinator adapter by string and imports it only when called. work_tracker_conformance.py: one
+      case per semantic rule R1-R9 over a tracker factory, with the in-memory ReferenceTracker;
+      R9 (publish is conditional on the base read before derivation) and the tightened R6 (ready
+      lists what successive claims would return) are tasks 8.5-8.6.
+      Standard library only; imports nothing from coordination-bridge or agent-coordinator. This is
+      the seam from Jan's answer to Q1: the always-on tracker adapter and dispatcher daemon plug in
+      here later (design D14, D15, D16). The coordinator adapter itself is wp-skills.
+    role: implementer
+    priority: 2
+    depends_on:
+      - wp-contracts
+    locks:
+      files: []
+      keys:
+        - feature:team-work-queue:trackerport
+      ttl_minutes: 60
+      reason: Work tracker port
+    scope:
+      write_allow:
+        - skills/roadmap-runtime/scripts/work_tracker.py
+        - skills/roadmap-runtime/scripts/work_tracker_conformance.py
+        - skills/tests/roadmap-runtime/test_work_tracker_port.py
+        - skills/tests/roadmap-runtime/test_work_tracker_conformance.py
+      read_allow: *id001
+    context_impact:
+      surfaces:
+        - capabilities
+        - semantic_code
+    worktree:
+      name: team-work-queue-wp-tracker-port
+      mode: isolated
+    timeout_minutes: 90
+    retry_budget: 2
+    min_trust_level: 2
+    verification:
+      tier_required: B
+      steps:
+        - name: Port matches its stub and the reference tracker passes every conformance case
+          kind: command
+          command: uv run pytest tests/roadmap-runtime/test_work_tracker_port.py tests/roadmap-runtime/test_work_tracker_conformance.py
+            -q
+          cwd: skills
+          expect_exit_code: 0
+          evidence:
+            artifacts: []
+            result_keys:
+              - tracker_port_green
+    metadata:
+      loc_estimate: 450
+      complexity: medium
+      package_kind: algorithm
+    inputs: {}
+    outputs:
+      result_keys:
+        - tracker_port_green
+      artifacts:
+        - skills/roadmap-runtime/scripts/work_tracker.py
+        - skills/roadmap-runtime/scripts/work_tracker_conformance.py
+  - package_id: wp-simulation
+    title: 'Simulation: in-memory queue reference and the shared-queue scenario pack'
+    task_type: backend
+    description: |
+      tasks.md 5.1-5.4. An in-memory reference of the reconcile, claim, claimable-listing and
+      head-snapshot rules under
+      skills/tests/multiplayer-simulation/mpsim/, proven against the promoted conformance fixture,
+      and the shared-queue-two-principals scenario with its single-principal control, running the
+      real projector with --allow-dirty and no database or network (design D12, D13).
+    role: implementer
+    priority: 3
+    depends_on:
+      - wp-contracts
+      - wp-projector
+    locks:
+      files: []
+      keys:
+        - feature:team-work-queue:simulation
+      ttl_minutes: 120
+      reason: Shared-queue simulation scenario
+    scope:
+      write_allow:
+        - skills/tests/multiplayer-simulation/**
+      read_allow: *id001
+    context_impact:
+      surfaces:
+        - capabilities
+        - semantic_code
+    worktree:
+      name: team-work-queue-wp-simulation
+      mode: isolated
+    timeout_minutes: 120
+    retry_budget: 2
+    min_trust_level: 2
+    verification:
+      tier_required: B
+      steps:
+        - name: Simulation harness tests pass
+          kind: command
+          command: uv run pytest tests/multiplayer-simulation -q
+          cwd: skills
+          expect_exit_code: 0
+          evidence:
+            artifacts: []
+            result_keys:
+              - simulation_green
+    metadata:
+      loc_estimate: 700
+      complexity: medium
+      package_kind: algorithm
+    inputs: {}
+    outputs:
+      result_keys:
+        - simulation_green
+      artifacts: []
+  - package_id: wp-skills
+    title: 'Skills: bridge helpers, tracker adapter, queue-mode /supervise, SKILL.md updates, invariant test'
+    task_type: backend
+    description: |
+      tasks.md 4.1-4.14. Five no-raise bridge helpers; CoordinatorQueueTracker, the work tracker
+      port's shipped adapter over those helpers (head from the head snapshot, publish against the
+      caller's base with no head read of its own, ready from the claimable listing); queue-mode
+      detection, commit-then-publish as the publication routine of design D15 (head, project
+      against that head's entry states, publish with it, one retry on stale_base, no merge, never
+      --allow-regression),
+      claim / re-derive / gate-check / prepare with queue_claim, and own-claim resume in
+      skills/supervise/scripts/execution.py, all through an injected WorkTracker and never a bridge
+      helper; the substitution test that runs the claim cycle against a second tracker; the execute
+      verb in supervise SKILL.md and team-mode behavior in autopilot-roadmap SKILL.md; locator
+      exemptions plus mutation cases in the projection invariant test. Solo mode imports none of it
+      (design D4, D10, D11, D13, D14, D15, D16).
+    role: implementer
+    priority: 3
+    depends_on:
+      - wp-contracts
+      - wp-projector
+      - wp-coordinator
+      - wp-tracker-port
+    locks:
+      files:
+        - skills/coordination-bridge/scripts/coordination_bridge.py
+        - skills/supervise/scripts/execution.py
+        - skills/supervise/SKILL.md
+        - skills/autopilot-roadmap/SKILL.md
+      keys:
+        - feature:team-work-queue:skills
+      ttl_minutes: 120
+      reason: Queue-drawn execution
+    scope:
+      write_allow:
+        - skills/coordination-bridge/scripts/coordination_bridge.py
+        - skills/coordination-bridge/scripts/team_queue_tracker.py
+        - skills/supervise/scripts/execution.py
+        - skills/supervise/SKILL.md
+        - skills/autopilot-roadmap/SKILL.md
+        - skills/tests/coordination-bridge/test_team_queue_helpers.py
+        - skills/tests/coordination-bridge/test_team_queue_tracker.py
+        - skills/tests/coordination-bridge/test_work_queue_projection_invariant.py
+        - skills/tests/supervise/test_execution_queue_mode.py
+        - skills/tests/supervise/test_execution_tracker_substitution.py
+      read_allow: *id001
+    context_impact:
+      surfaces:
+        - capabilities
+        - semantic_code
+        - documentation
+    worktree:
+      name: team-work-queue-wp-skills
+      mode: isolated
+    timeout_minutes: 180
+    retry_budget: 2
+    min_trust_level: 2
+    verification:
+      tier_required: B
+      steps:
+        - name: Bridge, supervise and invariant tests pass
+          kind: command
+          command: uv run pytest tests/coordination-bridge tests/supervise tests/autopilot-roadmap -q
+          cwd: skills
+          expect_exit_code: 0
+          evidence:
+            artifacts: []
+            result_keys:
+              - skills_queue_mode_green
+    metadata:
+      loc_estimate: 1150
+      complexity: high
+      package_kind: integration
+    inputs: {}
+    outputs:
+      result_keys:
+        - skills_queue_mode_green
+      artifacts: []
+  - package_id: wp-docs
+    title: 'Docs: truth/projection guide, state-artifacts registration, multiplayer guide cells'
+    task_type: docs
+    description: |
+      tasks.md 6.1-6.4. Describe the team-queue projection beside the loop-state projection in
+      docs/guides/work-queue-truth-projection.md with the publication base and its regression
+      check (design D15), add
+      its work tracker port section (the six methods, rules R1-R9, how to add a tracker; design
+      D14), register openspec/queue-policy.yaml in
+      docs/guides/state-artifacts.md with writer, authority and missing/stale behavior, and update
+      the supervise and autopilot-roadmap team-mode cells of the multiplayer collaboration guide.
+      Guard tests for the two guarded guides stay green.
+    role: implementer
+    priority: 3
+    depends_on:
+      - wp-contracts
+    locks:
+      files: &id002
+        - docs/guides/work-queue-truth-projection.md
+        - docs/guides/state-artifacts.md
+        - docs/guides/multiplayer-collaboration.md
+      keys:
+        - feature:team-work-queue:docs
+      ttl_minutes: 60
+      reason: Team-queue documentation
+    scope:
+      write_allow: *id002
+      read_allow: *id001
+    context_impact:
+      surfaces:
+        - documentation
+    worktree:
+      name: team-work-queue-wp-docs
+      mode: isolated
+    timeout_minutes: 60
+    retry_budget: 1
+    min_trust_level: 2
+    verification:
+      tier_required: B
+      steps:
+        - name: Guide guard tests pass
+          kind: command
+          command: uv run pytest tests/state-artifacts tests/multiplayer-collaboration -q
+          cwd: skills
+          expect_exit_code: 0
+          evidence:
+            artifacts: []
+            result_keys:
+              - docs_guards_green
+    metadata:
+      loc_estimate: 200
+      complexity: low
+      package_kind: config
+    inputs: {}
+    outputs:
+      result_keys:
+        - docs_guards_green
+      artifacts: []
+  - package_id: wp-integration
+    title: 'Integration: merge branches, end-to-end rebuild test, tracker conformance, full gates, validate'
+    task_type: integration
+    description: |
+      tasks.md 7.1-7.6. Merge package branches; add the end-to-end test that reconciles real
+      projector output from a two-principal fixture repository into PostgreSQL, deletes the rows,
+      reconciles again and compares listings and claim order with projected rank; run the work
+      tracker port's conformance cases against CoordinatorQueueTracker bound to that coordinator; add the
+      two-publisher end-to-end test (a publisher whose projection would reactivate a published
+      completion is refused and the item stays completed, a publisher on the squash-merged result
+      is accepted with no option, an operator reopen with --allow-regression is accepted, design
+      D15); run the unmodified
+      pre-existing suites named in design D13, the full skills and coordinator suites, openspec
+      validate --strict and the work-package validators. Runs after every other package, so its
+      scope (the union of theirs) overlaps none of them at the same time.
+    role: integrator
+    priority: 4
+    depends_on:
+      - wp-contracts
+      - wp-projector
+      - wp-coordinator
+      - wp-tracker-port
+      - wp-simulation
+      - wp-skills
+      - wp-docs
+    locks:
+      files: []
+      keys:
+        - feature:team-work-queue:integrate
+      ttl_minutes: 120
+      reason: Feature integration
+    scope:
+      write_allow:
+        - agent-coordinator/database/migrations/**
+        - agent-coordinator/src/coordination_api.py
+        - agent-coordinator/src/coordination_cli.py
+        - agent-coordinator/src/coordination_mcp.py
+        - agent-coordinator/src/http_proxy.py
+        - agent-coordinator/src/work_queue.py
+        - agent-coordinator/tests/e2e/test_team_queue_end_to_end.py
+        - agent-coordinator/tests/e2e/test_team_queue_tracker_conformance.py
+        - agent-coordinator/tests/e2e/test_team_queue_two_publishers.py
+        - agent-coordinator/tests/integration/test_team_queue_*.py
+        - agent-coordinator/tests/test_team_queue_*.py
+        - docs/guides/multiplayer-collaboration.md
+        - docs/guides/state-artifacts.md
+        - docs/guides/work-queue-truth-projection.md
+        - docs/skills-catalogue.md
+        - openspec/changes/team-work-queue/**
+        - openspec/contracts/README.md
+        - openspec/contracts/agent-coordinator/fixtures/**
+        - openspec/contracts/agent-coordinator/openapi/work-queue.yaml
+        - openspec/contracts/roadmap-orchestration/interfaces/**
+        - openspec/contracts/roadmap-orchestration/schemas/delegated-dispatch-attempt.schema.json
+        - openspec/contracts/roadmap-orchestration/schemas/team-queue-projection.schema.json
+        - openspec/schemas/queue-policy.schema.json
+        - skills/autopilot-roadmap/SKILL.md
+        - skills/autopilot-roadmap/scripts/orchestrator.py
+        - skills/coordination-bridge/scripts/coordination_bridge.py
+        - skills/coordination-bridge/scripts/team_queue_tracker.py
+        - skills/install-manifest.json
+        - skills/roadmap-runtime/SKILL.md
+        - skills/roadmap-runtime/install_assets/**
+        - skills/roadmap-runtime/scripts/check_queue_policy.py
+        - skills/roadmap-runtime/scripts/queue_policy.py
+        - skills/roadmap-runtime/scripts/team_queue.py
+        - skills/roadmap-runtime/scripts/work_tracker.py
+        - skills/roadmap-runtime/scripts/work_tracker_conformance.py
+        - skills/supervise/SKILL.md
+        - skills/supervise/scripts/execution.py
+        - skills/tests/autopilot-roadmap/test_prepare_item_restriction.py
+        - skills/tests/coordination-bridge/test_team_queue_helpers.py
+        - skills/tests/coordination-bridge/test_team_queue_tracker.py
+        - skills/tests/coordination-bridge/test_work_queue_projection_invariant.py
+        - skills/tests/multiplayer-simulation/**
+        - skills/tests/roadmap-runtime/fixtures/queue-policy/**
+        - skills/tests/roadmap-runtime/fixtures/team-queue/**
+        - skills/tests/roadmap-runtime/test_check_queue_policy.py
+        - skills/tests/roadmap-runtime/test_dispatch_schema_parity.py
+        - skills/tests/roadmap-runtime/test_queue_policy.py
+        - skills/tests/roadmap-runtime/test_team_queue_contracts.py
+        - skills/tests/roadmap-runtime/test_team_queue_project.py
+        - skills/tests/roadmap-runtime/test_team_queue_publication_base.py
+        - skills/tests/roadmap-runtime/test_team_queue_regression_allowance.py
+        - skills/tests/roadmap-runtime/test_team_queue_state.py
+        - skills/tests/roadmap-runtime/test_work_tracker_conformance.py
+        - skills/tests/roadmap-runtime/test_work_tracker_contract.py
+        - skills/tests/roadmap-runtime/test_work_tracker_port.py
+        - skills/tests/supervise/test_execution_queue_mode.py
+        - skills/tests/supervise/test_execution_tracker_substitution.py
+      read_allow:
+        - agent-coordinator/**
+        - skills/**
+        - openspec/**
+        - docs/**
+        - .github/**
+    context_impact:
+      surfaces:
+        - apis
+        - capabilities
+        - documentation
+        - semantic_code
+    worktree:
+      name: team-work-queue-wp-integration
+      mode: shared
+    timeout_minutes: 120
+    retry_budget: 1
+    min_trust_level: 2
+    verification:
+      tier_required: B
+      steps:
+        - name: Skills suite green
+          kind: command
+          command: uv run pytest tests/ -q
+          cwd: skills
+          expect_exit_code: 0
+          evidence:
+            artifacts: []
+            result_keys:
+              - skills_suite_green
+        - name: Coordinator suite, types and lint green
+          kind: command
+          command: uv run pytest -q && uv run mypy --strict src/ && uv run ruff check .
+          cwd: agent-coordinator
+          expect_exit_code: 0
+          evidence:
+            artifacts: []
+            result_keys:
+              - coordinator_suite_green
+        - name: OpenSpec and install payload valid
+          kind: command
+          command: openspec validate team-work-queue --strict && bash skills/install.sh --check
+          cwd: .
+          expect_exit_code: 0
+          evidence:
+            artifacts: []
+            result_keys:
+              - artifacts_valid
+    metadata:
+      loc_estimate: 250
+      complexity: medium
+      package_kind: integration
+    inputs: {}
+    outputs:
+      result_keys:
+        - skills_suite_green
+        - coordinator_suite_green
+        - artifacts_valid
+      artifacts: []

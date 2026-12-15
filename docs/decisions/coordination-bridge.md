@@ -5,6 +5,17 @@
 
 ---
 
+## 2026-12-10 — team-work-queue
+
+### Phase: Plan
+
+**CoordinatorQueueTracker in coordination-bridge is the adapter shipped now; the compare-and-swap head stays inside it** — Head handling, authorization and response lists are the coordinator's way of meeting the port's rules, not something every tracker must expose.
+
+- Status: `active`
+- Source: [openspec/changes/team-work-queue/session-log.md](/openspec/changes/team-work-queue/session-log.md) (D3)
+
+---
+
 ## 2026-10-09 — generate-coordinator-clients-from-contracts
 
 ### Phase: Implementation

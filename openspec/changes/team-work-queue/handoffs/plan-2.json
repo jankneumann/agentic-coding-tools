@@ -1,0 +1,95 @@
+{
+  "schema_version": 1,
+  "written_at": "2026-12-10T22:36:15.444063+00:00",
+  "coordinator_error": {
+    "error_type": "rpc_failed",
+    "message": "skipped, coordinator_unavailable",
+    "http_status": null
+  },
+  "payload": {
+    "agent_name": "claude_code",
+    "session_id": null,
+    "summary": "Plan revision 2. The operator (Jan) answered open question Q1 at Gate 1: \"Abstract out dependency, so we can start the work, but can quickly adapt if we make changes to the always on tracker\". The plan now defines a work tracker port that the queue depends on, ships the coordinator work queue as its first adapter, and no longer waits for the always-on tracker adapter and dispatcher daemon. Q2 to Q6 and the approach selection are unchanged and still assumed.",
+    "completed_work": [],
+    "in_progress": [],
+    "decisions": [
+      {
+        "title": "Queue code depends on a five-method work tracker port (publish, ready, claim, claims_of, release), not on the coordinator's team-queue routes",
+        "rationale": "Operator's Q1 answer. The always-on tracker adapter (ri-07) and dispatcher daemon (ri-08) are candidate items with no design; an interface dependency lets this change start now and contains a later tracker change in one adapter module plus one tracker-table row.",
+        "capability": "roadmap-orchestration",
+        "supersedes": null
+      },
+      {
+        "title": "One port, no separate work-source or dispatcher interface",
+        "rationale": "The projection document is already the single shape work enters in, and the daemon implements nothing the queue calls: it reads ready() and wakes sessions that claim through the same port.",
+        "capability": "roadmap-orchestration",
+        "supersedes": null
+      },
+      {
+        "title": "CoordinatorQueueTracker in coordination-bridge is the adapter shipped now; the compare-and-swap head stays inside it",
+        "rationale": "Head handling, authorization and response lists are the coordinator's way of meeting the port's rules, not something every tracker must expose.",
+        "capability": "coordination-bridge",
+        "supersedes": null
+      },
+      {
+        "title": "Tracker selection is a closed table in a tracked file with a default row, not an environment variable, flag or plugin discovery",
+        "rationale": "Which tracker a repository uses should be a reviewed one-line change; the request was for a quick swap, not a plugin framework.",
+        "capability": "roadmap-orchestration",
+        "supersedes": null
+      },
+      {
+        "title": "Claim references are opaque strings in the attempt and projection schemas, with an optional tracker id",
+        "rationale": "A tracker that does not issue UUIDs would otherwise force a change to persisted checkpoint records, whose schema forbids additional properties.",
+        "capability": "roadmap-orchestration",
+        "supersedes": null
+      },
+      {
+        "title": "Port conformance cases ship in the roadmap-runtime skill payload with an in-memory reference tracker",
+        "rationale": "A tracker written later in another skill can run them against itself; the reference tracker doubles as the second implementation in the substitution test.",
+        "capability": "roadmap-orchestration",
+        "supersedes": null
+      },
+      {
+        "title": "external_depends_on removed from multiplayer-collaboration ri-08",
+        "rationale": "The roadmap schema has no advisory dependency field and the resolver withheld the item; the relationship is recorded in the item's rationale and in design D14 instead.",
+        "capability": null,
+        "supersedes": null
+      }
+    ],
+    "next_steps": [
+      "Operator confirms or changes the provisional approach and the five remaining assumed defaults.",
+      "Implementation starts with wp-contracts (tasks 1.1-1.10), then wp-projector, wp-coordinator and wp-tracker-port in parallel.",
+      "When always-on ri-07 is planned, check its tracker against the table in design D14 before choosing between a new adapter and extending CoordinatorQueueTracker."
+    ],
+    "relevant_files": [
+      {
+        "path": "openspec/changes/team-work-queue/proposal.md",
+        "description": "Q1 marked answered; What Changes item 6"
+      },
+      {
+        "path": "openspec/changes/team-work-queue/design.md",
+        "description": "decision D14 (work tracker port); D11 rewritten against the port"
+      },
+      {
+        "path": "openspec/changes/team-work-queue/contracts/interfaces/work_tracker.pyi",
+        "description": "the port's contract stub with rules R1-R8"
+      },
+      {
+        "path": "openspec/changes/team-work-queue/specs/coordination-bridge/spec.md",
+        "description": "Coordinator Work Tracker Adapter requirement"
+      },
+      {
+        "path": "openspec/changes/team-work-queue/tasks.md",
+        "description": "74 tasks in 8 phases"
+      },
+      {
+        "path": "openspec/changes/team-work-queue/work-packages.yaml",
+        "description": "8 work packages; wp-tracker-port added"
+      },
+      {
+        "path": "openspec/roadmaps/multiplayer-collaboration/roadmap.yaml",
+        "description": "ri-08: external_depends_on removed, rationale sentence added"
+      }
+    ]
+  }
+}

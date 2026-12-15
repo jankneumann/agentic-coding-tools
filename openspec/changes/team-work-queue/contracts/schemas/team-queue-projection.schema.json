@@ -1,0 +1,174 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/jankneumann/agentic-coding-tools/openspec/contracts/roadmap-orchestration/schemas/team-queue-projection.schema.json",
+  "title": "Team queue projection",
+  "description": "The desired set of team-queue entries derived from git state at one commit. Produced by skills/roadmap-runtime/scripts/team_queue.py, consumed by POST /work/team-queue/reconcile. Never contains timestamps, host names, absolute paths or coordinator-derived values. Design D2, D3 of change team-work-queue.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "queue_id", "source", "policy", "entries", "diagnostics", "projection_digest"],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "queue_id": { "const": "team-queue" },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["commit", "canonical_ref", "readiness_fingerprint", "ownership_mode"],
+      "properties": {
+        "commit": {
+          "oneOf": [{ "$ref": "#/$defs/Commit" }, { "type": "null" }],
+          "description": "Commit the inputs were read at. Null only for an inspection run with modified inputs; the coordinator refuses such a document."
+        },
+        "canonical_ref": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "readiness_fingerprint": { "$ref": "#/$defs/Sha256" },
+        "ownership_mode": { "enum": ["solo", "team"] }
+      }
+    },
+    "policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "strategy", "digest"],
+      "properties": {
+        "status": { "enum": ["accepted", "builtin"] },
+        "owner": { "$ref": "#/$defs/PrincipalId" },
+        "strategy": { "enum": ["item_priority", "principal_order", "weighted_round_robin"] },
+        "revision": { "$ref": "#/$defs/Commit" },
+        "digest": { "$ref": "#/$defs/Sha256" }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "status": { "const": "accepted" } } },
+          "then": { "required": ["owner", "revision"] },
+          "else": {
+            "properties": { "strategy": { "const": "item_priority" } },
+            "not": { "anyOf": [{ "required": ["owner"] }, { "required": ["revision"] }] }
+          }
+        }
+      ]
+    },
+    "entries": {
+      "type": "array",
+      "maxItems": 2000,
+      "items": { "$ref": "#/$defs/Entry" },
+      "description": "Sorted by entry_key; entry_key values are unique."
+    },
+    "diagnostics": {
+      "type": "array",
+      "maxItems": 200,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["code"],
+        "properties": {
+          "code": { "$ref": "#/$defs/ReasonCode" },
+          "subject": { "type": "string", "maxLength": 200 },
+          "detail": { "type": "string", "maxLength": 200 }
+        }
+      }
+    },
+    "projection_digest": {
+      "$ref": "#/$defs/Sha256",
+      "description": "SHA-256 over the canonical JSON (sorted keys, compact separators) of every other top-level property."
+    }
+  },
+  "$defs": {
+    "Sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "Commit": { "type": "string", "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$" },
+    "PrincipalId": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_:.@+-]{0,127}$" },
+    "ReasonCode": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$" },
+    "EntryKey": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,127}:[a-z0-9][a-z0-9-]{0,63}$",
+      "description": "<roadmap_id>:<item_id>, the same form as a roadmap external item ref."
+    },
+    "PrincipalList": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 16,
+      "uniqueItems": true,
+      "items": { "$ref": "#/$defs/PrincipalId" }
+    },
+    "Entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "entry_key", "roadmap_id", "item_id", "change_id", "title", "item_priority", "effort",
+        "owners", "decision_rights", "acceptance_rights", "owner_source",
+        "depends_on", "state", "serial_group", "eligibility"
+      ],
+      "properties": {
+        "entry_key": { "$ref": "#/$defs/EntryKey" },
+        "roadmap_id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,127}$" },
+        "item_id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$" },
+        "change_id": {
+          "oneOf": [{ "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,127}$" }, { "type": "null" }]
+        },
+        "title": { "type": "string", "maxLength": 200 },
+        "item_priority": { "type": "integer", "minimum": 1, "maximum": 10 },
+        "effort": { "type": "string", "maxLength": 8 },
+        "owners": { "$ref": "#/$defs/PrincipalList" },
+        "decision_rights": { "$ref": "#/$defs/PrincipalList" },
+        "acceptance_rights": { "$ref": "#/$defs/PrincipalList" },
+        "owner_source": { "enum": ["explicit", "default_owner", "solo"] },
+        "depends_on": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["ref", "on"],
+            "properties": {
+              "ref": { "$ref": "#/$defs/EntryKey" },
+              "on": {
+                "enum": ["implementation"],
+                "description": "What of the prerequisite must be complete. contract-dependencies (ri-11) adds 'contract'."
+              }
+            }
+          }
+        },
+        "state": { "enum": ["ready", "blocked", "held", "in_flight", "completed", "failed"] },
+        "hold_reason": {
+          "$ref": "#/$defs/ReasonCode",
+          "description": "Open set. This change emits roadmap_unapproved. owner-routed-escalation (ri-09) adds escalation_parked."
+        },
+        "rank": { "type": "integer", "minimum": 0 },
+        "serial_group": {
+          "oneOf": [{ "type": "string", "pattern": "^serial:[a-z0-9]{1,64}$" }, { "type": "null" }]
+        },
+        "eligibility": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["implementer"],
+          "properties": {
+            "implementer": {
+              "enum": ["queue"],
+              "description": "queue-dispatch-owner-acceptance (ri-13) adds a restriction to a named principal's agents."
+            }
+          }
+        },
+        "queue_claim_task_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "description": "The opaque claim reference recorded as queue_claim.task_id on the unresolved attempt. The coordinator adapter supplies a work_queue row id (a UUID); the projection does not require that form (design D14)."
+        }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "state": { "const": "held" } } },
+          "then": { "required": ["hold_reason"] },
+          "else": { "not": { "required": ["hold_reason"] } }
+        },
+        {
+          "if": { "properties": { "state": { "enum": ["completed", "failed"] } } },
+          "then": { "not": { "required": ["rank"] } },
+          "else": { "required": ["rank"] }
+        },
+        {
+          "if": { "required": ["queue_claim_task_id"] },
+          "then": { "properties": { "state": { "const": "in_flight" } } }
+        }
+      ]
+    }
+  }
+}
