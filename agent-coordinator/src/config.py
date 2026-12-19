@@ -466,6 +466,8 @@ class BoardConfig:
             ``stale`` (default 900).
         BOARD_STALE_WAITING_SECONDS: A session at rest (session_start/stop)
             quiet longer than this is ``stale`` (default 86400).
+        BOARD_NOTIFICATION_HUMAN: Person (a ``humans:`` id) that inbound Telegram
+            updates and email replies speak for. Unset = inbound posting off.
     """
 
     stale_working_seconds: int = 900
@@ -476,6 +478,9 @@ class BoardConfig:
     rate_limit_count: int = 20
     rate_limit_window_seconds: int = 600
     message_ttl_seconds: int = 72 * 3600
+    # Person whose words an inbound Telegram update or email reply carries
+    # (D7/D12). Empty = inbound posting is off.
+    notification_human: str = ""
 
     @classmethod
     def from_env(cls) -> BoardConfig:

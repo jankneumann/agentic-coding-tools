@@ -16,7 +16,15 @@ from src.db import get_db
 from src.event_bus import CoordinatorEvent
 from src.status import generate_token, lookup_token_failure, store_token, validate_token
 
-from .relay import extract_token, parse_reply, route_reply, validate_sender
+from .relay import (
+    BOARD_REPLY_EVENT_TYPES,
+    extract_token,
+    new_board_token,
+    parse_reply,
+    route_board_reply,
+    route_reply,
+    validate_sender,
+)
 from .templates import (
     render_approval_email,
     render_escalation_email,
@@ -67,10 +75,15 @@ class GmailChannel:
         self.smtp_password = smtp_password
         self.sender_email = sender_email
         self.recipient_email = recipient_email
+        # The person email replies post as; empty keeps board replies off.
+        self._board_human = ""
+        self._imap_task: asyncio.Task[None] | None = None
 
     async def send(self, event: CoordinatorEvent) -> bool:
         """Send an HTML email notification for the event."""
-        token = generate_token()
+        is_board = event.event_type in BOARD_REPLY_EVENT_TYPES
+        # Board tokens must survive the subject pattern in the relay.
+        token = new_board_token() if is_board else generate_token()
 
         # Persist token before dispatch so replies can be validated
         db = get_db()
@@ -85,6 +98,8 @@ class GmailChannel:
         )
 
         subject, html_body = self._render(event, token)
+        if is_board:
+            subject = f"{subject} [#{token}]"
 
         msg = MIMEMultipart("alternative")
         msg["From"] = self.sender_email
@@ -115,10 +130,9 @@ class GmailChannel:
                 start_tls=True,
             )
             logger.info(
-                "Gmail: sent %s notification for %s (token=%s)",
+                "Gmail: sent %s notification for %s",
                 event.event_type,
                 event.change_id or event.entity_id,
-                token,
             )
             return True
         except Exception as exc:
@@ -211,6 +225,29 @@ class GmailChannel:
         except Exception:
             logger.error("IMAP listener error", exc_info=True)
 
+    async def start_inbound(self, human: str) -> None:
+        """Let allowed senders answer board notifications by email.
+
+        Does nothing without a person to post as or without IMAP credentials.
+        """
+        if not human or self._imap_task is not None:
+            return
+        if not (os.environ.get("IMAP_USER") and os.environ.get("IMAP_PASSWORD")):
+            logger.info("Gmail: board email replies off (IMAP credentials not set)")
+            return
+        self._board_human = human
+        self._imap_task = asyncio.create_task(self.start_imap_listener())
+
+    async def stop_inbound(self) -> None:
+        """Stop the IMAP listener started by ``start_inbound``."""
+        task, self._imap_task = self._imap_task, None
+        if task is None:
+            return
+        await self.stop_imap_listener()
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        self._board_human = ""
+
     async def stop_imap_listener(self) -> None:
         """Stop the IMAP IDLE listener."""
         if hasattr(self, "_imap_stop_event"):
@@ -277,12 +314,12 @@ class GmailChannel:
             if not token_data:
                 failure_reason = await lookup_token_failure(db, token)
                 if failure_reason == "used":
-                    logger.info("Token already used: %s", token)
+                    logger.info("Reply token already used")
                     await self._send_reply_email(
                         sender, f"Re: {subject}", "Token already used."
                     )
                 elif failure_reason == "expired":
-                    logger.info("Token expired: %s", token)
+                    logger.info("Reply token expired")
                     # List current pending approvals for context
                     pending_list = ""
                     try:
@@ -307,7 +344,7 @@ class GmailChannel:
                         f"Token expired.{pending_list}",
                     )
                 else:
-                    logger.info("Invalid token: %s", token)
+                    logger.info("Invalid reply token")
                 return
 
             # Get body (get_payload with decode=True returns bytes|None)
@@ -324,12 +361,22 @@ class GmailChannel:
                 if isinstance(raw, bytes):
                     body = raw.decode("utf-8", errors="replace")
 
+            if token_data.get("event_type") in BOARD_REPLY_EVENT_TYPES:
+                outcome = await route_board_reply(
+                    token_data,
+                    body,
+                    sender=sender,
+                    allowed_senders=allowed_senders,
+                    human=self._board_human,
+                )
+                logger.info("Routed board email reply: result=%s", outcome.get("status"))
+                return
+
             # Parse and route
             command_type, command_value = parse_reply(body)
             result = await route_reply(command_type, command_value, token_data, db)
             logger.info(
-                "Routed email reply: token=%s command=%s result=%s",
-                token,
+                "Routed email reply: command=%s result=%s",
                 command_type,
                 result.get("status"),
             )

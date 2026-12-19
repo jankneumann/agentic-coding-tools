@@ -214,26 +214,26 @@ run in that order, because each one edits coordinator files the one before it ed
 
 ## Phase 6 — Notifications (wp-notifications)
 
-- [ ] 6.1 (S) Write tests for the wiring: the channels named in `NOTIFICATION_CHANNELS` are registered at startup, a message delivered to a person sends one notification, a held message and a session that starts needing a person each send one, and nothing is sent or polled when no channel is configured
+- [x] 6.1 (S) Write tests for the wiring: the channels named in `NOTIFICATION_CHANNELS` are registered at startup, a message delivered to a person sends one notification, a held message and a session that starts needing a person each send one, and nothing is sent or polled when no channel is configured
   **Spec scenarios**: agent-coordinator.43, agent-coordinator.44, agent-coordinator.47
   **Contracts**: contracts/events/coordinator_message.schema.json
   **Design decisions**: D12
   **Dependencies**: 4.8
   **Files**: agent-coordinator/tests/test_board_notifications.py
-- [ ] 6.2 (M) Register the configured channels in `start_notification_runtime` and subscribe the notifier to `coordinator_message` and to the needs-a-person change
+- [x] 6.2 (M) Register the configured channels in `start_notification_runtime` and subscribe the notifier to `coordinator_message` and to the needs-a-person change
   **Design decisions**: D12
   **Dependencies**: 6.1
   **Files**: agent-coordinator/src/coordination_api.py, agent-coordinator/src/notifications/notifier.py, agent-coordinator/src/notifications/base.py
-- [ ] 6.3 (S) Write tests for inbound messages: a Telegram update from the configured chat becomes a message from the configured person, an update from any other chat is dropped and logged, and an email is accepted only as a reply that carries an unused token from an allowed sender
+- [x] 6.3 (S) Write tests for inbound messages: a Telegram update from the configured chat becomes a message from the configured person, an update from any other chat is dropped and logged, and an email is accepted only as a reply that carries an unused token from an allowed sender
   **Spec scenarios**: agent-coordinator.45, agent-coordinator.46
   **Design decisions**: D7, D12
   **Dependencies**: 6.1
   **Files**: agent-coordinator/tests/test_telegram_inbound.py, agent-coordinator/tests/test_gmail_relay.py
-- [ ] 6.4 (M) Add the Telegram long poll restricted to the configured chat, the single-use reply token for email, and `BOARD_NOTIFICATION_HUMAN`
+- [x] 6.4 (M) Add the Telegram long poll restricted to the configured chat, the single-use reply token for email, and `BOARD_NOTIFICATION_HUMAN`
   **Design decisions**: D7, D12
   **Dependencies**: 6.2, 6.3
   **Files**: agent-coordinator/src/notifications/telegram.py, agent-coordinator/src/notifications/relay.py, agent-coordinator/src/notifications/gmail.py, agent-coordinator/src/config.py
-- [ ] Checkpoint: with no channel configured the coordinator starts no poll and sends nothing
+- [x] Checkpoint: with no channel configured the coordinator starts no poll and sends nothing
 
 ## Phase 7 — Bridge and documentation (wp-docs-bridge)
 

@@ -5,10 +5,12 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+from collections.abc import Awaitable, Callable
+from typing import Any
 
-from src.event_bus import CoordinatorEvent
+from src.event_bus import MESSAGE_CHANNEL, CoordinatorEvent
 
-from .base import NotificationChannel
+from .base import InboundChannel, NotificationChannel
 
 logger = logging.getLogger(__name__)
 
@@ -26,12 +28,31 @@ _DIGEST_INTERVAL_SECONDS = float(
 )
 _DIGEST_MAX_BATCH = 100
 
+STATUS_CHANNEL = "coordinator_status"
+_NEEDS_HUMAN_MAX_TRACKED = 1000
+_EXCERPT_CHARS = 140
+
+MessageLoader = Callable[[str], Awaitable[dict[str, Any] | None]]
+
+
+async def _load_message_from_store(message_id: str) -> dict[str, Any] | None:
+    from src.messaging import get_message_service
+
+    return await get_message_service().delivery_context(message_id)
+
 
 class NotifierService:
     """Dispatch CoordinatorEvents to all registered notification channels."""
 
-    def __init__(self, channels: dict[str, NotificationChannel] | None = None) -> None:
+    def __init__(
+        self,
+        channels: dict[str, NotificationChannel] | None = None,
+        message_loader: MessageLoader | None = None,
+    ) -> None:
         self._channels: dict[str, NotificationChannel] = dict(channels) if channels else {}
+        self._message_loader: MessageLoader = message_loader or _load_message_from_store
+        self._needs_human: dict[str, bool] = {}
+        self._board_bus: Any = None
         self._digest_queue: list[CoordinatorEvent] = []
         self._digest_task: asyncio.Task[None] | None = None
 
@@ -43,6 +64,108 @@ class NotifierService:
     def enabled(self) -> bool:
         """True if at least one channel is registered."""
         return len(self._channels) > 0
+
+    async def start_board(self, bus: Any, human: str) -> None:
+        """Listen for board messages and needs-a-person changes.
+
+        Starts the inbound side of channels that have one, but only when
+        ``human`` names the person their messages are posted as.
+        """
+        if self._board_bus is not None or not self._channels:
+            return
+        bus.on_event(MESSAGE_CHANNEL, self.on_message_event)
+        bus.on_event(STATUS_CHANNEL, self.on_status_event)
+        self._board_bus = bus
+        if not human:
+            return
+        for channel_id, channel in self._channels.items():
+            if isinstance(channel, InboundChannel):
+                try:
+                    await channel.start_inbound(human)
+                except Exception:  # noqa: BLE001
+                    logger.warning("Notifier: inbound for %s failed to start", channel_id)
+
+    async def stop_board(self) -> None:
+        """Undo ``start_board``; safe to call when it never ran."""
+        bus, self._board_bus = self._board_bus, None
+        if bus is not None:
+            bus.off_event(MESSAGE_CHANNEL, self.on_message_event)
+            bus.off_event(STATUS_CHANNEL, self.on_status_event)
+        for channel_id, channel in self._channels.items():
+            if isinstance(channel, InboundChannel):
+                try:
+                    await channel.stop_inbound()
+                except Exception:  # noqa: BLE001
+                    logger.warning("Notifier: inbound for %s failed to stop", channel_id)
+
+    async def on_message_event(self, event: CoordinatorEvent) -> None:
+        """Notify a person of a message for them, or of a held delivery.
+
+        Events carry ids only, so the body is read from the store here.
+        """
+        if not self._channels:
+            return
+        recipients = event.context.get("recipients") or []
+        if event.event_type == "message.held":
+            kind = "board.held"
+            targets = [r for r in recipients if r.get("state") == "held"]
+        elif event.event_type == "message.posted":
+            # A held delivery is announced by its own message.held event.
+            kind = "board.message"
+            targets = [r for r in recipients if r.get("recipient_kind") == "human"]
+        else:
+            return
+        if not targets:
+            return
+
+        body = ""
+        try:
+            row = await self._message_loader(event.entity_id)
+            body = str((row or {}).get("body") or "")
+        except Exception:  # noqa: BLE001
+            logger.warning("Notifier: could not load message %s", event.entity_id)
+        names = ", ".join(str(r.get("recipient_id", "?")) for r in targets)
+        excerpt = " ".join(body.split())[:_EXCERPT_CHARS]
+        if kind == "board.held":
+            summary = f"Held: {event.agent_id} -> {names}: {excerpt}"
+        else:
+            summary = f"{event.agent_id} -> {names}: {excerpt}"
+        await self.send(
+            CoordinatorEvent(
+                event_type=kind,
+                channel=MESSAGE_CHANNEL,
+                entity_id=event.entity_id,
+                agent_id=event.agent_id,
+                urgency="high",
+                summary=summary,
+                context={"thread_id": event.context.get("thread_id")},
+            )
+        )
+
+    async def on_status_event(self, event: CoordinatorEvent) -> None:
+        """Notify once when a session starts needing a person."""
+        if not self._channels:
+            return
+        key = str(event.context.get("session_id") or f"{event.agent_id}:{event.entity_id}")
+        needs = bool(event.context.get("needs_human"))
+        was = self._needs_human.pop(key, False)
+        if not needs:
+            return
+        if event.event_type != "status.heartbeat" and not was:
+            await self.send(
+                CoordinatorEvent(
+                    event_type="board.needs_human",
+                    channel=STATUS_CHANNEL,
+                    entity_id=event.entity_id,
+                    agent_id=event.agent_id,
+                    urgency="high",
+                    summary=f"{event.agent_id} needs a person: {event.summary}",
+                    change_id=event.change_id,
+                )
+            )
+        self._needs_human[key] = True
+        while len(self._needs_human) > _NEEDS_HUMAN_MAX_TRACKED:
+            del self._needs_human[next(iter(self._needs_human))]
 
     async def start_digest_loop(self) -> None:
         """Start the background digest flush loop."""
@@ -232,3 +355,31 @@ def reset_notifier() -> None:
     """Reset the singleton (for tests)."""
     global _notifier
     _notifier = None
+
+
+def register_configured_channels(notifier: NotifierService, channels: str) -> None:
+    """Register each channel named in ``channels`` (comma-separated).
+
+    An unknown name, or a channel missing its settings, is skipped with a
+    warning that names the channel and never its settings' values.
+    """
+    from .gmail import get_gmail_channel
+    from .telegram import get_telegram_channel
+    from .webhook import get_webhook_channel
+
+    factories: dict[str, Callable[[], NotificationChannel]] = {
+        "telegram": get_telegram_channel,
+        "gmail": get_gmail_channel,
+        "webhook": get_webhook_channel,
+    }
+    for name in (part.strip().lower() for part in channels.split(",")):
+        if not name:
+            continue
+        factory = factories.get(name)
+        if factory is None:
+            logger.warning("Notification channel %r is unknown; skipped", name)
+            continue
+        try:
+            notifier.register_channel(name, factory())
+        except KeyError as exc:
+            logger.warning("Notification channel %s skipped: %s is not set", name, exc.args[0])

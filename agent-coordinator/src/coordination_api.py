@@ -182,17 +182,38 @@ def _vendor_problem(status: int, problem_type: str, title: str, detail: str) -> 
     )
 
 
-async def start_notification_runtime(notifier: Any, watchdog: Any, channels: str) -> None:
-    """Start optional notifications and the always-on watchdog independently."""
+async def start_notification_runtime(
+    notifier: Any,
+    watchdog: Any,
+    channels: str,
+    *,
+    event_bus: Any = None,
+    board: Any = None,
+) -> None:
+    """Start optional notifications and the always-on watchdog independently.
+
+    With no channel named nothing is registered, subscribed or polled.
+    """
     import logging
 
     if channels.strip():
+        from src.notifications.notifier import register_configured_channels
+
         try:
+            register_configured_channels(notifier, channels)
             await notifier.start_digest_loop()
         except Exception:  # noqa: BLE001
             logging.getLogger(__name__).warning(
                 "Notifier digest loop startup failed.", exc_info=True
             )
+        board = board if board is not None else get_config().board
+        if event_bus is not None and board.messaging_enabled:
+            try:
+                await notifier.start_board(event_bus, board.notification_human)
+            except Exception:  # noqa: BLE001
+                logging.getLogger(__name__).warning(
+                    "Board notifications failed to start.", exc_info=True
+                )
     try:
         await watchdog.start()
     except Exception:  # noqa: BLE001
@@ -902,7 +923,9 @@ def create_coordination_api() -> FastAPI:
         notifier = get_notifier()
         watchdog = get_watchdog()
         notification_channels = os.environ.get("NOTIFICATION_CHANNELS", "")
-        await start_notification_runtime(notifier, watchdog, notification_channels)
+        await start_notification_runtime(
+            notifier, watchdog, notification_channels, event_bus=event_bus
+        )
 
         # Start merge-train sweeper (R1/R2 — task 5.9). Disable via
         # MERGE_TRAIN_SWEEP_DISABLED=1 for tests or manual operation.
@@ -952,6 +975,10 @@ def create_coordination_api() -> FastAPI:
             pass
         try:
             await watchdog.stop()
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            await notifier.stop_board()
         except Exception:  # noqa: BLE001
             pass
         try:

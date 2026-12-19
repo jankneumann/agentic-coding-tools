@@ -242,3 +242,213 @@ class TestRouteReply:
     ) -> None:
         result = await route_reply("unknown_type", None, token_data, mock_db)
         assert result["status"] == "unknown_command"
+
+
+# --- Board replies (add-coordinator-message-board, tasks 6.3/6.4) ---
+
+BOARD_MESSAGE_ID = "7b0f1c3e-1111-4222-8333-944455556666"
+BOARD_THREAD_ID = "9a0f1c3e-1111-4222-8333-944455556666"
+
+
+def _board_token_data(
+    event_type: str = "board.message", entity_id: str = BOARD_MESSAGE_ID
+) -> dict:
+    return {"token": "BoardTok1", "event_type": event_type, "entity_id": entity_id}
+
+
+def _posted_service() -> MagicMock:
+    service = MagicMock()
+    result = MagicMock()
+    result.message = {"id": "new-id", "thread_id": BOARD_THREAD_ID}
+    service.post = AsyncMock(return_value=result)
+    return service
+
+
+class TestBoardReply:
+    async def test_valid_reply_posts_in_that_thread_from_the_configured_person(self) -> None:
+        from src.notifications.relay import route_board_reply
+
+        service = _posted_service()
+        result = await route_board_reply(
+            _board_token_data(),
+            "Please also run the linters\n\n> quoted\n",
+            sender="Jan@Example.com",
+            allowed_senders="jan@example.com",
+            human="jan",
+            service=service,
+        )
+        assert result["status"] == "routed"
+        kwargs = service.post.call_args.kwargs
+        sender = service.post.call_args.args[0]
+        assert sender.kind == "human" and sender.id == "jan"
+        assert kwargs["reply_to"] == BOARD_MESSAGE_ID
+        assert kwargs["source"] == "email"
+        assert kwargs["body"] == "Please also run the linters"
+        assert 8 <= len(kwargs["request_id"]) <= 100
+        assert "BoardTok1" not in kwargs["request_id"]  # the token is not stored
+
+    async def test_sender_not_on_the_allowlist_posts_nothing(self) -> None:
+        from src.notifications.relay import route_board_reply
+
+        service = _posted_service()
+        result = await route_board_reply(
+            _board_token_data(), "hi", sender="evil@x.com",
+            allowed_senders="jan@example.com", human="jan", service=service,
+        )
+        assert result["status"] == "refused"
+        service.post.assert_not_called()
+
+    async def test_empty_allowlist_refuses_board_replies(self) -> None:
+        from src.notifications.relay import route_board_reply
+
+        service = _posted_service()
+        result = await route_board_reply(
+            _board_token_data(), "hi", sender="jan@example.com",
+            allowed_senders="", human="jan", service=service,
+        )
+        assert result["status"] == "refused"
+        service.post.assert_not_called()
+
+    async def test_no_configured_human_refuses(self) -> None:
+        from src.notifications.relay import route_board_reply
+
+        service = _posted_service()
+        result = await route_board_reply(
+            _board_token_data(), "hi", sender="jan@example.com",
+            allowed_senders="jan@example.com", human="", service=service,
+        )
+        assert result["status"] == "refused"
+        service.post.assert_not_called()
+
+    async def test_token_without_a_thread_cannot_start_one(self) -> None:
+        from src.notifications.relay import route_board_reply
+
+        service = _posted_service()
+        result = await route_board_reply(
+            _board_token_data("board.needs_human", "change-x"), "hi",
+            sender="jan@example.com", allowed_senders="jan@example.com",
+            human="jan", service=service,
+        )
+        assert result["status"] == "refused"
+        service.post.assert_not_called()
+
+    async def test_empty_reply_posts_nothing(self) -> None:
+        from src.notifications.relay import route_board_reply
+
+        service = _posted_service()
+        result = await route_board_reply(
+            _board_token_data(), "> only quoted", sender="jan@example.com",
+            allowed_senders="jan@example.com", human="jan", service=service,
+        )
+        assert result["status"] == "skipped"
+        service.post.assert_not_called()
+
+    def test_board_token_is_always_parsable_from_a_subject(self) -> None:
+        from src.notifications.relay import new_board_token
+
+        for _ in range(200):
+            token = new_board_token()
+            assert extract_token(f"Re: [coordinator] x [#{token}]") == token
+
+    async def test_non_board_guidance_is_unchanged(self) -> None:
+        # A reply to an ordinary notification still becomes remembered guidance.
+        mem = MagicMock()
+        mem.success = True
+        mem.memory_id = "m-1"
+        with patch("src.memory.MemoryService") as svc:
+            svc.return_value.remember = AsyncMock(return_value=mem)
+            result = await route_reply(
+                "guidance", "Focus on API", {"entity_id": "e", "change_id": "c"}, AsyncMock()
+            )
+        assert result["command_type"] == "guidance"
+        assert result["status"] == "routed"
+
+
+def _raw_email(sender: str, subject: str, body: str) -> bytes:
+    return (
+        f"From: Jan <{sender}>\r\nTo: coordinator@example.com\r\nSubject: {subject}\r\n"
+        f"Content-Type: text/plain\r\n\r\n{body}\r\n"
+    ).encode()
+
+
+def _imap(raw: bytes) -> AsyncMock:
+    client = AsyncMock()
+    client.fetch = AsyncMock(return_value=("OK", [b"hdr", raw]))
+    return client
+
+
+def _gmail_channel() -> object:
+    from src.notifications.gmail import GmailChannel
+
+    channel = GmailChannel("smtp.x", 587, "u", "pw", "bot@example.com", "jan@example.com")
+    channel._board_human = "jan"
+    return channel
+
+
+class TestEmailInbound:
+    async def test_reply_with_an_unused_token_posts_once_and_reuse_is_refused(self) -> None:
+        channel = _gmail_channel()
+        service = _posted_service()
+        raw = _raw_email("jan@example.com", "Re: [coordinator] x [#BoardTok1]", "run the tests")
+        validate = AsyncMock(side_effect=[_board_token_data(), None])
+        with (
+            patch("src.notifications.gmail.get_db", return_value=MagicMock()),
+            patch("src.notifications.gmail.validate_token", validate),
+            patch("src.notifications.gmail.lookup_token_failure", AsyncMock(return_value="used")),
+            patch("src.messaging.get_message_service", return_value=service),
+            patch.object(channel, "_send_reply_email", AsyncMock()) as reply_mail,
+        ):
+            await channel._process_imap_message(_imap(raw), b"1", "jan@example.com")
+            await channel._process_imap_message(_imap(raw), b"2", "jan@example.com")
+        assert service.post.await_count == 1
+        assert service.post.call_args.kwargs["reply_to"] == BOARD_MESSAGE_ID
+        assert "already used" in reply_mail.call_args.args[2].lower()
+
+    async def test_email_without_a_token_starts_nothing(self) -> None:
+        channel = _gmail_channel()
+        service = _posted_service()
+        raw = _raw_email("jan@example.com", "@claude-2 stop now", "@claude-2 stop now")
+        with (
+            patch("src.notifications.gmail.get_db", return_value=MagicMock()),
+            patch("src.messaging.get_message_service", return_value=service),
+        ):
+            await channel._process_imap_message(_imap(raw), b"1", "jan@example.com")
+        service.post.assert_not_called()
+
+    async def test_unlisted_sender_with_a_token_posts_nothing(self) -> None:
+        channel = _gmail_channel()
+        service = _posted_service()
+        raw = _raw_email("evil@x.com", "Re: x [#BoardTok1]", "do it")
+        validate = AsyncMock(return_value=_board_token_data())
+        with (
+            patch("src.notifications.gmail.get_db", return_value=MagicMock()),
+            patch("src.notifications.gmail.validate_token", validate),
+            patch("src.messaging.get_message_service", return_value=service),
+        ):
+            await channel._process_imap_message(_imap(raw), b"1", "jan@example.com")
+        service.post.assert_not_called()
+        validate.assert_not_called()  # the token is not even spent
+
+    async def test_board_notification_subject_carries_a_parsable_token(self) -> None:
+        from src.event_bus import CoordinatorEvent
+
+        channel = _gmail_channel()
+        event = CoordinatorEvent(
+            event_type="board.message",
+            channel="coordinator_message",
+            entity_id=BOARD_MESSAGE_ID,
+            agent_id="claude-2",
+            urgency="high",
+            summary="claude-2: done",
+        )
+        with (
+            patch("src.notifications.gmail.store_token", new_callable=AsyncMock) as store,
+            patch("src.notifications.gmail.get_db", return_value=MagicMock()),
+            patch("src.notifications.gmail.aiosmtplib.send", new_callable=AsyncMock) as send,
+        ):
+            assert await channel.send(event) is True
+        token = extract_token(send.call_args[0][0]["Subject"])
+        assert token is not None
+        assert store.call_args.kwargs["token"] == token
+        assert store.call_args.kwargs["event_type"] == "board.message"
+        assert store.call_args.kwargs["entity_id"] == BOARD_MESSAGE_ID

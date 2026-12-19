@@ -26,6 +26,19 @@ class NotificationChannel(Protocol):
         ...
 
 
+@runtime_checkable
+class InboundChannel(Protocol):
+    """Optional: a channel that can also receive messages for the board."""
+
+    async def start_inbound(self, human: str) -> None:
+        """Start listening; *human* is the person the channel speaks for."""
+        ...
+
+    async def stop_inbound(self) -> None:
+        """Stop listening and release the task."""
+        ...
+
+
 class GmailChannelFake:
     """In-memory test double implementing NotificationChannel."""
 

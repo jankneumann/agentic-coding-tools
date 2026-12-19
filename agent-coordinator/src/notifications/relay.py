@@ -6,15 +6,27 @@ senders, and routes actions to the appropriate coordinator services.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import re
+import secrets
+import string
 from typing import Any
 
 logger = logging.getLogger(__name__)
 
 # Token pattern: [#XXXXXXXX] where X is 8-12 alphanumeric chars
 _TOKEN_RE = re.compile(r"\[#([A-Za-z0-9]{8,12})\]")
+
+# Notifications about board messages carry these event types; a reply to one
+# answers that message. Only these tokens can post to the board.
+BOARD_REPLY_EVENT_TYPES = frozenset({"board.message", "board.held"})
+
+_TOKEN_ALPHABET = string.ascii_letters + string.digits
+_BOARD_ID_RE = re.compile(
+    r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+)
 
 # Quoted-text markers for stripping
 _QUOTED_LINE_RE = re.compile(r"^>.*$", re.MULTILINE)
@@ -34,6 +46,15 @@ def extract_token(subject: str) -> str | None:
     """
     match = _TOKEN_RE.search(subject)
     return match.group(1) if match else None
+
+
+def new_board_token() -> str:
+    """A single-use reply token that ``extract_token`` always recognises.
+
+    ``status.generate_token`` is url-safe base64, whose ``-`` and ``_`` the
+    subject pattern does not match; a board reply must never be lost to that.
+    """
+    return "".join(secrets.choice(_TOKEN_ALPHABET) for _ in range(10))
 
 
 def parse_reply(body: str) -> tuple[str, str | None]:
@@ -205,3 +226,54 @@ async def route_reply(
     else:
         logger.warning("Unknown command type: %s", command_type)
         return {"status": "unknown_command", "command_type": command_type}
+
+
+async def route_board_reply(
+    token_data: dict[str, Any],
+    body: str,
+    *,
+    sender: str,
+    allowed_senders: str,
+    human: str | None,
+    service: Any = None,
+) -> dict[str, Any]:
+    """Post an email reply as a message in the thread its token names.
+
+    The caller has already spent the single-use token. Fails closed: no
+    configured person, no allowlist, an unlisted sender, or a token that does
+    not name a board message (an email never starts a thread) posts nothing.
+    """
+    if not human:
+        return {"status": "refused", "reason": "inbound_off"}
+    if not allowed_senders or not validate_sender(sender, allowed_senders):
+        return {"status": "refused", "reason": "sender_not_allowed"}
+    parent_id = str(token_data.get("entity_id", ""))
+    if token_data.get("event_type") not in BOARD_REPLY_EVENT_TYPES or not _BOARD_ID_RE.match(
+        parent_id
+    ):
+        return {"status": "refused", "reason": "not_a_board_reply"}
+    text = clean_reply_body(body)
+    if not text:
+        return {"status": "skipped", "reason": "empty_reply"}
+
+    from src.messaging import MessagingError, Sender, get_message_service
+
+    token = str(token_data.get("token", ""))
+    try:
+        result = await (service or get_message_service()).post(
+            # An allowed sender holding the single-use token is the proof (D7).
+            Sender(kind="human", id=human, via_board_key=True),
+            body=text,
+            request_id=f"email-{hashlib.sha256(token.encode()).hexdigest()[:40]}",
+            source="email",
+            reply_to=parent_id,
+        )
+    except MessagingError as exc:
+        logger.info("Board email reply refused (%s)", exc.error)
+        return {"status": "refused", "reason": exc.error}
+    return {
+        "status": "routed",
+        "command_type": "board_reply",
+        "message_id": result.message.get("id"),
+        "thread_id": result.message.get("thread_id"),
+    }
