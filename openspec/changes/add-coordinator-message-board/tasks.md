@@ -143,18 +143,18 @@ run in that order, because each one edits coordinator files the one before it ed
   **Design decisions**: D7
   **Dependencies**: 4.5
   **Files**: agent-coordinator/src/agents_config.py, agent-coordinator/src/config.py
-- [ ] 4.7 (M) Write route tests: no coordinator key, the feature flag off, a policy denial, an agent post naming another identity's session, an inbox read for another identity's session, release without a board key, the thread and session filters, and the status report returning the queued count
+- [x] 4.7 (M) Write route tests: no coordinator key, the feature flag off, a policy denial, an agent post naming another identity's session, an inbox read for another identity's session, release without a board key, the thread and session filters, and the status report returning the queued count
   **Spec scenarios**: coordinator-messaging.4, coordinator-messaging.17, coordinator-messaging.22, coordinator-messaging.30, coordinator-messaging.31, coordinator-messaging.32, coordinator-messaging.33, coordinator-messaging.34
   **Contracts**: contracts/openapi/v1.yaml
   **Design decisions**: D7, D13
   **Dependencies**: 4.4, 4.6
   **Files**: agent-coordinator/tests/test_messaging_api.py, agent-coordinator/tests/test_cedar_policy_engine.py, agent-coordinator/tests/test_help_service.py
-- [ ] 4.8 (M) Add `src/messaging_api.py` with the seven message routes behind the flag and install it from `coordination_api.py` with one call; add the `messaging` operations to the policy engine, the Cedar policies and schema, and the help service; supply the real `inbox_count`; add `messages.yaml` to the canonical contracts
+- [x] 4.8 (M) Add `src/messaging_api.py` with the seven message routes behind the flag and install it from `coordination_api.py` with one call; add the `messaging` operations to the policy engine, the Cedar policies and schema, and the help service; supply the real `inbox_count`; add `messages.yaml` to the canonical contracts
   **Contracts**: contracts/openapi/v1.yaml
   **Design decisions**: D7, D13
   **Dependencies**: 4.7
   **Files**: agent-coordinator/src/messaging_api.py, agent-coordinator/src/coordination_api.py, agent-coordinator/src/policy_engine.py, agent-coordinator/cedar/default_policies.cedar, agent-coordinator/cedar/schema.cedarschema, agent-coordinator/src/help_service.py, openspec/contracts/agent-coordinator/openapi/messages.yaml
-- [ ] Checkpoint: `test_openapi_contract_verification.py` passes with no new baseline entry; with the flag off every message route answers 404 `messaging_disabled`
+- [x] Checkpoint: `test_openapi_contract_verification.py` passes with no new baseline entry; with the flag off every message route answers 404 `messaging_disabled`
 - [ ] 4.9 (S) Write tests for the MCP tools: `send_message` from an agent is stored as a note, `check_inbox` returns queued deliveries and marks them delivered in the same call, and `ack_message` acknowledges
   **Spec scenarios**: agent-coordinator.39, agent-coordinator.40
   **Design decisions**: D9, D13

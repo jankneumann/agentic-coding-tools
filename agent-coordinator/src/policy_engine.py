@@ -58,6 +58,7 @@ READ_ACTIONS = frozenset({
     "check_locks", "get_work", "recall", "discover_agents",
     "read_handoff", "query_audit",
     "check_approval", "list_policy_versions",
+    "read_messages",
 })
 
 # Write actions requiring trust_level >= MIN_WRITE_TRUST (TrustLevel.STANDARD)
@@ -66,6 +67,7 @@ WRITE_ACTIONS = frozenset({
     "remember", "write_handoff", "check_guardrails",
     "request_approval", "request_permission",
     "register_feature", "deregister_feature",
+    "send_message", "release_message",
 })
 
 # Admin actions requiring trust_level >= MIN_ADMIN_TRUST (TrustLevel.ELEVATED)

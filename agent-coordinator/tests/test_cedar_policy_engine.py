@@ -413,3 +413,28 @@ class TestCedarNativeEquivalence:
             assert native_result.allowed is False, (
                 f"Native should deny {action} at trust 0"
             )
+
+
+class TestCedarMessagingActions:
+    """The message board operations are policy-controlled (task 4.7)."""
+
+    def test_messaging_actions_are_classified(self):
+        assert "read_messages" in READ_ACTIONS
+        assert {"send_message", "release_message"} <= WRITE_ACTIONS
+
+    @pytest.mark.asyncio
+    async def test_sending_needs_standard_trust_reading_does_not(self, cedar_engine):
+        async def check(op, trust):
+            return (
+                await cedar_engine.check_operation(
+                    agent_id="agent-1",
+                    agent_type="claude_code",
+                    operation=op,
+                    context={"trust_level": trust},
+                )
+            ).allowed
+
+        assert await check("send_message", 1) is False
+        assert await check("send_message", 2) is True
+        assert await check("release_message", 1) is False
+        assert await check("read_messages", 1) is True

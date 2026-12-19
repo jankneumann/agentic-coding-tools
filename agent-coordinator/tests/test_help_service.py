@@ -294,3 +294,9 @@ class TestHelpApi:
         """Help endpoints should not require API key."""
         resp = client.get("/help")
         assert resp.status_code == 200  # Not 401
+
+
+def test_messaging_topic_lists_the_board_tools() -> None:
+    detail = get_help_topic("messaging")
+    assert detail is not None
+    assert {"send_message", "check_inbox", "ack_message"} <= set(detail["tools"])

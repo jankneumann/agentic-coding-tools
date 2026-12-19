@@ -94,6 +94,21 @@ action "write_handoff" appliesTo {
     resource: Task,
 };
 
+action "read_messages" appliesTo {
+    principal: Agent,
+    resource: Task,
+};
+
+action "send_message" appliesTo {
+    principal: Agent,
+    resource: Task,
+};
+
+action "release_message" appliesTo {
+    principal: Agent,
+    resource: Task,
+};
+
 action "register_feature" appliesTo {
     principal: Agent,
     resource: Task,

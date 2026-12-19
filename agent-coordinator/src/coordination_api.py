@@ -864,6 +864,14 @@ def create_coordination_api() -> FastAPI:
 
         await sync_profiles()
 
+        # Board keys must name declared humans. Like the profile sync, a
+        # mismatch fails boot loudly rather than leaving a key that speaks for
+        # nobody. Only runs when keys are configured.
+        from .agents_config import parse_board_keys, validate_board_keys
+
+        if parse_board_keys():
+            validate_board_keys()
+
         # Semantic search is optional and default-off. Its runtime owns the
         # pool/provider in this serving loop; initialization failure never
         # prevents the coordinator from starting.
@@ -1019,6 +1027,12 @@ def create_coordination_api() -> FastAPI:
                 },
                 media_type="application/problem+json",
             )
+        if request.url.path.startswith("/messages") and exc.status_code == 401:
+            # The message board answers every refusal as {"error": ...}.
+            return JSONResponse(
+                status_code=401,
+                content={"error": "unauthorized", "detail": str(exc.detail)},
+            )
         return await http_exception_handler(request, exc)
 
     @app.exception_handler(RequestValidationError)
@@ -1075,6 +1089,7 @@ def create_coordination_api() -> FastAPI:
             "Authorization",
             "X-Coordinator-API-Key",
             "X-API-Key",
+            "X-Board-Key",
             "Content-Type",
         ],
         allow_credentials=False,
@@ -2991,7 +3006,16 @@ def create_coordination_api() -> FastAPI:
             except Exception:  # noqa: BLE001
                 _log.debug("pg_notify failed for status report", exc_info=True)
 
-        return {"success": True, "urgency": urgency, "inbox_count": 0}
+        inbox_count = 0
+        if request.session_id and get_config().board.messaging_enabled:
+            try:
+                from .messaging import get_message_service
+
+                inbox_count = await get_message_service().inbox_count(request.session_id)
+            except Exception:  # noqa: BLE001
+                _log.debug("inbox count failed for status report", exc_info=True)
+
+        return {"success": True, "urgency": urgency, "inbox_count": inbox_count}
 
     @app.get("/status/agents")
     async def status_agents(
@@ -4105,6 +4129,10 @@ def create_coordination_api() -> FastAPI:
     from .review_routes import install_review_routes
 
     install_review_routes(app, verify_api_key, authorize_operation, resolve_identity)
+
+    from .messaging_api import install_messaging_routes
+
+    install_messaging_routes(app, verify_api_key, authorize_operation, resolve_identity)
 
     return app
 

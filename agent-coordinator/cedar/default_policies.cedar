@@ -45,6 +45,12 @@ permit(
     resource
 );
 
+permit(
+    principal,
+    action == Action::"read_messages",
+    resource
+);
+
 // ============================================================
 // WRITE OPERATIONS — Permit for trust_level >= 2
 // ============================================================
@@ -95,6 +101,22 @@ permit(
 permit(
     principal,
     action == Action::"write_handoff",
+    resource
+) when {
+    principal.trust_level >= 2
+};
+
+permit(
+    principal,
+    action == Action::"send_message",
+    resource
+) when {
+    principal.trust_level >= 2
+};
+
+permit(
+    principal,
+    action == Action::"release_message",
     resource
 ) when {
     principal.trust_level >= 2

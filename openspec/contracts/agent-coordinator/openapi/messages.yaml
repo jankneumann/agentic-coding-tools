@@ -1,0 +1,343 @@
+# agent-coordinator message board contract (add-coordinator-message-board, task 4.8).
+#
+# AUTHORED FROM the plan-time contract of the add-coordinator-message-board
+# change and its spec deltas — NOT generated from the running application
+# (D1; app.openapi() describing itself would verify a copy against itself).
+# The /messages* operations moved here from that change's v1.yaml when the
+# routes landed. UNTRACED (D6): no operation carries x-traceability yet.
+openapi: 3.1.0
+info:
+  title: "agent-coordinator: Direct messages"
+  version: 1.0.0
+  description: >-
+    Direct messages between sessions and people. Every operation requires the
+    coordinator key; posting or releasing as a person also requires that
+    person's board key. With COORDINATOR_MESSAGING_ENABLED off, every route
+    answers 404 messaging_disabled.
+security:
+  - coordinatorApiKey: []
+paths:
+  /messages:
+    post:
+      operationId: postMessage
+      summary: Post a message to one or more recipients
+      description: >-
+        With a valid X-Board-Key the sender is that person. With no board key
+        the sender is the session named by session_id, which must belong to the
+        calling key's identity. The coordinator decides each delivery's kind; a
+        kind supplied by the client is ignored.
+      security:
+        - coordinatorApiKey: []
+        - coordinatorApiKey: []
+          boardKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/PostMessageRequest"}
+      responses:
+        "200":
+          description: Message stored, or the earlier message for a repeated request_id
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/PostMessageResponse"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/MessagingDisabled"}
+        "422":
+          description: Body out of range, no recipient, an unknown mention, or a reply_to that is not an id
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/UnknownRecipientError"}
+        "429":
+          description: The sending session exceeded the post rate limit
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+    get:
+      operationId: listMessages
+      summary: Read a thread or the messages of one session
+      parameters:
+        - {name: thread_id, in: query, required: false, schema: {type: string, format: uuid}}
+        - {name: session_id, in: query, required: false, schema: {type: string}}
+        - {name: after_seq, in: query, required: false, schema: {type: integer, minimum: 0}}
+        - {name: limit, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 200, default: 50}}
+      responses:
+        "200":
+          description: Messages oldest first, each with its deliveries
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/MessageListResponse"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/MessagingDisabled"}
+        "422": {$ref: "#/components/responses/InvalidId"}
+  /messages/inbox:
+    get:
+      operationId: readInbox
+      summary: Read the queued deliveries of one recipient
+      description: >-
+        Returns deliveries in state `queued`, oldest first. Reading marks
+        nothing; the caller posts a receipt to /messages/delivered. A session
+        recipient must belong to the calling key's identity. A person's inbox
+        requires that person's board key.
+      security:
+        - coordinatorApiKey: []
+        - coordinatorApiKey: []
+          boardKey: []
+      parameters:
+        - {name: session_id, in: query, required: false, schema: {type: string}}
+        - {name: limit, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 50, default: 20}}
+      responses:
+        "200":
+          description: Queued deliveries
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/InboxResponse"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/MessagingDisabled"}
+  /messages/delivered:
+    post:
+      operationId: markDelivered
+      summary: Record that messages were shown to their recipient
+      description: >-
+        Moves the named deliveries from `queued` to `delivered`. A delivery in
+        any other state is left unchanged and is not an error.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/DeliveredRequest"}
+      responses:
+        "200":
+          description: Receipt recorded
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/DeliveredResponse"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/MessagingDisabled"}
+        "422": {$ref: "#/components/responses/InvalidId"}
+  /messages/{message_id}/ack:
+    post:
+      operationId: ackMessage
+      summary: Acknowledge a delivered message
+      parameters:
+        - {name: message_id, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [session_id]
+              properties:
+                session_id: {type: string}
+      responses:
+        "200":
+          description: Delivery acknowledged
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Delivery"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/MessagingDisabled"}
+        "422": {$ref: "#/components/responses/InvalidId"}
+  /messages/held:
+    get:
+      operationId: listHeldMessages
+      summary: List messages with a held delivery
+      responses:
+        "200":
+          description: Held messages, oldest first
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/MessageListResponse"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/MessagingDisabled"}
+  /messages/{message_id}/release:
+    post:
+      operationId: releaseMessage
+      summary: Release a held message
+      description: Moves the message's held deliveries to `queued`. Requires a board key.
+      security:
+        - coordinatorApiKey: []
+          boardKey: []
+      parameters:
+        - {name: message_id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        "200":
+          description: Deliveries released
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Message"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/MessagingDisabled"}
+        "422": {$ref: "#/components/responses/InvalidId"}
+components:
+  securitySchemes:
+    coordinatorApiKey:
+      type: apiKey
+      in: header
+      name: X-API-Key
+    boardKey:
+      type: apiKey
+      in: header
+      name: X-Board-Key
+  responses:
+    Unauthorized:
+      description: No valid coordinator key
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+    Forbidden:
+      description: >-
+        The board key matches no person, the named session belongs to another
+        identity, or policy denies the operation
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+    InvalidId:
+      description: >-
+        A message or thread id that is not a UUID; error is `invalid_id`.
+        Nothing is stored or changed.
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+    MessagingDisabled:
+      description: Messaging is turned off; error is `messaging_disabled`
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error: {type: string}
+        detail: {type: string}
+    UnknownRecipientError:
+      type: object
+      required: [error]
+      properties:
+        error: {type: string, examples: [unknown_recipient]}
+        detail: {type: string}
+        unknown: {type: array, items: {type: string}}
+        suggestions:
+          type: array
+          maxItems: 3
+          items: {$ref: "#/components/schemas/Handle"}
+    Handle:
+      type: string
+      pattern: "^[a-z][a-z0-9-]{1,31}$"
+    PostMessageRequest:
+      type: object
+      required: [body, request_id]
+      properties:
+        body: {type: string, minLength: 1, maxLength: 4000}
+        request_id:
+          type: string
+          minLength: 8
+          maxLength: 100
+          description: Chosen by the client; a repeated post with the same value stores nothing new
+        to:
+          type: array
+          description: Recipient handles or person ids; takes precedence over leading mentions in the body
+          items: {type: string}
+        reply_to: {type: [string, "null"], format: uuid}
+        session_id:
+          type: [string, "null"]
+          description: The sending session; required when no board key is sent
+        source: {type: string, enum: [web, cli, mcp, telegram, email]}
+    Delivery:
+      type: object
+      required: [message_id, recipient_kind, recipient_id, kind, state]
+      properties:
+        message_id: {type: string, format: uuid}
+        recipient_kind: {type: string, enum: [human, session]}
+        recipient_id: {type: string}
+        recipient_handle: {type: [string, "null"]}
+        kind: {type: string, enum: [instruction, note]}
+        state: {type: string, enum: [queued, held, delivered, acknowledged, undeliverable]}
+        hold_reason: {type: [string, "null"], enum: [hop_limit, null]}
+        delivered_at: {type: [string, "null"], format: date-time}
+        acknowledged_at: {type: [string, "null"], format: date-time}
+    Message:
+      type: object
+      required: [id, seq, thread_id, sender_kind, sender_id, body, source, created_at, deliveries]
+      properties:
+        id: {type: string, format: uuid}
+        seq: {type: integer}
+        thread_id: {type: string, format: uuid}
+        reply_to: {type: [string, "null"], format: uuid}
+        sender_kind: {type: string, enum: [human, agent, system]}
+        sender_id: {type: string}
+        sender_handle: {type: [string, "null"]}
+        body: {type: string}
+        source: {type: string, enum: [web, cli, mcp, telegram, email]}
+        created_at: {type: string, format: date-time}
+        deliveries:
+          type: array
+          items: {$ref: "#/components/schemas/Delivery"}
+    PostMessageResponse:
+      type: object
+      required: [message, duplicate]
+      properties:
+        message: {$ref: "#/components/schemas/Message"}
+        duplicate:
+          type: boolean
+          description: True when request_id matched an earlier post and nothing new was stored
+    MessageListResponse:
+      type: object
+      required: [messages]
+      properties:
+        messages:
+          type: array
+          items: {$ref: "#/components/schemas/Message"}
+    InboxItem:
+      type: object
+      required: [message_id, thread_id, sender_kind, sender_id, kind, body, created_at]
+      properties:
+        message_id: {type: string, format: uuid}
+        thread_id: {type: string, format: uuid}
+        reply_to: {type: [string, "null"], format: uuid}
+        sender_kind: {type: string, enum: [human, agent, system]}
+        sender_id: {type: string}
+        sender_handle: {type: [string, "null"]}
+        kind: {type: string, enum: [instruction, note]}
+        body: {type: string}
+        created_at: {type: string, format: date-time}
+    InboxResponse:
+      type: object
+      required: [deliveries, remaining]
+      properties:
+        deliveries:
+          type: array
+          items: {$ref: "#/components/schemas/InboxItem"}
+        remaining:
+          type: integer
+          minimum: 0
+          description: Queued deliveries not returned because of the limit
+    DeliveredRequest:
+      type: object
+      required: [message_ids]
+      properties:
+        session_id:
+          type: [string, "null"]
+          description: The receiving session; omitted when a person's client sends the receipt with a board key
+        message_ids:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items: {type: string, format: uuid}
+    DeliveredResponse:
+      type: object
+      required: [delivered]
+      properties:
+        delivered:
+          type: array
+          description: Ids whose delivery moved to `delivered` in this call
+          items: {type: string, format: uuid}
