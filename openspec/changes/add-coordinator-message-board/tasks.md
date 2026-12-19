@@ -164,12 +164,12 @@ run in that order, because each one edits coordinator files the one before it ed
   **Design decisions**: D9, D13
   **Dependencies**: 4.8, 4.9
   **Files**: agent-coordinator/src/coordination_mcp.py
-- [ ] 4.11 (S) Write tests for the message commands: `msg send` with no board key file fails and sends nothing, a key file with mode 0644 is refused, a board key in an environment variable is ignored, `msg inbox` and `msg reply` call the right routes, and `board-key new` prints the key once and the digest line to configure
+- [x] 4.11 (S) Write tests for the message commands: `msg send` with no board key file fails and sends nothing, a key file with mode 0644 is refused, a board key in an environment variable is ignored, `msg inbox` and `msg reply` call the right routes, and `board-key new` prints the key once and the digest line to configure
   **Spec scenarios**: agent-coordinator.42, agent-identity.6
   **Design decisions**: D7, D13
   **Dependencies**: 2.8
   **Files**: agent-coordinator/tests/test_board_cli.py
-- [ ] 4.12 (S) Add `msg send`, `msg inbox`, `msg reply` and `board-key new` to `src/board_cli.py`
+- [x] 4.12 (S) Add `msg send`, `msg inbox`, `msg reply` and `board-key new` to `src/board_cli.py`
   **Design decisions**: D7, D13
   **Dependencies**: 4.8, 4.11
   **Files**: agent-coordinator/src/board_cli.py
