@@ -141,6 +141,33 @@ def test_session_fields_and_zero_queue(
     assert isinstance(s["last_report_at"], str)
 
 
+def test_queued_messages_counts_queued_deliveries(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def counts() -> dict[str, int]:
+        return {"a": 2}
+
+    _serve(monkeypatch, [_row("a"), _row("b")])
+    monkeypatch.setattr(session_board, "fetch_queued_counts", counts)
+
+    sessions = client.get("/status/agents", headers=KEY).json()["projects"][0]["efforts"][0][
+        "sessions"
+    ]
+
+    assert {s["session_id"]: s["queued_messages"] for s in sessions} == {"a": 2, "b": 0}
+
+
+def test_queued_counts_skip_the_query_while_messaging_is_off(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import asyncio
+
+    reset_config()
+    monkeypatch.delenv("COORDINATOR_MESSAGING_ENABLED", raising=False)
+    reset_config()
+    assert asyncio.run(session_board.fetch_queued_counts()) == {}
+
+
 def test_ended_session_shown_with_state_ended(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

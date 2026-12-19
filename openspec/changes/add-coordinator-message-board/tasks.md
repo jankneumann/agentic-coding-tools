@@ -264,14 +264,14 @@ run in that order, because each one edits coordinator files the one before it ed
 
 ## Phase 8 — Integration (wp-integration)
 
-- [ ] 8.1 (M) Write an end-to-end test against a running coordinator and Postgres: register a session, post to its handle with a board key, run `board_hook.py` as the prompt-submit hook and check that it prints the message and that the delivery becomes `delivered`; kill the hook before the receipt and check that the next run prints the message again; check that the status view shows the session's stage and queued count
+- [x] 8.1 (M) Write an end-to-end test against a running coordinator and Postgres: register a session, post to its handle with a board key, run `board_hook.py` as the prompt-submit hook and check that it prints the message and that the delivery becomes `delivered`; kill the hook before the receipt and check that the next run prints the message again; check that the status view shows the session's stage and queued count
   **Spec scenarios**: coordinator-messaging.1, coordinator-messaging.15, coordinator-messaging.16, agent-coordinator.17, agent-coordinator.32
   **Contracts**: contracts/openapi/v1.yaml
   **Design decisions**: D5, D8, D11
   **Dependencies**: 3.7, 4.13, 5.5, 6.4, 7.5
   **Files**: agent-coordinator/tests/e2e/test_message_board_e2e.py
-- [ ] 8.2 (S) Run every gate and fix what fails: both Python test trees, the type check and lint for `agent-coordinator` and `skills`, the web app tests, the contract verification test, `openspec validate add-coordinator-message-board --strict`, and the skills sync so the runtime copies carry the new hook scripts
+- [x] 8.2 (S) Run every gate and fix what fails: both Python test trees, the type check and lint for `agent-coordinator` and `skills`, the web app tests, the contract verification test, `openspec validate add-coordinator-message-board --strict`, and the skills sync so the runtime copies carry the new hook scripts
   **Spec scenarios**: None
   **Dependencies**: 8.1
   **Files**: None (this task runs the gates; a fix lands in the file the failing gate names)
-- [ ] Checkpoint: every gate is green with the flag on and with the flag off
+- [x] Checkpoint: every gate is green with the flag on and with the flag off

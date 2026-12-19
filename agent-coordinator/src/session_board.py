@@ -45,11 +45,29 @@ async def fetch_sessions() -> list[dict[str, Any]]:
     return [dict(r) for r in live] + [dict(r) for r in recent]
 
 
+async def fetch_queued_counts() -> dict[str, int]:
+    """Queued deliveries per session id, in one query. Empty while messaging is off."""
+    if not get_config().board.messaging_enabled:
+        return {}
+    rows = await get_db().query(
+        "agent_message_deliveries",
+        query_params="recipient_kind=eq.session&state=eq.queued",
+        select="recipient_id",
+    )
+    counts: dict[str, int] = {}
+    for row in rows:
+        key = str(row["recipient_id"])
+        counts[key] = counts.get(key, 0) + 1
+    return counts
+
+
 def _iso(value: Any) -> str | None:
     return value.isoformat() if isinstance(value, datetime) else value
 
 
-def _session_view(row: dict[str, Any], now: datetime, working: int, waiting: int) -> dict[str, Any]:
+def _session_view(
+    row: dict[str, Any], now: datetime, working: int, waiting: int, queued: int = 0
+) -> dict[str, Any]:
     last_report_at = row.get("last_report_at")
     return {
         "session_id": str(row["id"]),
@@ -67,7 +85,7 @@ def _session_view(row: dict[str, Any], now: datetime, working: int, waiting: int
         "last_event": row.get("last_event"),
         "last_report_at": _iso(last_report_at),
         "delivery_mode": row.get("delivery_mode"),
-        "queued_messages": 0,  # message delivery arrives in a later work package
+        "queued_messages": queued,
         "state": derive_state(
             last_event=row.get("last_event"),
             last_report_at=last_report_at,
@@ -85,8 +103,15 @@ async def build_agent_status() -> dict[str, Any]:
     now = datetime.now(UTC)
     board = get_config().board
     projects: dict[str | None, dict[str | None, list[dict[str, Any]]]] = {}
+    queued = await fetch_queued_counts()
     for row in await fetch_sessions():
-        view = _session_view(row, now, board.stale_working_seconds, board.stale_waiting_seconds)
+        view = _session_view(
+            row,
+            now,
+            board.stale_working_seconds,
+            board.stale_waiting_seconds,
+            queued.get(str(row["id"]), 0),
+        )
         efforts = projects.setdefault(row.get("project"), {})
         efforts.setdefault(row.get("change_id"), []).append(view)
     return {
