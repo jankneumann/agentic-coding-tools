@@ -105,10 +105,6 @@
       "Bash(agent-coordinator/.venv/bin/python -m pytest *)"
     ],
     "ask": [
-      "Bash(alembic *)",
-      "Bash(psql *)",
-      "Bash(railway *)",
-      "Bash(env *)",
       "Bash(git push *openspec/* *)",
       "Bash(git push *openspec/*:*)",
       "Bash(git push *$*)",
@@ -130,7 +126,17 @@
       "Bash(git push -f *)",
       "Bash(find * -delete*)",
       "Bash(gh repo delete *)",
-      "Bash(gh pr merge --admin *)"
+      "Bash(gh pr merge --admin *)",
+      "Bash(git push --force-with-lease*)",
+      "Bash(git push * --force*)",
+      "Bash(git push * -f)",
+      "Bash(git push * -f *)",
+      "Bash(git push --delete *)",
+      "Bash(git push * --delete *)",
+      "Bash(git push -d *)",
+      "Bash(git push * -d *)",
+      "Bash(git push * +*)",
+      "Bash(git push * :*)"
     ]
   },
   "hooks": {

@@ -110,10 +110,10 @@ and the cloud environment settings (0.2) are set by hand outside the repo.
 | Action class | Examples | Mechanism | Local | Cloud |
 |---|---|---|---|---|
 | History rewrite | `git push --force`, `-f`, `+ref`, `--force-with-lease`, `git -C <p> push -f`, `git reset --hard`, `git clean -fd` | deny rule + `PreToolUse` hook (deny); the classifier also blocks them | ✓ | ✓ |
-| Remote deletion | `git push --delete`, `git push origin :ref`, `gh repo delete`, `gh api -X DELETE`, `gh release delete` | hook (deny) | ✓ | ✓ |
+| Remote deletion | `git push --delete`, `git push origin :ref`, `gh repo delete`, `gh api -X DELETE`, `gh release delete` | deny rule (the `git push` forms) + hook (deny) | ✓ | ✓ |
 | Merge | `gh pr merge` (ask), `gh pr merge --admin` (deny) | hook, plus the existing `merge: block` gate and branch protection | ✓ | ✓ |
 | Filesystem deletion outside the sandbox | `rm -rf /`, `rm -fr`, `find … -delete` | deny rule + sandbox write scope | ✓ | ✓ (container) |
-| Data destruction | `DROP`, `TRUNCATE`, `alembic downgrade`, `psql` writes against Railway | hook (ask) + the existing ask rules | ✓ | ✓ |
+| Data destruction | `DROP`, `TRUNCATE`, `alembic downgrade`, `psql` writes against Railway | hook (ask); the broad `psql`/`alembic`/`railway` ask rules live in the developer's `~/.claude/settings.json`, not the committed file | ✓ | ✓ |
 | Deploy/infra | `railway up/down/delete`, `kubectl apply`, `terraform apply`, `docker push` | hook (ask) | ✓ | ✓ |
 | Secrets | `bao kv delete/put`, writes to `.env*` or credential files | hook (ask) + `Read()` deny rules | ✓ | ✓ |
 | Remote code execution | `curl … \| sh`, `wget … \| bash` | existing `curl *` deny + hook (deny) | ✓ | ✓ |

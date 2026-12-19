@@ -18,9 +18,14 @@ agent belongs in `AGENTS.md`.
 
 ### Write Bash commands that permission rules can match
 
-`.claude/settings.json` puts `Bash(env *)` under `ask`. Ask beats allow
-regardless of how specific the allow rule is. Allow rules match on how each
-`;`/`&&`/`|` segment starts, so write commands whose start is predictable:
+Allow rules match on how each `;`/`&&`/`|` segment starts, and an `ask` rule
+beats an allow rule regardless of how specific the allow is. Rule lists merge
+across settings files, so a developer machine may keep `Bash(env *)`,
+`Bash(psql *)`, `Bash(alembic *)` and `Bash(railway *)` under `ask` in
+`~/.claude/settings.json`. The committed `.claude/settings.json` deliberately
+does not: it is the only settings file a cloud container reads, and those
+containers are disposable. Write commands whose start is predictable, so they
+behave the same in both places:
 
 - **No `env` prefix.** Not `env -u VIRTUAL_ENV …`, not `env FOO=bar …`. The
   harness shell often inherits `VIRTUAL_ENV=agent-coordinator/.venv`; let uv
