@@ -1,0 +1,118 @@
+{
+  "schema_version": 1,
+  "written_at": "2026-12-19T17:03:56.743692+00:00",
+  "coordinator_error": {
+    "error_type": "rpc_failed",
+    "message": "trust_resolution_failed: 500: Trust level unresolvable for registry-declared agent 'claude-remote' (type 'claude_code'): profile lookup failed: [Errno -2] Name or service not known. The agent_profiles projection of agents.yaml is broken; restart the coordinator to re-run profile sync. (HTTP 200)",
+    "http_status": null
+  },
+  "payload": {
+    "agent_name": "claude_code",
+    "session_id": null,
+    "summary": "All eight work packages implemented on the local-parallel tier: session status persistence and GET /status/agents, the message board service, routes and MCP tools behind COORDINATOR_MESSAGING_ENABLED (default off), lifecycle hooks, the kanban Agents tab, the terminal board CLI, notification relay, and an end-to-end test that starts the real API against Postgres. Coordinator suites, mypy, ruff, kanban tests and openspec validate are green. The skills suite has 51 failures at the merge base 9215b29 and the same 51 at HEAD; none is introduced by this change.",
+    "completed_work": [
+      "wp-contracts, wp-session-status, wp-messaging-core, wp-hooks, wp-kanban, wp-cli, wp-notifications, wp-integration",
+      "Migrations 047 (session board fields, register_agent_session fix) and 048 (messages, deliveries)",
+      "Coordinator unit suite 3396 passed; Postgres integration and e2e 138 passed (32 skipped: 29 need Supabase, 3 need RLS on a live database)",
+      "mypy --strict and ruff clean; kanban 257 passed, typecheck clean; openspec validate --strict valid; plan lint 0 errors",
+      "Flow validation exit 0 with 0 errors, 1120 warnings; the architecture graph has no nodes for the new modules, so they were not analysed",
+      "Skills suite: 51 failed at 9215b29 and the same 51 at HEAD (covered by an orchestrator base-vs-HEAD run, not a gate runner)",
+      "Multi-vendor review did not run (coordinated tier only); findings OR-1 to OR-6 come from the orchestrator's per-package diff review"
+    ],
+    "in_progress": [],
+    "decisions": [
+      {
+        "title": "Local-parallel tier with file-based fallbacks",
+        "rationale": "The coordinator answered health checks but its database was unreachable, so lock claims, task seeding and coordinator handoffs fell back to local files. Sub-agent dispatch itself was not skipped.",
+        "capability": "agent-coordinator",
+        "supersedes": null
+      },
+      {
+        "title": "Message kind stamped by the coordinator, sole-human rule",
+        "rationale": "A message is an instruction only when it comes from the recipient session's human principal through the board-key path; everything else is a note (D7).",
+        "capability": "agent-coordinator",
+        "supersedes": null
+      },
+      {
+        "title": "Board MCP tools registered only when messaging is enabled",
+        "rationale": "Keeps the default-off flag a complete rollback lever: with it off, the routes answer 404 messaging_disabled and the tools do not exist (D13).",
+        "capability": "agent-coordinator",
+        "supersedes": null
+      },
+      {
+        "title": "POST /messages answers 200, not 201",
+        "rationale": "Posting is idempotent on request_id, so a repeat returns the same message; 200 covers both first and repeated posts. Recorded as review finding OR-2.",
+        "capability": "agent-coordinator",
+        "supersedes": null
+      },
+      {
+        "title": "Codex stays on tool delivery in this change",
+        "rationale": "Codex hooks were verified from the vendor documentation on 2026-12-19, but hook delivery for Codex is a follow-up; check_inbox is its delivery path (D9).",
+        "capability": "agent-coordinator",
+        "supersedes": null
+      },
+      {
+        "title": "Heartbeat no longer overwrites a session's reported urgency",
+        "rationale": "Found in per-package review (OR-1); fixed in 94b7c79 with a test.",
+        "capability": "agent-coordinator",
+        "supersedes": null
+      },
+      {
+        "title": "Reply tokens removed from Gmail relay log lines",
+        "rationale": "Security finding OR-4 from per-package review; fixed in 63ce548.",
+        "capability": "agent-coordinator",
+        "supersedes": null
+      },
+      {
+        "title": "queued_messages is a real count from one query",
+        "rationale": "The board read model first returned a constant 0; fetch_queued_counts now counts undelivered deliveries per session in a single query (OR-5, c96a56e).",
+        "capability": "agent-coordinator",
+        "supersedes": null
+      }
+    ],
+    "next_steps": [
+      "Open a pull request when the owner asks for one",
+      "Deploy migrations 047 and 048, then the coordinator with the flag off, then hooks, then enable messaging",
+      "Run smoke, security and e2e phases at the merge-time gate where Docker is available",
+      "Follow-ups: Codex hook delivery, Tauri keychain commands for the board key, /simplify passes, architecture graph refresh, http_proxy board tool proxies, align change-local OpenAPI copy with the canonical contract"
+    ],
+    "relevant_files": [
+      {
+        "path": "agent-coordinator/src/messaging.py",
+        "description": "Message board service"
+      },
+      {
+        "path": "agent-coordinator/src/messaging_api.py",
+        "description": "/messages routes"
+      },
+      {
+        "path": "agent-coordinator/src/session_board.py",
+        "description": "Agent board read model"
+      },
+      {
+        "path": "agent-coordinator/src/board_cli.py",
+        "description": "Terminal board"
+      },
+      {
+        "path": "agent-coordinator/database/migrations/047_agent_session_board.sql",
+        "description": "Session board columns"
+      },
+      {
+        "path": "agent-coordinator/database/migrations/048_agent_messages.sql",
+        "description": "Messages and deliveries"
+      },
+      {
+        "path": "agent-coordinator/tests/e2e/test_message_board_e2e.py",
+        "description": "End-to-end test"
+      },
+      {
+        "path": "apps/kanban-viz/src/components/AgentsView.tsx",
+        "description": "Agents tab"
+      },
+      {
+        "path": "openspec/changes/add-coordinator-message-board/change-context.md",
+        "description": "Traceability matrix and review findings"
+      }
+    ]
+  }
+}

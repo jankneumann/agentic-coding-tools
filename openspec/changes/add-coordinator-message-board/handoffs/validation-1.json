@@ -1,0 +1,60 @@
+{
+  "schema_version": 1,
+  "written_at": "2026-12-19T17:35:46.764241+00:00",
+  "coordinator_error": {
+    "error_type": "rpc_failed",
+    "message": "trust_resolution_failed: 500: Trust level unresolvable for registry-declared agent 'claude-remote' (type 'claude_code'): profile lookup failed: [Errno -2] Name or service not known. The agent_profiles projection of agents.yaml is broken; restart the coordinator to re-run profile sync. (HTTP 200)",
+    "http_status": null
+  },
+  "payload": {
+    "agent_name": "claude_code",
+    "session_id": null,
+    "summary": "Spec and evidence phases only. Spec compliance found one failing requirement at 56190e8 (coordinator-kanban-viz.2: thread panel reads carried no board key). Checking the fix against a running coordinator on Postgres found a second fault: UUID-shaped session ids made thread, inbox and receipt queries answer 500. Both are fixed (64adb54, 36ea99b) and 27 of 27 requirements pass at 36ea99b. Deploy, smoke, security and E2E did not run: this container has no container runtime.",
+    "completed_work": [
+      "spec",
+      "evidence"
+    ],
+    "in_progress": [],
+    "decisions": [
+      {
+        "title": "Thread panel sends the board key on board-message reads",
+        "rationale": "The coordinator refuses held and foreign-thread reads without a board key. Relaxing the server would weaken authorization, so the web app changed and the spec sentence was amended to say the key travels on requests that post, release or read board messages.",
+        "capability": "coordinator-kanban-viz",
+        "supersedes": null
+      },
+      {
+        "title": "UUID-shaped filter values stay strings in the Postgres layer",
+        "rationale": "asyncpg accepts a string for a uuid column but refuses a UUID object for a TEXT column, and a value's shape does not say which column it meets. agent_sessions.id is TEXT and Claude Code session ids are UUIDs. The Postgres-backed suite (139 passed) shows uuid columns still work.",
+        "capability": "agent-coordinator",
+        "supersedes": null
+      }
+    ],
+    "next_steps": [
+      "Run the deploy, smoke, security and E2E phases where a container runtime is available.",
+      "Open a pull request when the owner asks for one.",
+      "Apply migrations 047 and 048 before turning COORDINATOR_MESSAGING_ENABLED on."
+    ],
+    "relevant_files": [
+      {
+        "path": "openspec/changes/add-coordinator-message-board/validation-report.md",
+        "description": "Phase results, findings and re-verification"
+      },
+      {
+        "path": "openspec/changes/add-coordinator-message-board/change-context.md",
+        "description": "Requirement matrix with evidence and findings OR-7, OR-8"
+      },
+      {
+        "path": "apps/kanban-viz/src/components/ThreadView.tsx",
+        "description": "Board key on thread and held reads"
+      },
+      {
+        "path": "agent-coordinator/src/db_postgres.py",
+        "description": "Filter value coercion"
+      },
+      {
+        "path": "agent-coordinator/tests/e2e/test_message_board_e2e.py",
+        "description": "End-to-end test with plain and UUID session ids"
+      }
+    ]
+  }
+}

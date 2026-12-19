@@ -5,6 +5,17 @@
 
 ---
 
+## 2026-12-19 — add-coordinator-message-board
+
+### Phase: Validation
+
+**Thread panel sends the board key on board-message reads** — The coordinator refuses held and foreign-thread reads without a board key. Relaxing the server would weaken authorization, so the web app changed and the spec sentence was amended to say the key travels on requests that post, release or read board messages.
+
+- Status: `active`
+- Source: [openspec/changes/add-coordinator-message-board/session-log.md](/openspec/changes/add-coordinator-message-board/session-log.md) (D1)
+
+---
+
 ## 2026-05-15 — 2026-05-22-add-coordinator-kanban-viz
 
 ### Phase: Plan

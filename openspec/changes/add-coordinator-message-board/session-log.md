@@ -62,3 +62,106 @@
 ### Context
 Planned a message board inside the coordinator: one view of every agent's project, effort and stage, and @mention messages delivered through lifecycle hooks.
 
+---
+
+## Phase: Implementation (2026-12-19)
+
+**Agent**: claude_code | **Session**: N/A
+
+### Decisions
+1. **Local-parallel tier with file-based fallbacks** `architectural: agent-coordinator` — The coordinator answered health checks but its database was unreachable, so lock claims, task seeding and coordinator handoffs fell back to local files. Sub-agent dispatch itself was not skipped.
+2. **Message kind stamped by the coordinator, sole-human rule** `architectural: agent-coordinator` — A message is an instruction only when it comes from the recipient session's human principal through the board-key path; everything else is a note (D7).
+3. **Board MCP tools registered only when messaging is enabled** `architectural: agent-coordinator` — Keeps the default-off flag a complete rollback lever: with it off, the routes answer 404 messaging_disabled and the tools do not exist (D13).
+4. **POST /messages answers 200, not 201** `architectural: agent-coordinator` — Posting is idempotent on request_id, so a repeat returns the same message; 200 covers both first and repeated posts. Recorded as review finding OR-2.
+5. **Codex stays on tool delivery in this change** `architectural: agent-coordinator` — Codex hooks were verified from the vendor documentation on 2026-12-19, but hook delivery for Codex is a follow-up; check_inbox is its delivery path (D9).
+6. **Heartbeat no longer overwrites a session's reported urgency** `architectural: agent-coordinator` — Found in per-package review (OR-1); fixed in 94b7c79 with a test.
+7. **Reply tokens removed from Gmail relay log lines** `architectural: agent-coordinator` — Security finding OR-4 from per-package review; fixed in 63ce548.
+8. **queued_messages is a real count from one query** `architectural: agent-coordinator` — The board read model first returned a constant 0; fetch_queued_counts now counts undelivered deliveries per session in a single query (OR-5, c96a56e).
+
+### Alternatives Considered
+- Kill the hook process to test print-then-receipt: rejected because Rejected for a 503 forwarder in front of the API: it exercises the same lost-receipt path deterministically. A deviation in mechanism from the task text.
+- Wait for the coordinator database before starting: rejected because Rejected; the plan supports a local-parallel tier and the fallback is reported.
+- Run /simplify on every package before commit: rejected because Deferred for wp-session-status, wp-messaging-core and wp-notifications under the Rule of 500; they need separate refactor commits.
+
+### Trade-offs
+- Accepted A failed delivery insert in post() is logged, not retried over A retry queue inside the first version because Low severity (OR-3); recorded as a follow-up.
+- Accepted Live smoke skipped; e2e test starts the real API process instead over Docker compose deploy and smoke because No container runtime in the cloud container; deferred to the merge-time gate.
+- Accepted Phase 6 (notifications) landed as one commit over One commit per task because The four tasks share one registration and digest-loop code path.
+- Accepted Checkpoint 8.2 ticked with 51 pre-existing skills-suite failures over Leaving the box open until the unrelated failures are fixed because The failure set is identical at the merge base and at HEAD; fixing them is outside every package's write scope.
+
+### Open Questions
+- [ ] Does Codex still load the flat handler list in the existing .codex/hooks.json?
+- [ ] Should status.generate_token() avoid '-' and '_' so the relay regex always parses reply tokens?
+- [ ] When will the coordinator database be back, so lock claims and task seeding can run?
+
+### Completed Work
+- wp-contracts, wp-session-status, wp-messaging-core, wp-hooks, wp-kanban, wp-cli, wp-notifications, wp-integration
+- Migrations 047 (session board fields, register_agent_session fix) and 048 (messages, deliveries)
+- Coordinator unit suite 3396 passed; Postgres integration and e2e 138 passed (32 skipped: 29 need Supabase, 3 need RLS on a live database)
+- mypy --strict and ruff clean; kanban 257 passed, typecheck clean; openspec validate --strict valid; plan lint 0 errors
+- Flow validation exit 0 with 0 errors, 1120 warnings; the architecture graph has no nodes for the new modules, so they were not analysed
+- Skills suite: 51 failed at 9215b29 and the same 51 at HEAD (covered by an orchestrator base-vs-HEAD run, not a gate runner)
+- Multi-vendor review did not run (coordinated tier only); findings OR-1 to OR-6 come from the orchestrator's per-package diff review
+
+### Next Steps
+- Open a pull request when the owner asks for one
+- Deploy migrations 047 and 048, then the coordinator with the flag off, then hooks, then enable messaging
+- Run smoke, security and e2e phases at the merge-time gate where Docker is available
+- Follow-ups: Codex hook delivery, Tauri keychain commands for the board key, /simplify passes, architecture graph refresh, http_proxy board tool proxies, align change-local OpenAPI copy with the canonical contract
+
+### Relevant Files
+- `agent-coordinator/src/messaging.py` — Message board service
+- `agent-coordinator/src/messaging_api.py` — /messages routes
+- `agent-coordinator/src/session_board.py` — Agent board read model
+- `agent-coordinator/src/board_cli.py` — Terminal board
+- `agent-coordinator/database/migrations/047_agent_session_board.sql` — Session board columns
+- `agent-coordinator/database/migrations/048_agent_messages.sql` — Messages and deliveries
+- `agent-coordinator/tests/e2e/test_message_board_e2e.py` — End-to-end test
+- `apps/kanban-viz/src/components/AgentsView.tsx` — Agents tab
+- `openspec/changes/add-coordinator-message-board/change-context.md` — Traceability matrix and review findings
+
+### Context
+All eight work packages implemented on the local-parallel tier: session status persistence and GET /status/agents, the message board service, routes and MCP tools behind COORDINATOR_MESSAGING_ENABLED (default off), lifecycle hooks, the kanban Agents tab, the terminal board CLI, notification relay, and an end-to-end test that starts the real API against Postgres. Coordinator suites, mypy, ruff, kanban tests and openspec validate are green. The skills suite has 51 failures at the merge base 9215b29 and the same 51 at HEAD; none is introduced by this change.
+
+---
+
+## Phase: Validation (2026-12-19)
+
+**Agent**: claude_code | **Session**: N/A
+
+### Decisions
+1. **Thread panel sends the board key on board-message reads** `architectural: coordinator-kanban-viz` — The coordinator refuses held and foreign-thread reads without a board key. Relaxing the server would weaken authorization, so the web app changed and the spec sentence was amended to say the key travels on requests that post, release or read board messages.
+2. **UUID-shaped filter values stay strings in the Postgres layer** `architectural: agent-coordinator` — asyncpg accepts a string for a uuid column but refuses a UUID object for a TEXT column, and a value's shape does not say which column it meets. agent_sessions.id is TEXT and Claude Code session ids are UUIDs. The Postgres-backed suite (139 passed) shows uuid columns still work.
+
+### Alternatives Considered
+- Let the API key alone read held messages and any thread: rejected because Widens who can read messages addressed to other sessions.
+- Cast the column to text in every id comparison: rejected because Defeats indexes on uuid columns and touches every query.
+- Bind each filter value by the prepared statement's parameter types: rejected because The general fix, but a larger change to a shared layer; recorded as a follow-up.
+
+### Trade-offs
+- Accepted The board key travels on each 5-second poll while the thread panel is open over Sending it on posts and releases only because Reads of held and foreign threads are refused without it; same host and TLS as the API key.
+- Accepted Changing a shared helper and its existing unit-test assertion over A workaround inside the messaging service because The fault is in the helper and would recur for any TEXT column holding a UUID-shaped value.
+
+### Open Questions
+- [ ] Digit-only and true/false-shaped values compared with TEXT columns are still coerced by shape.
+- [ ] Deploy, smoke, security and E2E remain for the merge-time gate; no work-package result artifacts existed for the evidence phase.
+
+### Completed Work
+- spec
+- evidence
+
+### Next Steps
+- Run the deploy, smoke, security and E2E phases where a container runtime is available.
+- Open a pull request when the owner asks for one.
+- Apply migrations 047 and 048 before turning COORDINATOR_MESSAGING_ENABLED on.
+
+### Relevant Files
+- `openspec/changes/add-coordinator-message-board/validation-report.md` — Phase results, findings and re-verification
+- `openspec/changes/add-coordinator-message-board/change-context.md` — Requirement matrix with evidence and findings OR-7, OR-8
+- `apps/kanban-viz/src/components/ThreadView.tsx` — Board key on thread and held reads
+- `agent-coordinator/src/db_postgres.py` — Filter value coercion
+- `agent-coordinator/tests/e2e/test_message_board_e2e.py` — End-to-end test with plain and UUID session ids
+
+### Context
+Spec and evidence phases only. Spec compliance found one failing requirement at 56190e8 (coordinator-kanban-viz.2: thread panel reads carried no board key). Checking the fix against a running coordinator on Postgres found a second fault: UUID-shaped session ids made thread, inbox and receipt queries answer 500. Both are fixed (64adb54, 36ea99b) and 27 of 27 requirements pass at 36ea99b. Deploy, smoke, security and E2E did not run: this container has no container runtime.
+

@@ -7,9 +7,64 @@
 
 ## 2026-12-19 — add-coordinator-message-board
 
+### Phase: Implementation
+
+**Local-parallel tier with file-based fallbacks** — The coordinator answered health checks but its database was unreachable, so lock claims, task seeding and coordinator handoffs fell back to local files. Sub-agent dispatch itself was not skipped.
+
+- Status: `active`
+- Source: [openspec/changes/add-coordinator-message-board/session-log.md](/openspec/changes/add-coordinator-message-board/session-log.md) (D1)
+
+---
+
+## 2026-12-19 — add-coordinator-message-board
+
+### Phase: Implementation
+
+**Message kind stamped by the coordinator, sole-human rule** — A message is an instruction only when it comes from the recipient session's human principal through the board-key path; everything else is a note (D7).
+
+- Status: `active`
+- Source: [openspec/changes/add-coordinator-message-board/session-log.md](/openspec/changes/add-coordinator-message-board/session-log.md) (D2)
+
+---
+
+## 2026-12-19 — add-coordinator-message-board
+
+### Phase: Validation
+
+**UUID-shaped filter values stay strings in the Postgres layer** — asyncpg accepts a string for a uuid column but refuses a UUID object for a TEXT column, and a value's shape does not say which column it meets. agent_sessions.id is TEXT and Claude Code session ids are UUIDs. The Postgres-backed suite (139 passed) shows uuid columns still work.
+
+- Status: `active`
+- Source: [openspec/changes/add-coordinator-message-board/session-log.md](/openspec/changes/add-coordinator-message-board/session-log.md) (D2)
+
+---
+
+## 2026-12-19 — add-coordinator-message-board
+
+### Phase: Implementation
+
+**Board MCP tools registered only when messaging is enabled** — Keeps the default-off flag a complete rollback lever: with it off, the routes answer 404 messaging_disabled and the tools do not exist (D13).
+
+- Status: `active`
+- Source: [openspec/changes/add-coordinator-message-board/session-log.md](/openspec/changes/add-coordinator-message-board/session-log.md) (D3)
+
+---
+
+## 2026-12-19 — add-coordinator-message-board
+
 ### Phase: Plan
 
 **Serve the status view at the already specified GET /status/agents** — The main spec and the canonical contract name this path but the app never served it. Reusing it closes a contract drift baseline entry instead of adding a near-duplicate route
+
+- Status: `active`
+- Source: [openspec/changes/add-coordinator-message-board/session-log.md](/openspec/changes/add-coordinator-message-board/session-log.md) (D4)
+
+---
+
+## 2026-12-19 — add-coordinator-message-board
+
+### Phase: Implementation
+
+**POST /messages answers 200, not 201** — Posting is idempotent on request_id, so a repeat returns the same message; 200 covers both first and repeated posts. Recorded as review finding OR-2.
 
 - Status: `active`
 - Source: [openspec/changes/add-coordinator-message-board/session-log.md](/openspec/changes/add-coordinator-message-board/session-log.md) (D4)
@@ -29,9 +84,53 @@
 
 ## 2026-12-19 — add-coordinator-message-board
 
+### Phase: Implementation
+
+**Codex stays on tool delivery in this change** — Codex hooks were verified from the vendor documentation on 2026-12-19, but hook delivery for Codex is a follow-up; check_inbox is its delivery path (D9).
+
+- Status: `active`
+- Source: [openspec/changes/add-coordinator-message-board/session-log.md](/openspec/changes/add-coordinator-message-board/session-log.md) (D5)
+
+---
+
+## 2026-12-19 — add-coordinator-message-board
+
+### Phase: Implementation
+
+**Heartbeat no longer overwrites a session's reported urgency** — Found in per-package review (OR-1); fixed in 94b7c79 with a test.
+
+- Status: `active`
+- Source: [openspec/changes/add-coordinator-message-board/session-log.md](/openspec/changes/add-coordinator-message-board/session-log.md) (D6)
+
+---
+
+## 2026-12-19 — add-coordinator-message-board
+
+### Phase: Implementation
+
+**Reply tokens removed from Gmail relay log lines** — Security finding OR-4 from per-package review; fixed in 63ce548.
+
+- Status: `active`
+- Source: [openspec/changes/add-coordinator-message-board/session-log.md](/openspec/changes/add-coordinator-message-board/session-log.md) (D7)
+
+---
+
+## 2026-12-19 — add-coordinator-message-board
+
 ### Phase: Plan
 
 **Codex sessions read messages with the check_inbox tool until its hook contract is verified** — The Codex hooks reference could not be reached from the planning container. Task 3.1 verifies it before any hook-based delivery is built for Codex
+
+- Status: `active`
+- Source: [openspec/changes/add-coordinator-message-board/session-log.md](/openspec/changes/add-coordinator-message-board/session-log.md) (D8)
+
+---
+
+## 2026-12-19 — add-coordinator-message-board
+
+### Phase: Implementation
+
+**queued_messages is a real count from one query** — The board read model first returned a constant 0; fetch_queued_counts now counts undelivered deliveries per session in a single query (OR-5, c96a56e).
 
 - Status: `active`
 - Source: [openspec/changes/add-coordinator-message-board/session-log.md](/openspec/changes/add-coordinator-message-board/session-log.md) (D8)
