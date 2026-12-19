@@ -205,12 +205,12 @@ run in that order, because each one edits coordinator files the one before it ed
   **Design decisions**: D6, D7
   **Dependencies**: 5.3
   **Files**: apps/kanban-viz/src/components/MessageComposer.tsx, apps/kanban-viz/src/components/ThreadView.tsx, apps/kanban-viz/src/lib/boardKey.ts, apps/kanban-viz/src/lib/coordinatorAuth.ts
-- [ ] 5.5 (S) Extend the hermetic end-to-end test with the Agents view and one sent message, and add a test that the built bundle contains no board key
+- [x] 5.5 (S) Extend the hermetic end-to-end test with the Agents view and one sent message, and add a test that the built bundle contains no board key
   **Spec scenarios**: coordinator-kanban-viz.1, coordinator-kanban-viz.5, coordinator-kanban-viz.14
   **Design decisions**: D7, D11
   **Dependencies**: 5.4
   **Files**: apps/kanban-viz/src/__tests__/e2e.integration.test.tsx, apps/kanban-viz/src/__tests__/bundleSecrets.test.ts
-- [ ] Checkpoint: `npm run test:run` and the type check pass in `apps/kanban-viz`
+- [x] Checkpoint: `npm run test:run` and the type check pass in `apps/kanban-viz`
 
 ## Phase 6 — Notifications (wp-notifications)
 

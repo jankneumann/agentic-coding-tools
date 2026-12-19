@@ -13,7 +13,17 @@
  *   - sync-point banner reflects active worktrees
  *   - save-view round-trip (browser path)
  */
-import { afterEach, describe, expect, it } from "vitest";
+import { waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import App from "../App";
+import {
+  headersOf,
+  json,
+  message,
+  routeFetch,
+  session,
+  status,
+} from "./agentsFixtures";
 
 // Skip all tests in this file when the coordinator URL is not provided at
 // runtime (i.e., in normal CI runs where there's no live coordinator).
@@ -835,5 +845,59 @@ describe("e2e integration: SourceSwimlanes with PR + Proposal rows (mocked)", ()
 
     unmount();
     vi.restoreAllMocks();
+  });
+});
+
+
+// ---------------------------------------------------------------------------
+// Hermetic path (no live coordinator): Agents view and one sent message, with
+// the network mocked from the OpenAPI contract. Spec scenarios
+// coordinator-kanban-viz.1 (sessions by project/change), .5 (send with both
+// keys), .14 (board key sent only on post/release).
+describe("e2e (hermetic): Agents view and a sent message", () => {
+  beforeEach(() => localStorage.clear());
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("shows sessions, sends one message with both keys, and shows it queued", async () => {
+    let posted = false;
+    const f = routeFetch({
+      "GET /status/agents": () =>
+        json(
+          status([
+            session({ session_id: "sess-2", handle: "claude-2" }),
+            session({ session_id: "sess-3", handle: "codex-1" }),
+          ]),
+        ),
+      "POST /messages": () => {
+        posted = true;
+        return json({ message: message(), duplicate: false });
+      },
+      "GET /messages/held": () => json({ messages: [] }),
+      "GET /messages": () =>
+        json({ messages: posted ? [message()] : [] }),
+    });
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(screen.getByRole("tab", { name: "Agents" }));
+    const group = await screen.findByRole("group", {
+      name: /agentic-coding-tools.*add-x/,
+    });
+    expect(within(group).getAllByRole("listitem")).toHaveLength(2);
+
+    await user.type(screen.getByLabelText(/paste board key/i), "board-secret");
+    await user.click(screen.getByRole("button", { name: /save board key/i }));
+    const box = screen.getByRole("textbox", { name: /message/i });
+    await waitFor(() => expect(box).toBeEnabled());
+    await user.type(box, "@claude-2 rebase onto main first");
+    await user.click(screen.getByRole("button", { name: /^send$/i }));
+    expect(await screen.findByText(/claude-2: queued/)).toBeInTheDocument();
+
+    const calls = f.mock.calls as [string, RequestInit | undefined][];
+    for (const [url, init] of calls) {
+      const isPost =
+        (init?.method ?? "GET") === "POST" && /\/messages(\/|$)/.test(url);
+      expect(headersOf(init)["X-Board-Key"] !== undefined).toBe(isPost);
+    }
+    expect(calls.some(([, i]) => i?.method === "POST")).toBe(true);
   });
 });
