@@ -5,6 +5,17 @@
 
 ---
 
+## 2026-12-19 — add-coordinator-message-board
+
+### Phase: Plan
+
+**A message counts as an instruction only when it carries the board key of the recipient session's human principal** — Multiplayer principle P3: an agent never arbitrates between two principals. The coordinator stamps the kind; every other message is a note the agent may weigh but need not follow
+
+- Status: `active`
+- Source: [openspec/changes/add-coordinator-message-board/session-log.md](/openspec/changes/add-coordinator-message-board/session-log.md) (D6)
+
+---
+
 ## 2026-10-05 — 2026-10-10-ownership-map
 
 ### Phase: Plan

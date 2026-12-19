@@ -5,6 +5,50 @@
 
 ---
 
+## 2026-12-19 — add-coordinator-message-board
+
+### Phase: Plan
+
+**Serve the status view at the already specified GET /status/agents** — The main spec and the canonical contract name this path but the app never served it. Reusing it closes a contract drift baseline entry instead of adding a near-duplicate route
+
+- Status: `active`
+- Source: [openspec/changes/add-coordinator-message-board/session-log.md](/openspec/changes/add-coordinator-message-board/session-log.md) (D4)
+
+---
+
+## 2026-12-19 — add-coordinator-message-board
+
+### Phase: Plan
+
+**Session stage is stored on agent_sessions and session state is derived at read time** — A stored state goes wrong when a session dies without a final report; deriving it from the last event and its age cannot
+
+- Status: `active`
+- Source: [openspec/changes/add-coordinator-message-board/session-log.md](/openspec/changes/add-coordinator-message-board/session-log.md) (D5)
+
+---
+
+## 2026-12-19 — add-coordinator-message-board
+
+### Phase: Plan
+
+**Codex sessions read messages with the check_inbox tool until its hook contract is verified** — The Codex hooks reference could not be reached from the planning container. Task 3.1 verifies it before any hook-based delivery is built for Codex
+
+- Status: `active`
+- Source: [openspec/changes/add-coordinator-message-board/session-log.md](/openspec/changes/add-coordinator-message-board/session-log.md) (D8)
+
+---
+
+## 2026-12-19 — add-coordinator-message-board
+
+### Phase: Plan
+
+**New command-line subcommands call the HTTP API** — They must work from any terminal that has the coordinator address and key, without database access
+
+- Status: `active`
+- Source: [openspec/changes/add-coordinator-message-board/session-log.md](/openspec/changes/add-coordinator-message-board/session-log.md) (D9)
+
+---
+
 ## 2026-09-25 — 2026-09-25-restructure-openbao-per-agent-secrets
 
 ### Phase: Implementation

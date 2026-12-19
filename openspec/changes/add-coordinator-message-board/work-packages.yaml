@@ -1,0 +1,678 @@
+schema_version: 1
+
+feature:
+  id: add-coordinator-message-board
+  title: "Coordinator message board — one view of every agent's project, effort and stage, plus @mention messages"
+  plan_revision: 1
+  created_by: claude-code
+
+contracts:
+  revision: 1
+  openapi:
+    primary: "openspec/changes/add-coordinator-message-board/contracts/openapi/v1.yaml"
+    files:
+      - "openspec/changes/add-coordinator-message-board/contracts/openapi/v1.yaml"
+      - "openspec/changes/add-coordinator-message-board/contracts/db/schema.sql"
+      - "openspec/changes/add-coordinator-message-board/contracts/events/coordinator_message.schema.json"
+      - "openspec/changes/add-coordinator-message-board/contracts/README.md"
+
+defaults:
+  priority: 5
+  lock_ttl_minutes: 120
+  timeout_minutes: 120
+  retry_budget: 2
+  verification_tier_required: B
+  min_trust_level: 2
+
+# Dependency graph
+#
+#   wp-contracts
+#     |-- wp-session-status -- wp-messaging-core -- wp-notifications --.
+#     |-- wp-hooks ----------------------------------------------------|
+#     |-- wp-kanban ---------------------------------------------------|-- wp-integration
+#     `-- wp-docs-bridge ----------------------------------------------'
+#
+# The three coordinator packages run one after another because each edits
+# coordination_api.py and config.py. The other three touch no coordinator
+# source file, so they run beside that chain.
+
+packages:
+  - package_id: wp-contracts
+    title: "Contracts — HTTP, database and event contracts for the board"
+    task_type: contracts
+    description: |
+      Task 1.1. Confirm the three contract files agree with the spec deltas and
+      with the existing request models, and that the schema contract applies to a
+      database built from migrations 000-046. Every other package reads these
+      files and none of them edits one.
+    role: contracts-author
+    priority: 1
+    depends_on: []
+    locks:
+      files: []
+      keys:
+        - "contract:message-board-openapi"
+        - "contract:message-board-db-schema"
+        - "contract:message-board-events"
+      ttl_minutes: 60
+      reason: "Contract definitions that every other package reads"
+    scope:
+      write_allow:
+        - "openspec/changes/add-coordinator-message-board/contracts/**"
+      read_allow:
+        - "**"
+    context_impact: {surfaces: [apis]}
+    worktree:
+      name: message-board-wp-contracts
+      mode: isolated
+    timeout_minutes: 30
+    retry_budget: 1
+    min_trust_level: 2
+    verification:
+      tier_required: C
+      steps:
+        - name: "OpenAPI contract parses and its references resolve"
+          kind: command
+          command: "agent-coordinator/.venv/bin/python -c 'import yaml; d = yaml.safe_load(open(\"openspec/changes/add-coordinator-message-board/contracts/openapi/v1.yaml\")); assert len(d[\"paths\"]) == 9'"
+          cwd: "."
+          expect_exit_code: 0
+          evidence:
+            artifacts: []
+            result_keys:
+              - "contracts_valid"
+        - name: "Event schema is a valid JSON Schema with no body property"
+          kind: command
+          command: "agent-coordinator/.venv/bin/python -c 'import json, jsonschema; s = json.load(open(\"openspec/changes/add-coordinator-message-board/contracts/events/coordinator_message.schema.json\")); jsonschema.Draft202012Validator.check_schema(s); assert \"body\" not in s[\"properties\"]'"
+          cwd: "."
+          expect_exit_code: 0
+          evidence:
+            artifacts: []
+            result_keys:
+              - "event_schema_valid"
+    outputs:
+      result_keys:
+        - "contracts_valid"
+        - "event_schema_valid"
+
+  - package_id: wp-session-status
+    title: "Session status — handles, stage fields, GET /status/agents, `agents` command"
+    task_type: backend
+    description: |
+      Tasks 2.1-2.9. Migration 047 adds the board columns to agent_sessions and
+      recreates register_agent_session with the argument the service already
+      passes. Registration returns a handle, the status report stores project,
+      effort and stage, GET /status/agents serves the grouped read model, and
+      `coordination-cli agents` prints it. This package is useful on its own:
+      it delivers the single view before any message can be sent.
+    role: backend-implementer
+    priority: 2
+    depends_on: [wp-contracts]
+    locks:
+      files:
+        - "agent-coordinator/src/coordination_api.py"
+        - "agent-coordinator/src/coordination_cli.py"
+        - "agent-coordinator/src/config.py"
+        - "agent-coordinator/src/discovery.py"
+        - "agent-coordinator/tests/openapi_contract_drift_baseline.yaml"
+        - "openspec/contracts/agent-coordinator/openapi/status.yaml"
+        - "openspec/contracts/agent-coordinator/openapi/discovery.yaml"
+      keys:
+        - "db:schema:agent_sessions"
+        - "api:POST /discovery/register"
+        - "api:POST /status/report"
+        - "api:GET /status/agents"
+      ttl_minutes: 180
+      reason: "Session table, registration and status routes"
+    scope:
+      write_allow:
+        - "agent-coordinator/database/migrations/047_agent_session_board.sql"
+        - "agent-coordinator/src/discovery.py"
+        - "agent-coordinator/src/coordination_api.py"
+        - "agent-coordinator/src/session_board.py"
+        - "agent-coordinator/src/config.py"
+        - "agent-coordinator/src/board_cli.py"
+        - "agent-coordinator/src/coordination_cli.py"
+        - "agent-coordinator/tests/integration/postgres/test_session_board_postgres.py"
+        - "agent-coordinator/tests/test_discovery.py"
+        - "agent-coordinator/tests/test_status_report_board.py"
+        - "agent-coordinator/tests/test_board_state.py"
+        - "agent-coordinator/tests/test_status_agents_api.py"
+        - "agent-coordinator/tests/test_board_cli.py"
+        - "agent-coordinator/tests/openapi_contract_drift_baseline.yaml"
+        - "openspec/contracts/agent-coordinator/openapi/discovery.yaml"
+        - "openspec/contracts/agent-coordinator/openapi/status.yaml"
+      read_allow:
+        - "**"
+      deny:
+        - "skills/**"
+        - "apps/**"
+    context_impact: {surfaces: [apis, capabilities, semantic_code]}
+    worktree:
+      name: message-board-wp-session-status
+      mode: isolated
+    timeout_minutes: 210
+    retry_budget: 2
+    min_trust_level: 2
+    verification:
+      tier_required: B
+      steps:
+        - name: "Session status unit tests"
+          kind: command
+          command: "agent-coordinator/.venv/bin/python -m pytest agent-coordinator/tests/test_discovery.py agent-coordinator/tests/test_status_report_board.py agent-coordinator/tests/test_board_state.py agent-coordinator/tests/test_status_agents_api.py agent-coordinator/tests/test_board_cli.py -q"
+          cwd: "."
+          expect_exit_code: 0
+          evidence:
+            artifacts: []
+            result_keys:
+              - "session_status_tests"
+        - name: "Registration, handles and read latency against Postgres"
+          kind: command
+          command: "agent-coordinator/.venv/bin/python -m pytest agent-coordinator/tests/integration/postgres/test_session_board_postgres.py -q"
+          cwd: "."
+          env: {REQUIRE_POSTGRES_TESTS: "1"}
+          expect_exit_code: 0
+          evidence:
+            artifacts: []
+            result_keys:
+              - "session_status_postgres_tests"
+        - name: "Served routes match the canonical contracts"
+          kind: command
+          command: "agent-coordinator/.venv/bin/python -m pytest agent-coordinator/tests/test_openapi_contract_verification.py -q"
+          cwd: "."
+          expect_exit_code: 0
+          evidence:
+            artifacts: []
+            result_keys:
+              - "contract_ratchet"
+    outputs:
+      result_keys:
+        - "session_status_tests"
+        - "session_status_postgres_tests"
+        - "contract_ratchet"
+
+  - package_id: wp-hooks
+    title: "Hooks — stage reporting and message delivery inside a running session"
+    task_type: implement
+    description: |
+      Tasks 3.1-3.7. Verify the Codex hooks reference and record the result in
+      design.md D9. Add board_status.py (stage resolution) and board_hook.py
+      (tick, inbox read, framed delivery, receipt, stop continuation). Change
+      the register, report and deregister scripts in both hook trees to send the
+      board fields. Tests run against a stub HTTP server built from the
+      contract, so this package needs no coordinator code.
+    role: implementer
+    priority: 3
+    depends_on: [wp-contracts]
+    locks:
+      files:
+        - ".claude/settings.json"
+        - ".codex/hooks.json"
+        - "openspec/changes/add-coordinator-message-board/design.md"
+      keys:
+        - "feature:message-board:hooks"
+      ttl_minutes: 180
+      reason: "Lifecycle hook scripts and hook configuration"
+    scope:
+      write_allow:
+        - "openspec/changes/add-coordinator-message-board/design.md"
+        - "skills/session-bootstrap/scripts/hooks/board_status.py"
+        - "skills/session-bootstrap/scripts/hooks/board_hook.py"
+        - "skills/session-bootstrap/scripts/hooks/register_agent.py"
+        - "skills/session-bootstrap/scripts/hooks/report_status.py"
+        - "skills/session-bootstrap/scripts/hooks/deregister_agent.py"
+        - "skills/tests/session-bootstrap/test_board_status.py"
+        - "skills/tests/session-bootstrap/test_board_hook.py"
+        - "skills/tests/session-bootstrap/test_lifecycle_board_fields.py"
+        - "agent-coordinator/scripts/register_agent.py"
+        - "agent-coordinator/scripts/report_status.py"
+        - "agent-coordinator/scripts/deregister_agent.py"
+        - "agent-coordinator/scripts/install_hooks.py"
+        - "agent-coordinator/tests/test_deregister_agent.py"
+        - "agent-coordinator/tests/test_install_hooks.py"
+        - ".claude/settings.json"
+        - ".codex/hooks.json"
+      read_allow:
+        - "**"
+      deny:
+        - "agent-coordinator/src/**"
+        - "apps/**"
+    context_impact: {surfaces: [capabilities, decisions, semantic_code]}
+    worktree:
+      name: message-board-wp-hooks
+      mode: isolated
+    timeout_minutes: 210
+    retry_budget: 2
+    min_trust_level: 2
+    verification:
+      tier_required: B
+      steps:
+        - name: "Hook script tests"
+          kind: command
+          command: "skills/.venv/bin/python -m pytest -c skills/pyproject.toml skills/tests/session-bootstrap -q"
+          cwd: "."
+          expect_exit_code: 0
+          evidence:
+            artifacts: []
+            result_keys:
+              - "hook_tests"
+        - name: "Coordinator-side hook copies and installer tests"
+          kind: command
+          command: "agent-coordinator/.venv/bin/python -m pytest agent-coordinator/tests/test_deregister_agent.py agent-coordinator/tests/test_install_hooks.py -q"
+          cwd: "."
+          expect_exit_code: 0
+          evidence:
+            artifacts: []
+            result_keys:
+              - "hook_installer_tests"
+    outputs:
+      result_keys:
+        - "hook_tests"
+        - "hook_installer_tests"
+
+  - package_id: wp-kanban
+    title: "Web app — Agents view, message composer and thread view"
+    task_type: frontend
+    description: |
+      Tasks 5.1-5.5. Add the Agents view (rows grouped by project and effort,
+      polled every 5 s), the @mention composer, the thread view and board key
+      storage to the kanban web app. Tests are hermetic: the coordinator is
+      mocked from the contract. A bundle test proves no key is built into the
+      shipped files.
+    role: frontend-implementer
+    priority: 3
+    depends_on: [wp-contracts]
+    locks:
+      files:
+        - "apps/kanban-viz/src/App.tsx"
+        - "apps/kanban-viz/src/lib/coordinatorAuth.ts"
+      keys:
+        - "feature:message-board:kanban"
+      ttl_minutes: 180
+      reason: "Kanban web app views for the board"
+    scope:
+      write_allow:
+        - "apps/kanban-viz/src/**"
+      read_allow:
+        - "**"
+      deny:
+        - "agent-coordinator/**"
+        - "skills/**"
+    context_impact: {surfaces: [capabilities, semantic_code]}
+    worktree:
+      name: message-board-wp-kanban
+      mode: isolated
+    timeout_minutes: 210
+    retry_budget: 2
+    min_trust_level: 2
+    verification:
+      tier_required: B
+      steps:
+        - name: "Web app unit and hermetic end-to-end tests"
+          kind: command
+          command: "npm --prefix apps/kanban-viz ci && npm --prefix apps/kanban-viz run test:run"
+          cwd: "."
+          expect_exit_code: 0
+          evidence:
+            artifacts: []
+            result_keys:
+              - "kanban_tests"
+        - name: "Web app type check"
+          kind: command
+          command: "npm --prefix apps/kanban-viz run typecheck"
+          cwd: "."
+          expect_exit_code: 0
+          evidence:
+            artifacts: []
+            result_keys:
+              - "kanban_typecheck"
+    outputs:
+      result_keys:
+        - "kanban_tests"
+        - "kanban_typecheck"
+
+  - package_id: wp-docs-bridge
+    title: "Bridge helpers and documentation"
+    task_type: implement
+    description: |
+      Tasks 7.1-7.5. Add try_send_message, try_check_inbox, try_ack_message and
+      the CAN_MESSAGE flag to the coordination bridge. Add the direct-message
+      section to the multiplayer collaboration guide with its guard test.
+      Document setup, the board key and the hook behaviour.
+    role: implementer
+    priority: 4
+    depends_on: [wp-contracts]
+    locks:
+      files:
+        - "skills/coordination-bridge/scripts/coordination_bridge.py"
+        - "docs/guides/multiplayer-collaboration.md"
+      keys:
+        - "feature:message-board:bridge"
+      ttl_minutes: 120
+      reason: "Bridge helpers and guides"
+    scope:
+      write_allow:
+        - "skills/coordination-bridge/scripts/coordination_bridge.py"
+        - "skills/coordination-bridge/scripts/tests/test_coordination_bridge.py"
+        - "skills/tests/multiplayer-collaboration/test_multiplayer_guide.py"
+        - "docs/guides/multiplayer-collaboration.md"
+        - "docs/agent-coordinator.md"
+        - "docs/kanban-viz/README.md"
+        - "docs/cloud-session-hooks.md"
+      read_allow:
+        - "**"
+      deny:
+        - "agent-coordinator/**"
+        - "apps/**"
+        - "skills/session-bootstrap/**"
+    context_impact: {surfaces: [capabilities, documentation, semantic_code]}
+    worktree:
+      name: message-board-wp-docs-bridge
+      mode: isolated
+    timeout_minutes: 120
+    retry_budget: 2
+    min_trust_level: 2
+    verification:
+      tier_required: B
+      steps:
+        - name: "Bridge helper and guide guard tests"
+          kind: command
+          command: "skills/.venv/bin/python -m pytest -c skills/pyproject.toml skills/coordination-bridge/scripts/tests/test_coordination_bridge.py skills/tests/multiplayer-collaboration/test_multiplayer_guide.py -q"
+          cwd: "."
+          expect_exit_code: 0
+          evidence:
+            artifacts: []
+            result_keys:
+              - "bridge_docs_tests"
+    outputs:
+      result_keys:
+        - "bridge_docs_tests"
+
+  - package_id: wp-messaging-core
+    title: "Messaging — store, @mention addressing, board key, routes, MCP tools, `msg` command"
+    task_type: backend
+    description: |
+      Tasks 4.1-4.13. Migration 048 adds the message and delivery tables.
+      messaging.py holds posting, addressing, kind stamping, inbox, receipts,
+      loop protection and expiry. messaging_api.py serves the routes behind the
+      feature flag and the board key. Add the MCP tools, the Cedar actions, the
+      help entries and the `msg` and `board-key` commands. Runs after
+      wp-session-status because both edit coordination_api.py, config.py and
+      board_cli.py, and because recipients are resolved from session handles.
+    role: backend-implementer
+    priority: 3
+    depends_on: [wp-session-status]
+    locks:
+      files:
+        - "agent-coordinator/src/coordination_api.py"
+        - "agent-coordinator/src/coordination_mcp.py"
+        - "agent-coordinator/src/config.py"
+        - "agent-coordinator/src/board_cli.py"
+        - "agent-coordinator/src/agents_config.py"
+        - "agent-coordinator/src/watchdog.py"
+        - "agent-coordinator/src/event_bus.py"
+        - "agent-coordinator/src/policy_engine.py"
+        - "agent-coordinator/src/help_service.py"
+        - "agent-coordinator/cedar/default_policies.cedar"
+        - "agent-coordinator/cedar/schema.cedarschema"
+      keys:
+        - "db:schema:agent_messages"
+        - "db:schema:agent_message_deliveries"
+        - "api:POST /messages"
+        - "api:GET /messages"
+        - "api:GET /messages/inbox"
+        - "api:POST /messages/delivered"
+        - "api:POST /messages/{message_id}/ack"
+        - "api:GET /messages/held"
+        - "api:POST /messages/{message_id}/release"
+        - "event:coordinator.message"
+        - "flag:coordinator.messaging.enabled"
+      ttl_minutes: 240
+      reason: "Message store, routes, tools and policy"
+    scope:
+      write_allow:
+        - "agent-coordinator/database/migrations/048_agent_messages.sql"
+        - "agent-coordinator/src/messaging.py"
+        - "agent-coordinator/src/messaging_api.py"
+        - "agent-coordinator/src/coordination_api.py"
+        - "agent-coordinator/src/coordination_mcp.py"
+        - "agent-coordinator/src/config.py"
+        - "agent-coordinator/src/board_cli.py"
+        - "agent-coordinator/src/agents_config.py"
+        - "agent-coordinator/src/watchdog.py"
+        - "agent-coordinator/src/event_bus.py"
+        - "agent-coordinator/src/policy_engine.py"
+        - "agent-coordinator/src/help_service.py"
+        - "agent-coordinator/cedar/default_policies.cedar"
+        - "agent-coordinator/cedar/schema.cedarschema"
+        - "agent-coordinator/tests/test_messaging.py"
+        - "agent-coordinator/tests/test_watchdog.py"
+        - "agent-coordinator/tests/test_board_key.py"
+        - "agent-coordinator/tests/test_human_principals.py"
+        - "agent-coordinator/tests/test_messaging_api.py"
+        - "agent-coordinator/tests/test_cedar_policy_engine.py"
+        - "agent-coordinator/tests/test_help_service.py"
+        - "agent-coordinator/tests/test_messaging_mcp.py"
+        - "agent-coordinator/tests/test_board_cli.py"
+        - "agent-coordinator/tests/integration/postgres/test_message_board_postgres.py"
+        - "openspec/contracts/agent-coordinator/openapi/messages.yaml"
+      read_allow:
+        - "**"
+      deny:
+        - "skills/**"
+        - "apps/**"
+    context_impact: {surfaces: [apis, capabilities, semantic_code]}
+    worktree:
+      name: message-board-wp-messaging-core
+      mode: isolated
+    timeout_minutes: 300
+    retry_budget: 2
+    min_trust_level: 2
+    verification:
+      tier_required: B
+      steps:
+        - name: "Messaging unit tests"
+          kind: command
+          command: "agent-coordinator/.venv/bin/python -m pytest agent-coordinator/tests/test_messaging.py agent-coordinator/tests/test_watchdog.py agent-coordinator/tests/test_board_key.py agent-coordinator/tests/test_human_principals.py agent-coordinator/tests/test_messaging_api.py agent-coordinator/tests/test_cedar_policy_engine.py agent-coordinator/tests/test_help_service.py agent-coordinator/tests/test_messaging_mcp.py agent-coordinator/tests/test_board_cli.py -q"
+          cwd: "."
+          expect_exit_code: 0
+          evidence:
+            artifacts: []
+            result_keys:
+              - "messaging_tests"
+        - name: "Message store against Postgres"
+          kind: command
+          command: "agent-coordinator/.venv/bin/python -m pytest agent-coordinator/tests/integration/postgres/test_message_board_postgres.py -q"
+          cwd: "."
+          env: {REQUIRE_POSTGRES_TESTS: "1"}
+          expect_exit_code: 0
+          evidence:
+            artifacts: []
+            result_keys:
+              - "messaging_postgres_tests"
+        - name: "Served routes match the canonical contracts"
+          kind: command
+          command: "agent-coordinator/.venv/bin/python -m pytest agent-coordinator/tests/test_openapi_contract_verification.py -q"
+          cwd: "."
+          expect_exit_code: 0
+          evidence:
+            artifacts: []
+            result_keys:
+              - "contract_ratchet"
+    outputs:
+      result_keys:
+        - "messaging_tests"
+        - "messaging_postgres_tests"
+        - "contract_ratchet"
+
+  - package_id: wp-notifications
+    title: "Notifications — Telegram and email as a way in and out"
+    task_type: backend
+    description: |
+      Tasks 6.1-6.4. Start the channels named in NOTIFICATION_CHANNELS, forward
+      board events addressed to a person, and accept a reply from the configured
+      Telegram chat or from an allowed email sender with a single-use token.
+      Everything stays off unless configured. Runs after wp-messaging-core
+      because it posts through the message service and edits coordination_api.py
+      and config.py.
+    role: backend-implementer
+    priority: 4
+    depends_on: [wp-messaging-core]
+    locks:
+      files:
+        - "agent-coordinator/src/coordination_api.py"
+        - "agent-coordinator/src/config.py"
+        - "agent-coordinator/src/notifications/notifier.py"
+        - "agent-coordinator/src/notifications/base.py"
+        - "agent-coordinator/src/notifications/telegram.py"
+        - "agent-coordinator/src/notifications/relay.py"
+        - "agent-coordinator/src/notifications/gmail.py"
+      keys:
+        - "feature:message-board:notifications"
+      ttl_minutes: 180
+      reason: "Notification channels for board messages"
+    scope:
+      write_allow:
+        - "agent-coordinator/src/coordination_api.py"
+        - "agent-coordinator/src/config.py"
+        - "agent-coordinator/src/notifications/notifier.py"
+        - "agent-coordinator/src/notifications/base.py"
+        - "agent-coordinator/src/notifications/telegram.py"
+        - "agent-coordinator/src/notifications/relay.py"
+        - "agent-coordinator/src/notifications/gmail.py"
+        - "agent-coordinator/tests/test_board_notifications.py"
+        - "agent-coordinator/tests/test_telegram_inbound.py"
+        - "agent-coordinator/tests/test_gmail_relay.py"
+      read_allow:
+        - "**"
+      deny:
+        - "skills/**"
+        - "apps/**"
+    context_impact: {surfaces: [capabilities, semantic_code]}
+    worktree:
+      name: message-board-wp-notifications
+      mode: isolated
+    timeout_minutes: 180
+    retry_budget: 2
+    min_trust_level: 2
+    verification:
+      tier_required: B
+      steps:
+        - name: "Notification wiring and inbound tests"
+          kind: command
+          command: "agent-coordinator/.venv/bin/python -m pytest agent-coordinator/tests/test_board_notifications.py agent-coordinator/tests/test_telegram_inbound.py agent-coordinator/tests/test_gmail_relay.py -q"
+          cwd: "."
+          expect_exit_code: 0
+          evidence:
+            artifacts: []
+            result_keys:
+              - "notification_tests"
+    outputs:
+      result_keys:
+        - "notification_tests"
+
+  - package_id: wp-integration
+    title: "Integration — end-to-end test and every gate"
+    task_type: integration
+    description: |
+      Tasks 8.1-8.2. One end-to-end test drives two registered sessions through
+      the real hook scripts against a running coordinator: status appears in the
+      read model, an @mention reaches the right session, the receipt and the
+      reply are recorded. Then run every gate. A fix lands in the file the
+      failing gate names.
+    role: integrator
+    priority: 5
+    depends_on: [wp-hooks, wp-kanban, wp-docs-bridge, wp-notifications]
+    locks:
+      files: []
+      keys:
+        - "feature:message-board:integration"
+      ttl_minutes: 120
+      reason: "Final integration and gates"
+    scope:
+      write_allow:
+        - "agent-coordinator/tests/e2e/test_message_board_e2e.py"
+        - "agent-coordinator/src/**"
+        - "agent-coordinator/tests/**"
+        - "agent-coordinator/scripts/**"
+        - "skills/session-bootstrap/**"
+        - "skills/coordination-bridge/**"
+        - "skills/tests/**"
+        - "apps/kanban-viz/src/**"
+        - "docs/**"
+        - "openspec/contracts/agent-coordinator/openapi/**"
+        - "openspec/changes/add-coordinator-message-board/**"
+      read_allow:
+        - "**"
+    context_impact: {surfaces: [apis, capabilities, decisions, documentation, semantic_code]}
+    worktree:
+      name: message-board-wp-integration
+      mode: isolated
+    timeout_minutes: 180
+    retry_budget: 2
+    min_trust_level: 2
+    verification:
+      tier_required: A
+      steps:
+        - name: "End-to-end message board test"
+          kind: command
+          command: "agent-coordinator/.venv/bin/python -m pytest agent-coordinator/tests/e2e/test_message_board_e2e.py -q"
+          cwd: "."
+          env: {REQUIRE_POSTGRES_TESTS: "1"}
+          expect_exit_code: 0
+          evidence:
+            artifacts: []
+            result_keys:
+              - "e2e_passed"
+        - name: "Coordinator test suite"
+          kind: command
+          command: "agent-coordinator/.venv/bin/python -m pytest agent-coordinator/tests -q"
+          cwd: "."
+          expect_exit_code: 0
+          evidence:
+            artifacts: []
+            result_keys:
+              - "coordinator_suite"
+        - name: "Skills test suite"
+          kind: command
+          command: "skills/.venv/bin/python -m pytest -c skills/pyproject.toml skills/tests skills/coordination-bridge/scripts/tests -q"
+          cwd: "."
+          expect_exit_code: 0
+          evidence:
+            artifacts: []
+            result_keys:
+              - "skills_suite"
+        - name: "Web app tests"
+          kind: command
+          command: "npm --prefix apps/kanban-viz ci && npm --prefix apps/kanban-viz run test:run"
+          cwd: "."
+          expect_exit_code: 0
+          evidence:
+            artifacts: []
+            result_keys:
+              - "kanban_suite"
+        - name: "Lint and type check"
+          kind: command
+          command: "agent-coordinator/.venv/bin/python -m ruff check agent-coordinator/src agent-coordinator/tests && agent-coordinator/.venv/bin/python -m mypy --config-file agent-coordinator/pyproject.toml agent-coordinator/src"
+          cwd: "."
+          expect_exit_code: 0
+          evidence:
+            artifacts: []
+            result_keys:
+              - "lint_typecheck"
+        - name: "OpenSpec change is valid"
+          kind: command
+          command: "openspec validate add-coordinator-message-board --strict"
+          cwd: "."
+          expect_exit_code: 0
+          evidence:
+            artifacts: []
+            result_keys:
+              - "openspec_valid"
+    outputs:
+      result_keys:
+        - "e2e_passed"
+        - "coordinator_suite"
+        - "skills_suite"
+        - "kanban_suite"
+        - "lint_typecheck"
+        - "openspec_valid"

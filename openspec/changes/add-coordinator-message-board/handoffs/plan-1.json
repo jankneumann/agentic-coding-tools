@@ -1,0 +1,110 @@
+{
+  "schema_version": 1,
+  "written_at": "2026-12-19T02:39:13.983089+00:00",
+  "coordinator_error": {
+    "error_type": "rpc_failed",
+    "message": "trust_resolution_failed: 500: Trust level unresolvable for registry-declared agent 'claude-remote' (type 'claude_code'): profile lookup failed: [Errno -2] Name or service not known. The agent_profiles projection of agents.yaml is broken; restart the coordinator to re-run profile sync. (HTTP 200)",
+    "http_status": null
+  },
+  "payload": {
+    "agent_name": "claude_code",
+    "session_id": null,
+    "summary": "Planned a message board inside the coordinator: one view of every agent's project, effort and stage, and @mention messages delivered through lifecycle hooks.",
+    "completed_work": [
+      "Discovery questions answered: queue until next turn; web app tab, terminal command, Telegram or email; agents may message each other; one change with status first",
+      "Gate 1: approach 1 (inside the coordinator) selected",
+      "Wrote proposal, design (D1-D13), six spec deltas, tasks (8 phases, 46 tasks), four contract files and work-packages.yaml (8 packages)",
+      "Applied the schema contract twice to a PostgreSQL 16 database built from migrations 000-046 and exercised its constraints; three code-search migrations were skipped there because pgvector is not installed",
+      "Passed: openspec validate --strict, plan_lint (0 errors, 0 warnings), work-package schema, DAG and lock keys, context-impact, scope and lock overlap",
+      "Found an existing fault: DiscoveryService.register passes p_delegated_from to register_agent_session, whose database function takes five arguments; task 2.1 pins it with a failing test and 2.2 fixes it"
+    ],
+    "in_progress": [],
+    "decisions": [
+      {
+        "title": "Build the board inside the coordinator, not as a separate service",
+        "rationale": "Gate 1 choice. Sessions, principals, the event bus, the web app and notifications already exist there, so a second store would duplicate identity and status",
+        "capability": "coordinator-messaging",
+        "supersedes": null
+      },
+      {
+        "title": "The coordinator stores and routes text only and never starts or drives an agent program",
+        "rationale": "It holds no vendor credential and makes no model call. A message is read by hook or tool inside a session its owner already started, which keeps delivery within each vendor's documented extension points",
+        "capability": "coordinator-messaging",
+        "supersedes": null
+      },
+      {
+        "title": "Queue a message for an idle agent until its next turn; waking an idle agent is deferred",
+        "rationale": "Discovery answer. Starting a headless run on a message is governed by add-headless-auth-policy and is a separate change",
+        "capability": "coordinator-messaging",
+        "supersedes": null
+      },
+      {
+        "title": "Serve the status view at the already specified GET /status/agents",
+        "rationale": "The main spec and the canonical contract name this path but the app never served it. Reusing it closes a contract drift baseline entry instead of adding a near-duplicate route",
+        "capability": "agent-coordinator",
+        "supersedes": null
+      },
+      {
+        "title": "Session stage is stored on agent_sessions and session state is derived at read time",
+        "rationale": "A stored state goes wrong when a session dies without a final report; deriving it from the last event and its age cannot",
+        "capability": "agent-coordinator",
+        "supersedes": null
+      },
+      {
+        "title": "A message counts as an instruction only when it carries the board key of the recipient session's human principal",
+        "rationale": "Multiplayer principle P3: an agent never arbitrates between two principals. The coordinator stamps the kind; every other message is a note the agent may weigh but need not follow",
+        "capability": "agent-identity",
+        "supersedes": null
+      },
+      {
+        "title": "Agent-to-agent messages are limited by a hop cap and a rate limit, and a held message needs a person to release it",
+        "rationale": "Two agents replying to each other would otherwise spend tokens without bound and with nobody watching",
+        "capability": "coordinator-messaging",
+        "supersedes": null
+      },
+      {
+        "title": "Codex sessions read messages with the check_inbox tool until its hook contract is verified",
+        "rationale": "The Codex hooks reference could not be reached from the planning container. Task 3.1 verifies it before any hook-based delivery is built for Codex",
+        "capability": "agent-coordinator",
+        "supersedes": null
+      },
+      {
+        "title": "New command-line subcommands call the HTTP API",
+        "rationale": "They must work from any terminal that has the coordinator address and key, without database access",
+        "capability": "agent-coordinator",
+        "supersedes": null
+      }
+    ],
+    "next_steps": [
+      "Gate 2: plan approval",
+      "Register planning lock claims once the coordinator database is reachable",
+      "Run wp-contracts, then wp-session-status, wp-hooks, wp-kanban and wp-docs-bridge side by side"
+    ],
+    "relevant_files": [
+      {
+        "path": "openspec/changes/add-coordinator-message-board/proposal.md",
+        "description": "what and why, approaches considered, selected approach"
+      },
+      {
+        "path": "openspec/changes/add-coordinator-message-board/design.md",
+        "description": "decisions D1-D13"
+      },
+      {
+        "path": "openspec/changes/add-coordinator-message-board/tasks.md",
+        "description": "46 tasks, tests first"
+      },
+      {
+        "path": "openspec/changes/add-coordinator-message-board/work-packages.yaml",
+        "description": "eight packages and their dependency graph"
+      },
+      {
+        "path": "openspec/changes/add-coordinator-message-board/contracts/openapi/v1.yaml",
+        "description": "HTTP contract"
+      },
+      {
+        "path": "openspec/changes/add-coordinator-message-board/contracts/db/schema.sql",
+        "description": "database contract, applied to PostgreSQL 16"
+      }
+    ]
+  }
+}
