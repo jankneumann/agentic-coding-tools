@@ -285,6 +285,63 @@ If Codex hooks can add text to the session, the task records the evidence, switc
 `delivery_mode: hook` for the events that support it, and updates this section. If they cannot,
 nothing changes.
 
+**Verification result (task 3.1, 2026-12-19): verified, and hook output does reach the model.**
+Source: the vendor's hooks reference at `https://learn.chatgpt.com/docs/hooks`
+(`https://developers.openai.com/codex/hooks` redirects there), read on 2026-12-19.
+
+What the page states:
+
+- **Events.** `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PermissionRequest`,
+  `PostToolUse`, `PreCompact`, `PostCompact`, `PreModelRequest`, `PostModelRequest`, `Stop`,
+  `SubagentStart`, `SubagentStop`, `Interrupt` and `SessionEnd`.
+- **Configuration.** `hooks.json` in `/etc/codex/`, in `$CODEX_HOME` (default `~/.codex/`) and
+  in a trusted project's `.codex/`, or a `[hooks]` table in `config.toml`. Each event holds
+  matcher groups, and each group holds a `hooks` list of `command` handlers with a `timeout` in
+  seconds.
+- **Input.** One JSON object on standard input with `session_id`, `transcript_path`, `cwd`,
+  `hook_event_name` and `model`; turn-scoped events add `turn_id`. A subagent's hooks carry the
+  parent's `session_id`.
+- **Output that reaches the model.**
+
+| Event | What reaches the model |
+|-------|------------------------|
+| `SessionStart`, `UserPromptSubmit` | Plain standard output, or `hookSpecificOutput.additionalContext`, added as developer context |
+| `PostToolUse` | Only JSON `hookSpecificOutput.additionalContext`; plain output is ignored |
+| `Stop`, `SubagentStop` | `{"decision": "block", "reason": ...}` continues the turn with the reason as the next prompt. Output must be JSON or empty; plain text is invalid |
+| `SessionEnd` | Nothing. It is advisory, with a 1 second default and 3 second maximum timeout |
+
+- **Limits.** Each model-visible hook message is capped at about 2,500 tokens by default; the
+  rest is written to a file and the model sees a head-and-tail preview. A handler's
+  `additionalContextLimit` changes the cap.
+- **Trust.** A hook that is not centrally managed does not run until the person has reviewed
+  and trusted it (the `/hooks` command). A changed hook is skipped until it is trusted again.
+
+This matches the Claude Code contract of D8 in shape: the same event names, the same
+`additionalContext` field and the same stop continuation. Hook delivery in a Codex session is
+therefore possible.
+
+**Decision: Codex stays on `delivery_mode: tool` in this change.** This departs from the
+paragraph above, which expected the task to make the switch once the evidence was in. The
+documentation satisfies the condition, but the switch is more than a flag, and task 3.1 covers
+this file only. It needs four things this change does not contain:
+
+1. Codex entries for `board_hook.py` in `.codex/hooks.json`, in the matcher-group shape above,
+   and copies of `board_hook.py` and `board_status.py` where those entries point. The existing
+   file lists handlers directly under each event, without matcher groups; whether Codex still
+   loads that older form was not checked.
+2. `board_hook.py` checked against the stricter output rules: JSON only on `Stop`, and JSON
+   `additionalContext` rather than plain text on `PostToolUse`.
+3. A batch that fits the cap. D8 prints up to 8,000 characters; the Codex default of about
+   2,500 tokens can be smaller, so either the batch shrinks for Codex or the handler sets
+   `additionalContextLimit`.
+4. The person trusting the new hooks. Until they do, the hooks do not run and no message
+   arrives. A session registered as `hook` would then look reachable on the board while
+   receiving nothing, which is the silent drop this section exists to prevent. Registration
+   would have to report `hook` only once a board hook has actually run.
+
+These four form the follow-up "Codex hook delivery". Until it lands, Codex sessions register
+and report through the hooks they already run, and receive messages through `check_inbox`.
+
 ### D10: Loop protection
 
 Three independent limits.

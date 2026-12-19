@@ -71,7 +71,7 @@ run in that order, because each one edits coordinator files the one before it ed
 
 ## Phase 3 — Hooks (wp-hooks)
 
-- [ ] 3.1 (S) Verify the Codex hooks reference from the vendor's published documentation: which events exist and whether a hook's output reaches the model. Record the answer, its source and the date in `design.md` D9. Sessions keep `delivery_mode: tool` unless the documentation states that hook output reaches the model
+- [x] 3.1 (S) Verify the Codex hooks reference from the vendor's published documentation: which events exist and whether a hook's output reaches the model. Record the answer, its source and the date in `design.md` D9. Sessions keep `delivery_mode: tool` unless the documentation states that hook output reaches the model
   **Spec scenarios**: agent-coordinator.38
   **Design decisions**: D9
   **Dependencies**: None
