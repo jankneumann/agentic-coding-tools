@@ -173,13 +173,13 @@ run in that order, because each one edits coordinator files the one before it ed
   **Design decisions**: D7, D13
   **Dependencies**: 4.8, 4.11
   **Files**: agent-coordinator/src/board_cli.py
-- [ ] 4.13 (S) Add Postgres tests for messages: two concurrent posts with one request id store one message, every post, delivery and release leaves an audit row, and a fresh database takes migration 048
+- [x] 4.13 (S) Add Postgres tests for messages: two concurrent posts with one request id store one message, every post, delivery and release leaves an audit row, and a fresh database takes migration 048
   **Spec scenarios**: coordinator-messaging.2, coordinator-messaging.26
   **Contracts**: contracts/db/schema.sql
   **Design decisions**: D5
   **Dependencies**: 4.8
   **Files**: agent-coordinator/tests/integration/postgres/test_message_board_postgres.py
-- [ ] Checkpoint: a person can send to a handle from the terminal and the session's next inbox read returns it
+- [x] Checkpoint: a person can send to a handle from the terminal and the session's next inbox read returns it
 
 ## Phase 5 — Web app (wp-kanban)
 
