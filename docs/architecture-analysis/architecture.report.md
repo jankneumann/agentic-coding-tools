@@ -2,25 +2,25 @@
 
 **agent-coordinator** — Multi-agent coordination MCP server
 
-Generated: 2026-11-28T17:30:05+00:00  
-Git SHA: `3fb6ce67322aaab4a6f5c273833c7570bcc3863f`
+Generated: 2026-12-15T04:03:53+00:00  
+Git SHA: `9215b29ca5eb2370f38f28650bca10b091058e02`
 
 ## System Overview
 
 *Data sources: [architecture.graph.json](architecture.graph.json), [architecture.summary.json](architecture.summary.json), [python_analysis.json](python_analysis.json)*
 
-This is a **Python MCP server** with 90 modules exposing **110 MCP endpoints** (97 tools, 11 resources, 2 prompts), backed by **37 Postgres tables**. The codebase contains 1329 functions (526 async) and 321 classes.
+This is a **Python MCP server** with 91 modules exposing **110 MCP endpoints** (97 tools, 11 resources, 2 prompts), backed by **37 Postgres tables**. The codebase contains 1334 functions (526 async) and 323 classes.
 
 | Metric | Count |
 |--------|-------|
-| Total nodes | 2367 |
-| Total edges | 1428 |
-| Python modules | 90 |
-| Functions | 1329 (526 async) |
-| Classes | 321 |
+| Total nodes | 2375 |
+| Total edges | 1434 |
+| Python modules | 91 |
+| Functions | 1334 (526 async) |
+| Classes | 323 |
 | Mcp Endpoints | 110 |
 | DB tables | 37 |
-| Python nodes | 1792 |
+| Python nodes | 1800 |
 | Sql nodes | 575 |
 
 ## Module Responsibility Map
@@ -29,7 +29,7 @@ This is a **Python MCP server** with 90 modules exposing **110 MCP endpoints** (
 
 | Module | Layer | Role | In / Out |
 |--------|-------|------|----------|
-| `agents_config` | Foundation | Agent names and human ids share one namespace (design D1). | 26 / 13 |
+| `agents_config` | Foundation | Agent names and human ids share one namespace (design D1). | 26 / 16 |
 | `approval` | Service | Parse a datetime value from various formats. | 14 / 2 |
 | `assurance` | Service | — | 0 / 0 |
 | `audit` | Foundation | Get the global audit service instance. | 59 / 6 |
@@ -99,6 +99,7 @@ This is a **Python MCP server** with 90 modules exposing **110 MCP endpoints** (
 | `policy_engine` | Foundation | Get the global policy engine based on configuration. | 24 / 22 |
 | `policy_sync` | Service | Return the singleton PolicySyncService instance. | 0 / 0 |
 | `port_allocator` | Service | Return the global ``PortAllocatorService`` singleton. | 9 / 1 |
+| `principle_pointers` | Service | Return the first existing principles directory in lookup order, or None. | 3 / 0 |
 | `profile_loader` | Service | Recursively merge *override* into a copy of *base*. | 3 / 0 |
 | `profiles` | Foundation | Get the global profiles service instance. | 12 / 7 |
 | `refresh_rpc_client` | Foundation | Shell out to ``affected_tests.py`` and parse the returned test list. | 6 / 0 |
@@ -141,10 +142,10 @@ This is a **Python MCP server** with 90 modules exposing **110 MCP endpoints** (
 │              notifications, notifications.base, notifications.gmail, notifications.notifier│
 │              notifications.relay, notifications.telegram, notifications.templates, notifications.webhook│
 │              openbao_identity, openspec_proposals_api, openspec_sources, policy_sync│
-│              port_allocator, profile_loader, review_publisher, review_queue│
-│              risk_scorer, session_grants, sse_log_redaction, status│
-│              sync_points, teams, trust_levels, watchdog│
-│              worktrees_view                      │
+│              port_allocator, principle_pointers, profile_loader, review_publisher│
+│              review_queue, risk_scorer, session_grants, sse_log_redaction│
+│              status, sync_points, teams, trust_levels│
+│              watchdog, worktrees_view            │
 │             ↓ imports ↓                          │
 │  FOUNDATION  agents_config, audit, code_search, code_search_runtime, config, db, event_bus, feature_registry, guardrails, handoffs, help_service, issue_service, locks, memory, merge_queue, merge_train, model_routing.api, policy_engine, profiles, refresh_rpc_client, telemetry, trust_resolution, vendor_registry, work_queue│
 └─────────────────────────────────────────────────┘
@@ -310,18 +311,18 @@ This is a **Python MCP server** with 90 modules exposing **110 MCP endpoints** (
 
 *Data source: [architecture.diagnostics.json](architecture.diagnostics.json)*
 
-**3390 findings** across 4 categories:
+**3405 findings** across 4 categories:
 
-### Orphan — 1520
+### Orphan — 1528
 
-1520 symbols are unreachable from any entrypoint — may be dead code or missing wiring.
+1528 symbols are unreachable from any entrypoint — may be dead code or missing wiring.
 
 - '__init__' is unreachable from any entrypoint or test
 - 'agents_config' is unreachable from any entrypoint or test
 - '_ci' is unreachable from any entrypoint or test
 - 'PollConfig' is unreachable from any entrypoint or test
 - 'ModeConfig' is unreachable from any entrypoint or test
-- ... and 1515 more
+- ... and 1523 more
 
 ### Reachability — 110
 
@@ -336,16 +337,16 @@ Breakdown: 102 info, 8 warning.
 - Entrypoint 'release_locks_by_agent' has downstream dependencies but none touch a DB or produce side effects
 - ... and 105 more
 
-### Test Coverage — 1650
+### Test Coverage — 1657
 
-1650 functions lack test references — consider adding tests for critical paths.
+1657 functions lack test references — consider adding tests for critical paths.
 
 - Function '_ci' has no corresponding test references
 - Function 'PollConfig' has no corresponding test references
 - Function 'ModeConfig' has no corresponding test references
 - Function 'CliConfig' has no corresponding test references
 - Function 'SdkConfig' has no corresponding test references
-- ... and 1645 more
+- ... and 1652 more
 
 ### Disconnected Flow (expected) — 110
 
@@ -362,7 +363,7 @@ Breakdown: 102 info, 8 warning.
 
 *Data sources: [high_impact_nodes.json](high_impact_nodes.json), [parallel_zones.json](parallel_zones.json)*
 
-146 nodes with >= 5 transitive dependents. Changes to these ripple through the codebase — test thoroughly.
+151 nodes with >= 5 transitive dependents. Changes to these ripple through the codebase — test thoroughly.
 
 | Node | Dependents | Risk |
 |------|------------|------|
@@ -396,7 +397,7 @@ Breakdown: 102 info, 8 warning.
 | `coordination_cli._run` | 26 | Critical — affects 26 downstream functions (modules: coordination_cli) |
 | `agents_config.get_agents_config` | 23 | Critical — affects 23 downstream functions (9 modules affected) |
 | `code_search_authorization` | 21 | Critical — affects 21 downstream functions (18 modules affected) |
-| ... | | 116 more |
+| ... | | 121 more |
 
 ## Code Health Indicators
 
@@ -406,8 +407,8 @@ Breakdown: 102 info, 8 warning.
 
 | Indicator | Value |
 |-----------|-------|
-| Async ratio | 526/1329 (40%) |
-| Docstring coverage | 856/1329 (64%) |
+| Async ratio | 526/1334 (39%) |
+| Docstring coverage | 860/1334 (64%) |
 | Dead code candidates | 625 |
 
 ### Hot Functions
@@ -499,14 +500,14 @@ Functions called by the most other functions — changes here have wide blast ra
 
 *Data source: [parallel_zones.json](parallel_zones.json)*
 
-**1504 independent groups** identified. The largest interconnected group has 645 modules; 1861 modules are leaf nodes (safe to modify in isolation).
+**1507 independent groups** identified. The largest interconnected group has 650 modules; 1864 modules are leaf nodes (safe to modify in isolation).
 
-**58 high-impact modules** act as coupling points — parallel changes touching these need coordination.
+**63 high-impact modules** act as coupling points — parallel changes touching these need coordination.
 
 ### Interconnected Groups
 
-**Group 0** (645 members spanning 61 modules): `agents_config`, `approval`, `audit`, `audit_triage`, `axi_output`, `cloudflare_access`, `code_search`, `code_search_runtime`
-  ... and 53 more modules
+**Group 0** (650 members spanning 62 modules): `agents_config`, `approval`, `audit`, `audit_triage`, `axi_output`, `cloudflare_access`, `code_search`, `code_search_runtime`
+  ... and 54 more modules
 
 **Group 1** (69 members spanning 63 modules): `agents_config`, `approval`, `audit`, `audit_triage`, `axi_output`, `cloudflare_access`, `code_search`, `code_search_authorization`
   ... and 55 more modules
@@ -527,9 +528,9 @@ Functions called by the most other functions — changes here have wide blast ra
 
 **Group 9** (6 members spanning 1 modules): `docker_manager`
 
-### Leaf Modules (1861)
+### Leaf Modules (1864)
 
-1861 modules have no dependents — changes are fully isolated. 1468 of the 1504 groups are singletons.
+1864 modules have no dependents — changes are fully isolated. 1471 of the 1507 groups are singletons.
 
 ## Architecture Diagrams
 
@@ -539,7 +540,7 @@ Functions called by the most other functions — changes here have wide blast ra
 
 ```mermaid
 flowchart TB
-    Backend["Backend (1792 nodes)"]
+    Backend["Backend (1800 nodes)"]
     Database["Database (575 nodes)"]
 ```
 
@@ -618,6 +619,7 @@ flowchart TB
     policy_engine["policy_engine (36 symbols)"]
     policy_sync["policy_sync (17 symbols)"]
     port_allocator["port_allocator (12 symbols)"]
+    principle_pointers["principle_pointers (8 symbols)"]
     profile_loader["profile_loader (14 symbols)"]
     profiles["profiles (15 symbols)"]
     refresh_rpc_client["refresh_rpc_client (12 symbols)"]
@@ -643,6 +645,7 @@ flowchart TB
     agents_config -->|"call"| db
     agents_config -->|"call"| isolation_contract
     agents_config -->|"call, import"| model_routing__api
+    agents_config -->|"call"| principle_pointers
     agents_config -->|"call"| profile_loader
     agents_config -->|"call"| profiles
     agents_config -->|"call"| teams

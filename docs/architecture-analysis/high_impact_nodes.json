@@ -1,7 +1,7 @@
 {
-  "generated_at": "2026-11-28T17:30:05+00:00",
+  "generated_at": "2026-12-15T04:03:53+00:00",
   "threshold": 5,
-  "total_high_impact": 146,
+  "total_high_impact": 151,
   "high_impact_nodes": [
     {
       "id": "py:config.get_config",
@@ -184,6 +184,18 @@
       "dependent_count": 17
     },
     {
+      "id": "py:principle_pointers._read_bar",
+      "dependent_count": 17
+    },
+    {
+      "id": "py:principle_pointers.principles_block",
+      "dependent_count": 17
+    },
+    {
+      "id": "py:principle_pointers.principles_dir",
+      "dependent_count": 17
+    },
+    {
       "id": "py:work_queue.get_work_queue_service",
       "dependent_count": 17
     },
@@ -193,6 +205,14 @@
     },
     {
       "id": "py:agents_config._validate_local_roster",
+      "dependent_count": 16
+    },
+    {
+      "id": "py:principle_pointers.principles_block_violation",
+      "dependent_count": 16
+    },
+    {
+      "id": "py:principle_pointers.resolve_principles",
       "dependent_count": 16
     },
     {

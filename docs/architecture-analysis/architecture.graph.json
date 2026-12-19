@@ -1,8 +1,8 @@
 {
   "snapshots": [
     {
-      "generated_at": "2026-11-28T17:30:05+00:00",
-      "git_sha": "3fb6ce67322aaab4a6f5c273833c7570bcc3863f",
+      "generated_at": "2026-12-15T04:03:53+00:00",
+      "git_sha": "9215b29ca5eb2370f38f28650bca10b091058e02",
       "tool_versions": {
         "graph_builder": "2.0.0"
       },
@@ -936,6 +936,19 @@
       "signatures": {}
     },
     {
+      "id": "py:principle_pointers",
+      "kind": "module",
+      "language": "python",
+      "name": "principle_pointers",
+      "file": "principle_pointers.py",
+      "span": {
+        "start": 1,
+        "end": 1
+      },
+      "tags": [],
+      "signatures": {}
+    },
+    {
       "id": "py:profile_loader",
       "kind": "module",
       "language": "python",
@@ -1189,8 +1202,8 @@
       "name": "PollConfig",
       "file": "agents_config.py",
       "span": {
-        "start": 715,
-        "end": 721
+        "start": 735,
+        "end": 741
       },
       "tags": [],
       "signatures": {}
@@ -1202,8 +1215,8 @@
       "name": "ModeConfig",
       "file": "agents_config.py",
       "span": {
-        "start": 725,
-        "end": 731
+        "start": 745,
+        "end": 751
       },
       "tags": [],
       "signatures": {}
@@ -1215,8 +1228,8 @@
       "name": "CliConfig",
       "file": "agents_config.py",
       "span": {
-        "start": 735,
-        "end": 758
+        "start": 755,
+        "end": 778
       },
       "tags": [],
       "signatures": {}
@@ -1228,8 +1241,8 @@
       "name": "SdkConfig",
       "file": "agents_config.py",
       "span": {
-        "start": 762,
-        "end": 775
+        "start": 782,
+        "end": 795
       },
       "tags": [],
       "signatures": {}
@@ -1241,8 +1254,8 @@
       "name": "AgentEntry",
       "file": "agents_config.py",
       "span": {
-        "start": 779,
-        "end": 799
+        "start": 799,
+        "end": 819
       },
       "tags": [],
       "signatures": {}
@@ -1254,8 +1267,8 @@
       "name": "HumanEntry",
       "file": "agents_config.py",
       "span": {
-        "start": 803,
-        "end": 816
+        "start": 823,
+        "end": 836
       },
       "tags": [],
       "signatures": {}
@@ -1267,8 +1280,8 @@
       "name": "EscalationConfig",
       "file": "agents_config.py",
       "span": {
-        "start": 824,
-        "end": 834
+        "start": 844,
+        "end": 854
       },
       "tags": [],
       "signatures": {}
@@ -1280,8 +1293,8 @@
       "name": "ArchetypeConfig",
       "file": "agents_config.py",
       "span": {
-        "start": 838,
-        "end": 851
+        "start": 858,
+        "end": 873
       },
       "tags": [],
       "signatures": {}
@@ -1293,8 +1306,8 @@
       "name": "PhaseMappingEntry",
       "file": "agents_config.py",
       "span": {
-        "start": 855,
-        "end": 865
+        "start": 877,
+        "end": 887
       },
       "tags": [],
       "signatures": {}
@@ -1306,8 +1319,8 @@
       "name": "ModelSpec",
       "file": "agents_config.py",
       "span": {
-        "start": 869,
-        "end": 879
+        "start": 891,
+        "end": 901
       },
       "tags": [],
       "signatures": {}
@@ -1319,8 +1332,8 @@
       "name": "ResolvedArchetype",
       "file": "agents_config.py",
       "span": {
-        "start": 883,
-        "end": 899
+        "start": 905,
+        "end": 921
       },
       "tags": [],
       "signatures": {}
@@ -1332,8 +1345,8 @@
       "name": "ProviderModelMappingError",
       "file": "agents_config.py",
       "span": {
-        "start": 902,
-        "end": 919
+        "start": 924,
+        "end": 941
       },
       "tags": [],
       "signatures": {}
@@ -1345,8 +1358,8 @@
       "name": "LocalRosterConfigError",
       "file": "agents_config.py",
       "span": {
-        "start": 922,
-        "end": 940
+        "start": 944,
+        "end": 962
       },
       "tags": [],
       "signatures": {}
@@ -1358,8 +1371,8 @@
       "name": "LocalProviderTrustBoundaryError",
       "file": "agents_config.py",
       "span": {
-        "start": 943,
-        "end": 961
+        "start": 965,
+        "end": 983
       },
       "tags": [],
       "signatures": {}
@@ -1371,8 +1384,8 @@
       "name": "DuplicateApiKeyError",
       "file": "agents_config.py",
       "span": {
-        "start": 1200,
-        "end": 1215
+        "start": 1222,
+        "end": 1237
       },
       "tags": [],
       "signatures": {}
@@ -1384,8 +1397,8 @@
       "name": "ProfileSyncError",
       "file": "agents_config.py",
       "span": {
-        "start": 1347,
-        "end": 1353
+        "start": 1369,
+        "end": 1375
       },
       "tags": [],
       "signatures": {}
@@ -1397,8 +1410,8 @@
       "name": "ProfileSyncResult",
       "file": "agents_config.py",
       "span": {
-        "start": 1357,
-        "end": 1383
+        "start": 1379,
+        "end": 1405
       },
       "tags": [],
       "signatures": {}
@@ -4901,6 +4914,32 @@
       "signatures": {}
     },
     {
+      "id": "py:principle_pointers.PrincipleLookupError",
+      "kind": "class",
+      "language": "python",
+      "name": "PrincipleLookupError",
+      "file": "principle_pointers.py",
+      "span": {
+        "start": 39,
+        "end": 40
+      },
+      "tags": [],
+      "signatures": {}
+    },
+    {
+      "id": "py:principle_pointers.PrinciplePointer",
+      "kind": "class",
+      "language": "python",
+      "name": "PrinciplePointer",
+      "file": "principle_pointers.py",
+      "span": {
+        "start": 44,
+        "end": 48
+      },
+      "tags": [],
+      "signatures": {}
+    },
+    {
       "id": "py:profiles.AgentProfile",
       "kind": "class",
       "language": "python",
@@ -5362,8 +5401,8 @@
       "name": "_ci",
       "file": "agents_config.py",
       "span": {
-        "start": 475,
-        "end": 476
+        "start": 495,
+        "end": 496
       },
       "tags": [
         "private"
@@ -5377,8 +5416,8 @@
       "name": "__init__",
       "file": "agents_config.py",
       "span": {
-        "start": 905,
-        "end": 919
+        "start": 927,
+        "end": 941
       },
       "tags": [
         "dunder"
@@ -5392,8 +5431,8 @@
       "name": "__init__",
       "file": "agents_config.py",
       "span": {
-        "start": 931,
-        "end": 940
+        "start": 953,
+        "end": 962
       },
       "tags": [
         "dunder"
@@ -5407,8 +5446,8 @@
       "name": "__init__",
       "file": "agents_config.py",
       "span": {
-        "start": 951,
-        "end": 961
+        "start": 973,
+        "end": 983
       },
       "tags": [
         "dunder"
@@ -5422,8 +5461,8 @@
       "name": "_default_agents_path",
       "file": "agents_config.py",
       "span": {
-        "start": 968,
-        "end": 969
+        "start": 990,
+        "end": 991
       },
       "tags": [
         "private"
@@ -5437,8 +5476,8 @@
       "name": "_default_secrets_path",
       "file": "agents_config.py",
       "span": {
-        "start": 972,
-        "end": 973
+        "start": 994,
+        "end": 995
       },
       "tags": [
         "private"
@@ -5452,8 +5491,8 @@
       "name": "_check_principal_namespace",
       "file": "agents_config.py",
       "span": {
-        "start": 976,
-        "end": 984
+        "start": 998,
+        "end": 1006
       },
       "tags": [
         "private",
@@ -5468,8 +5507,8 @@
       "name": "_check_probe_blocks",
       "file": "agents_config.py",
       "span": {
-        "start": 987,
-        "end": 1010
+        "start": 1009,
+        "end": 1032
       },
       "tags": [
         "private",
@@ -5484,8 +5523,8 @@
       "name": "load_human_principals",
       "file": "agents_config.py",
       "span": {
-        "start": 1013,
-        "end": 1041
+        "start": 1035,
+        "end": 1063
       },
       "tags": [
         "db_access"
@@ -5499,8 +5538,8 @@
       "name": "load_agents_config",
       "file": "agents_config.py",
       "span": {
-        "start": 1044,
-        "end": 1193
+        "start": 1066,
+        "end": 1215
       },
       "tags": [
         "db_access"
@@ -5514,8 +5553,8 @@
       "name": "_parse_mode",
       "file": "agents_config.py",
       "span": {
-        "start": 1122,
-        "end": 1141
+        "start": 1144,
+        "end": 1163
       },
       "tags": [
         "private",
@@ -5530,8 +5569,8 @@
       "name": "__init__",
       "file": "agents_config.py",
       "span": {
-        "start": 1208,
-        "end": 1215
+        "start": 1230,
+        "end": 1237
       },
       "tags": [
         "dunder"
@@ -5545,8 +5584,8 @@
       "name": "get_api_key_identities",
       "file": "agents_config.py",
       "span": {
-        "start": 1218,
-        "end": 1262
+        "start": 1240,
+        "end": 1284
       },
       "tags": [
         "db_access"
@@ -5560,8 +5599,8 @@
       "name": "mutations",
       "file": "agents_config.py",
       "span": {
-        "start": 1374,
-        "end": 1383
+        "start": 1396,
+        "end": 1405
       },
       "tags": [
         "property"
@@ -5575,8 +5614,8 @@
       "name": "derive_allowed_operations",
       "file": "agents_config.py",
       "span": {
-        "start": 1386,
-        "end": 1415
+        "start": 1408,
+        "end": 1437
       },
       "tags": [
         "db_access"
@@ -5590,8 +5629,8 @@
       "name": "_is_unique_violation",
       "file": "agents_config.py",
       "span": {
-        "start": 1427,
-        "end": 1443
+        "start": 1449,
+        "end": 1465
       },
       "tags": [
         "private"
@@ -5605,8 +5644,8 @@
       "name": "_registry_sync_timestamp",
       "file": "agents_config.py",
       "span": {
-        "start": 1446,
-        "end": 1459
+        "start": 1468,
+        "end": 1481
       },
       "tags": [
         "private"
@@ -5620,8 +5659,8 @@
       "name": "_desired_profile_row",
       "file": "agents_config.py",
       "span": {
-        "start": 1462,
-        "end": 1472
+        "start": 1484,
+        "end": 1494
       },
       "tags": [
         "private"
@@ -5635,8 +5674,8 @@
       "name": "_profile_drift",
       "file": "agents_config.py",
       "span": {
-        "start": 1475,
-        "end": 1490
+        "start": 1497,
+        "end": 1512
       },
       "tags": [
         "private",
@@ -5651,8 +5690,8 @@
       "name": "_emit_sync_audit",
       "file": "agents_config.py",
       "span": {
-        "start": 1493,
-        "end": 1535
+        "start": 1515,
+        "end": 1557
       },
       "tags": [
         "async",
@@ -5667,8 +5706,8 @@
       "name": "_sync_assignments",
       "file": "agents_config.py",
       "span": {
-        "start": 1538,
-        "end": 1721
+        "start": 1560,
+        "end": 1743
       },
       "tags": [
         "async",
@@ -5684,8 +5723,8 @@
       "name": "sync_profiles",
       "file": "agents_config.py",
       "span": {
-        "start": 1724,
-        "end": 1950
+        "start": 1746,
+        "end": 1972
       },
       "tags": [
         "async",
@@ -5700,8 +5739,8 @@
       "name": "get_mcp_env",
       "file": "agents_config.py",
       "span": {
-        "start": 1957,
-        "end": 1985
+        "start": 1979,
+        "end": 2007
       },
       "tags": [
         "db_access"
@@ -5715,8 +5754,8 @@
       "name": "get_agents_config",
       "file": "agents_config.py",
       "span": {
-        "start": 1995,
-        "end": 2008
+        "start": 2017,
+        "end": 2030
       },
       "tags": [],
       "signatures": {}
@@ -5728,8 +5767,8 @@
       "name": "get_agent_config",
       "file": "agents_config.py",
       "span": {
-        "start": 2011,
-        "end": 2016
+        "start": 2033,
+        "end": 2038
       },
       "tags": [],
       "signatures": {}
@@ -5741,8 +5780,8 @@
       "name": "reset_agents_config",
       "file": "agents_config.py",
       "span": {
-        "start": 2019,
-        "end": 2022
+        "start": 2041,
+        "end": 2044
       },
       "tags": [],
       "signatures": {}
@@ -5754,8 +5793,8 @@
       "name": "get_dispatch_configs",
       "file": "agents_config.py",
       "span": {
-        "start": 2029,
-        "end": 2105
+        "start": 2051,
+        "end": 2127
       },
       "tags": [],
       "signatures": {}
@@ -5767,8 +5806,8 @@
       "name": "get_agent_isolation",
       "file": "agents_config.py",
       "span": {
-        "start": 2112,
-        "end": 2132
+        "start": 2134,
+        "end": 2154
       },
       "tags": [
         "db_access"
@@ -5782,8 +5821,8 @@
       "name": "_default_archetypes_path",
       "file": "agents_config.py",
       "span": {
-        "start": 2139,
-        "end": 2140
+        "start": 2161,
+        "end": 2162
       },
       "tags": [
         "private"
@@ -5797,8 +5836,8 @@
       "name": "_as_positive_number",
       "file": "agents_config.py",
       "span": {
-        "start": 2143,
-        "end": 2147
+        "start": 2165,
+        "end": 2169
       },
       "tags": [
         "private"
@@ -5812,8 +5851,8 @@
       "name": "_validate_local_roster",
       "file": "agents_config.py",
       "span": {
-        "start": 2150,
-        "end": 2269
+        "start": 2172,
+        "end": 2291
       },
       "tags": [
         "private",
@@ -5828,8 +5867,8 @@
       "name": "_observe_archetypes_source",
       "file": "agents_config.py",
       "span": {
-        "start": 2272,
-        "end": 2282
+        "start": 2294,
+        "end": 2304
       },
       "tags": [
         "private"
@@ -5843,8 +5882,8 @@
       "name": "_parse_archetypes_file",
       "file": "agents_config.py",
       "span": {
-        "start": 2285,
-        "end": 2357
+        "start": 2307,
+        "end": 2390
       },
       "tags": [
         "private",
@@ -5859,8 +5898,8 @@
       "name": "load_archetypes_config",
       "file": "agents_config.py",
       "span": {
-        "start": 2360,
-        "end": 2423
+        "start": 2393,
+        "end": 2456
       },
       "tags": [],
       "signatures": {}
@@ -5872,8 +5911,8 @@
       "name": "get_archetype",
       "file": "agents_config.py",
       "span": {
-        "start": 2438,
-        "end": 2449
+        "start": 2471,
+        "end": 2482
       },
       "tags": [
         "db_access"
@@ -5887,8 +5926,8 @@
       "name": "get_phase_mapping",
       "file": "agents_config.py",
       "span": {
-        "start": 2452,
-        "end": 2459
+        "start": 2485,
+        "end": 2492
       },
       "tags": [],
       "signatures": {}
@@ -5900,8 +5939,8 @@
       "name": "reset_archetypes_config",
       "file": "agents_config.py",
       "span": {
-        "start": 2462,
-        "end": 2470
+        "start": 2495,
+        "end": 2503
       },
       "tags": [],
       "signatures": {}
@@ -5913,8 +5952,8 @@
       "name": "_served_local_roster",
       "file": "agents_config.py",
       "span": {
-        "start": 2473,
-        "end": 2499
+        "start": 2506,
+        "end": 2532
       },
       "tags": [
         "private",
@@ -5929,8 +5968,8 @@
       "name": "_with_served_local_roster",
       "file": "agents_config.py",
       "span": {
-        "start": 2502,
-        "end": 2513
+        "start": 2535,
+        "end": 2546
       },
       "tags": [
         "private"
@@ -5944,8 +5983,8 @@
       "name": "_normalize_provider_model_map",
       "file": "agents_config.py",
       "span": {
-        "start": 2516,
-        "end": 2543
+        "start": 2549,
+        "end": 2576
       },
       "tags": [
         "private",
@@ -5960,8 +5999,8 @@
       "name": "get_provider_model_map",
       "file": "agents_config.py",
       "span": {
-        "start": 2546,
-        "end": 2573
+        "start": 2579,
+        "end": 2606
       },
       "tags": [],
       "signatures": {}
@@ -5973,8 +6012,8 @@
       "name": "_tier_entry_to_spec",
       "file": "agents_config.py",
       "span": {
-        "start": 2576,
-        "end": 2588
+        "start": 2609,
+        "end": 2621
       },
       "tags": [
         "private",
@@ -5989,8 +6028,8 @@
       "name": "_best_defined_tier",
       "file": "agents_config.py",
       "span": {
-        "start": 2591,
-        "end": 2597
+        "start": 2624,
+        "end": 2630
       },
       "tags": [
         "private",
@@ -6005,8 +6044,8 @@
       "name": "resolve_provider_model_spec",
       "file": "agents_config.py",
       "span": {
-        "start": 2600,
-        "end": 2678
+        "start": 2633,
+        "end": 2711
       },
       "tags": [
         "db_access"
@@ -6020,8 +6059,8 @@
       "name": "resolve_provider_model",
       "file": "agents_config.py",
       "span": {
-        "start": 2681,
-        "end": 2694
+        "start": 2714,
+        "end": 2727
       },
       "tags": [],
       "signatures": {}
@@ -6033,8 +6072,8 @@
       "name": "compose_prompt",
       "file": "agents_config.py",
       "span": {
-        "start": 2701,
-        "end": 2710
+        "start": 2734,
+        "end": 2743
       },
       "tags": [],
       "signatures": {}
@@ -6046,8 +6085,8 @@
       "name": "_unique_dir_prefixes",
       "file": "agents_config.py",
       "span": {
-        "start": 2717,
-        "end": 2733
+        "start": 2750,
+        "end": 2766
       },
       "tags": [
         "private",
@@ -6062,8 +6101,8 @@
       "name": "resolve_model",
       "file": "agents_config.py",
       "span": {
-        "start": 2736,
-        "end": 2772
+        "start": 2769,
+        "end": 2805
       },
       "tags": [],
       "signatures": {}
@@ -6075,8 +6114,8 @@
       "name": "_resolve_model_spec",
       "file": "agents_config.py",
       "span": {
-        "start": 2775,
-        "end": 2837
+        "start": 2808,
+        "end": 2870
       },
       "tags": [
         "private",
@@ -6091,8 +6130,8 @@
       "name": "_finalize",
       "file": "agents_config.py",
       "span": {
-        "start": 2784,
-        "end": 2800
+        "start": 2817,
+        "end": 2833
       },
       "tags": [
         "private"
@@ -6106,8 +6145,8 @@
       "name": "_resolve_archetype_for_phase_static",
       "file": "agents_config.py",
       "span": {
-        "start": 2845,
-        "end": 2964
+        "start": 2878,
+        "end": 3007
       },
       "tags": [
         "private",
@@ -6122,8 +6161,8 @@
       "name": "_adaptive_routing_enabled",
       "file": "agents_config.py",
       "span": {
-        "start": 2967,
-        "end": 2973
+        "start": 3010,
+        "end": 3016
       },
       "tags": [
         "private",
@@ -6138,8 +6177,8 @@
       "name": "_adaptive_task_signals",
       "file": "agents_config.py",
       "span": {
-        "start": 2976,
-        "end": 2996
+        "start": 3019,
+        "end": 3039
       },
       "tags": [
         "private",
@@ -6154,8 +6193,8 @@
       "name": "_catalog_vendor_for_provider",
       "file": "agents_config.py",
       "span": {
-        "start": 2999,
-        "end": 3011
+        "start": 3042,
+        "end": 3054
       },
       "tags": [
         "private"
@@ -6169,8 +6208,8 @@
       "name": "_provider_for_catalog_vendor",
       "file": "agents_config.py",
       "span": {
-        "start": 3014,
-        "end": 3027
+        "start": 3057,
+        "end": 3070
       },
       "tags": [
         "private"
@@ -6184,8 +6223,8 @@
       "name": "_routed_provider",
       "file": "agents_config.py",
       "span": {
-        "start": 3030,
-        "end": 3047
+        "start": 3073,
+        "end": 3090
       },
       "tags": [
         "private",
@@ -6200,8 +6239,8 @@
       "name": "_static_incumbent",
       "file": "agents_config.py",
       "span": {
-        "start": 3050,
-        "end": 3055
+        "start": 3093,
+        "end": 3098
       },
       "tags": [
         "private"
@@ -6215,8 +6254,8 @@
       "name": "_bounded_adaptive_resolution",
       "file": "agents_config.py",
       "span": {
-        "start": 3058,
-        "end": 3101
+        "start": 3101,
+        "end": 3144
       },
       "tags": [
         "private",
@@ -6231,8 +6270,8 @@
       "name": "_call",
       "file": "agents_config.py",
       "span": {
-        "start": 3072,
-        "end": 3089
+        "start": 3115,
+        "end": 3132
       },
       "tags": [
         "private"
@@ -6246,8 +6285,8 @@
       "name": "resolve_archetype_for_phase",
       "file": "agents_config.py",
       "span": {
-        "start": 3104,
-        "end": 3159
+        "start": 3147,
+        "end": 3202
       },
       "tags": [
         "db_access"
@@ -22282,6 +22321,76 @@
       "signatures": {}
     },
     {
+      "id": "py:principle_pointers.principles_dir",
+      "kind": "function",
+      "language": "python",
+      "name": "principles_dir",
+      "file": "principle_pointers.py",
+      "span": {
+        "start": 51,
+        "end": 63
+      },
+      "tags": [
+        "db_access"
+      ],
+      "signatures": {}
+    },
+    {
+      "id": "py:principle_pointers._read_bar",
+      "kind": "function",
+      "language": "python",
+      "name": "_read_bar",
+      "file": "principle_pointers.py",
+      "span": {
+        "start": 66,
+        "end": 79
+      },
+      "tags": [
+        "private",
+        "db_access"
+      ],
+      "signatures": {}
+    },
+    {
+      "id": "py:principle_pointers.resolve_principles",
+      "kind": "function",
+      "language": "python",
+      "name": "resolve_principles",
+      "file": "principle_pointers.py",
+      "span": {
+        "start": 82,
+        "end": 108
+      },
+      "tags": [],
+      "signatures": {}
+    },
+    {
+      "id": "py:principle_pointers.principles_block",
+      "kind": "function",
+      "language": "python",
+      "name": "principles_block",
+      "file": "principle_pointers.py",
+      "span": {
+        "start": 111,
+        "end": 116
+      },
+      "tags": [],
+      "signatures": {}
+    },
+    {
+      "id": "py:principle_pointers.principles_block_violation",
+      "kind": "function",
+      "language": "python",
+      "name": "principles_block_violation",
+      "file": "principle_pointers.py",
+      "span": {
+        "start": 119,
+        "end": 127
+      },
+      "tags": [],
+      "signatures": {}
+    },
+    {
       "id": "py:profile_loader.deep_merge",
       "kind": "function",
       "language": "python",
@@ -34627,6 +34736,20 @@
       "evidence": "ast:call:_normalize_provider_model_map"
     },
     {
+      "from": "py:agents_config._parse_archetypes_file",
+      "to": "py:principle_pointers.resolve_principles",
+      "type": "call",
+      "confidence": "high",
+      "evidence": "ast:call:resolve_principles"
+    },
+    {
+      "from": "py:agents_config._parse_archetypes_file",
+      "to": "py:principle_pointers.principles_block_violation",
+      "type": "call",
+      "confidence": "high",
+      "evidence": "ast:call:principles_block_violation"
+    },
+    {
       "from": "py:agents_config.load_archetypes_config",
       "to": "py:agents_config._default_archetypes_path",
       "type": "call",
@@ -34786,6 +34909,13 @@
       "type": "call",
       "confidence": "high",
       "evidence": "ast:call:_resolve_model_spec"
+    },
+    {
+      "from": "py:agents_config._resolve_archetype_for_phase_static",
+      "to": "py:principle_pointers.principles_block",
+      "type": "call",
+      "confidence": "high",
+      "evidence": "ast:call:principles_block"
     },
     {
       "from": "py:agents_config._catalog_vendor_for_provider",
@@ -42073,6 +42203,27 @@
       "type": "call",
       "confidence": "high",
       "evidence": "ast:call:_compose_project_name"
+    },
+    {
+      "from": "py:principle_pointers.resolve_principles",
+      "to": "py:principle_pointers.principles_dir",
+      "type": "call",
+      "confidence": "high",
+      "evidence": "ast:call:principles_dir"
+    },
+    {
+      "from": "py:principle_pointers.resolve_principles",
+      "to": "py:principle_pointers._read_bar",
+      "type": "call",
+      "confidence": "high",
+      "evidence": "ast:call:_read_bar"
+    },
+    {
+      "from": "py:principle_pointers.principles_block_violation",
+      "to": "py:principle_pointers.principles_block",
+      "type": "call",
+      "confidence": "high",
+      "evidence": "ast:call:principles_block"
     },
     {
       "from": "py:profile_loader._load_secrets",

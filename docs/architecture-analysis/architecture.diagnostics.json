@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-11-28T17:30:05+00:00",
+  "generated_at": "2026-12-15T04:03:53+00:00",
   "scope": "full",
   "changed_files": [],
   "findings": [
@@ -1989,7 +1989,7 @@
       "message": "Function '_ci' has no corresponding test references",
       "node_id": "py:agents_config._ci",
       "file": "agents_config.py",
-      "line": 475,
+      "line": 495,
       "suggestion": "Add tests that reference '_ci' (e.g., test__ci or import it in a test file)"
     },
     {
@@ -1998,7 +1998,7 @@
       "message": "Function 'PollConfig' has no corresponding test references",
       "node_id": "py:agents_config.PollConfig",
       "file": "agents_config.py",
-      "line": 715,
+      "line": 735,
       "suggestion": "Add tests that reference 'PollConfig' (e.g., test_PollConfig or import it in a test file)"
     },
     {
@@ -2007,7 +2007,7 @@
       "message": "Function 'ModeConfig' has no corresponding test references",
       "node_id": "py:agents_config.ModeConfig",
       "file": "agents_config.py",
-      "line": 725,
+      "line": 745,
       "suggestion": "Add tests that reference 'ModeConfig' (e.g., test_ModeConfig or import it in a test file)"
     },
     {
@@ -2016,7 +2016,7 @@
       "message": "Function 'CliConfig' has no corresponding test references",
       "node_id": "py:agents_config.CliConfig",
       "file": "agents_config.py",
-      "line": 735,
+      "line": 755,
       "suggestion": "Add tests that reference 'CliConfig' (e.g., test_CliConfig or import it in a test file)"
     },
     {
@@ -2025,7 +2025,7 @@
       "message": "Function 'SdkConfig' has no corresponding test references",
       "node_id": "py:agents_config.SdkConfig",
       "file": "agents_config.py",
-      "line": 762,
+      "line": 782,
       "suggestion": "Add tests that reference 'SdkConfig' (e.g., test_SdkConfig or import it in a test file)"
     },
     {
@@ -2034,7 +2034,7 @@
       "message": "Function 'AgentEntry' has no corresponding test references",
       "node_id": "py:agents_config.AgentEntry",
       "file": "agents_config.py",
-      "line": 779,
+      "line": 799,
       "suggestion": "Add tests that reference 'AgentEntry' (e.g., test_AgentEntry or import it in a test file)"
     },
     {
@@ -2043,7 +2043,7 @@
       "message": "Function 'HumanEntry' has no corresponding test references",
       "node_id": "py:agents_config.HumanEntry",
       "file": "agents_config.py",
-      "line": 803,
+      "line": 823,
       "suggestion": "Add tests that reference 'HumanEntry' (e.g., test_HumanEntry or import it in a test file)"
     },
     {
@@ -2052,7 +2052,7 @@
       "message": "Function 'EscalationConfig' has no corresponding test references",
       "node_id": "py:agents_config.EscalationConfig",
       "file": "agents_config.py",
-      "line": 824,
+      "line": 844,
       "suggestion": "Add tests that reference 'EscalationConfig' (e.g., test_EscalationConfig or import it in a test file)"
     },
     {
@@ -2061,7 +2061,7 @@
       "message": "Function 'ArchetypeConfig' has no corresponding test references",
       "node_id": "py:agents_config.ArchetypeConfig",
       "file": "agents_config.py",
-      "line": 838,
+      "line": 858,
       "suggestion": "Add tests that reference 'ArchetypeConfig' (e.g., test_ArchetypeConfig or import it in a test file)"
     },
     {
@@ -2070,7 +2070,7 @@
       "message": "Function 'PhaseMappingEntry' has no corresponding test references",
       "node_id": "py:agents_config.PhaseMappingEntry",
       "file": "agents_config.py",
-      "line": 855,
+      "line": 877,
       "suggestion": "Add tests that reference 'PhaseMappingEntry' (e.g., test_PhaseMappingEntry or import it in a test file)"
     },
     {
@@ -2079,7 +2079,7 @@
       "message": "Function 'ModelSpec' has no corresponding test references",
       "node_id": "py:agents_config.ModelSpec",
       "file": "agents_config.py",
-      "line": 869,
+      "line": 891,
       "suggestion": "Add tests that reference 'ModelSpec' (e.g., test_ModelSpec or import it in a test file)"
     },
     {
@@ -2088,7 +2088,7 @@
       "message": "Function 'ResolvedArchetype' has no corresponding test references",
       "node_id": "py:agents_config.ResolvedArchetype",
       "file": "agents_config.py",
-      "line": 883,
+      "line": 905,
       "suggestion": "Add tests that reference 'ResolvedArchetype' (e.g., test_ResolvedArchetype or import it in a test file)"
     },
     {
@@ -2097,7 +2097,7 @@
       "message": "Function 'ProviderModelMappingError' has no corresponding test references",
       "node_id": "py:agents_config.ProviderModelMappingError",
       "file": "agents_config.py",
-      "line": 902,
+      "line": 924,
       "suggestion": "Add tests that reference 'ProviderModelMappingError' (e.g., test_ProviderModelMappingError or import it in a test file)"
     },
     {
@@ -2106,7 +2106,7 @@
       "message": "Function '__init__' has no corresponding test references",
       "node_id": "py:agents_config.ProviderModelMappingError.__init__",
       "file": "agents_config.py",
-      "line": 905,
+      "line": 927,
       "suggestion": "Add tests that reference '__init__' (e.g., test___init__ or import it in a test file)"
     },
     {
@@ -2115,7 +2115,7 @@
       "message": "Function 'LocalRosterConfigError' has no corresponding test references",
       "node_id": "py:agents_config.LocalRosterConfigError",
       "file": "agents_config.py",
-      "line": 922,
+      "line": 944,
       "suggestion": "Add tests that reference 'LocalRosterConfigError' (e.g., test_LocalRosterConfigError or import it in a test file)"
     },
     {
@@ -2124,7 +2124,7 @@
       "message": "Function '__init__' has no corresponding test references",
       "node_id": "py:agents_config.LocalRosterConfigError.__init__",
       "file": "agents_config.py",
-      "line": 931,
+      "line": 953,
       "suggestion": "Add tests that reference '__init__' (e.g., test___init__ or import it in a test file)"
     },
     {
@@ -2133,7 +2133,7 @@
       "message": "Function 'LocalProviderTrustBoundaryError' has no corresponding test references",
       "node_id": "py:agents_config.LocalProviderTrustBoundaryError",
       "file": "agents_config.py",
-      "line": 943,
+      "line": 965,
       "suggestion": "Add tests that reference 'LocalProviderTrustBoundaryError' (e.g., test_LocalProviderTrustBoundaryError or import it in a test file)"
     },
     {
@@ -2142,7 +2142,7 @@
       "message": "Function '__init__' has no corresponding test references",
       "node_id": "py:agents_config.LocalProviderTrustBoundaryError.__init__",
       "file": "agents_config.py",
-      "line": 951,
+      "line": 973,
       "suggestion": "Add tests that reference '__init__' (e.g., test___init__ or import it in a test file)"
     },
     {
@@ -2151,7 +2151,7 @@
       "message": "Function '_default_agents_path' has no corresponding test references",
       "node_id": "py:agents_config._default_agents_path",
       "file": "agents_config.py",
-      "line": 968,
+      "line": 990,
       "suggestion": "Add tests that reference '_default_agents_path' (e.g., test__default_agents_path or import it in a test file)"
     },
     {
@@ -2160,7 +2160,7 @@
       "message": "Function '_default_secrets_path' has no corresponding test references",
       "node_id": "py:agents_config._default_secrets_path",
       "file": "agents_config.py",
-      "line": 972,
+      "line": 994,
       "suggestion": "Add tests that reference '_default_secrets_path' (e.g., test__default_secrets_path or import it in a test file)"
     },
     {
@@ -2169,7 +2169,7 @@
       "message": "Function '_check_principal_namespace' has no corresponding test references",
       "node_id": "py:agents_config._check_principal_namespace",
       "file": "agents_config.py",
-      "line": 976,
+      "line": 998,
       "suggestion": "Add tests that reference '_check_principal_namespace' (e.g., test__check_principal_namespace or import it in a test file)"
     },
     {
@@ -2178,7 +2178,7 @@
       "message": "Function '_check_probe_blocks' has no corresponding test references",
       "node_id": "py:agents_config._check_probe_blocks",
       "file": "agents_config.py",
-      "line": 987,
+      "line": 1009,
       "suggestion": "Add tests that reference '_check_probe_blocks' (e.g., test__check_probe_blocks or import it in a test file)"
     },
     {
@@ -2187,7 +2187,7 @@
       "message": "Function 'load_human_principals' has no corresponding test references",
       "node_id": "py:agents_config.load_human_principals",
       "file": "agents_config.py",
-      "line": 1013,
+      "line": 1035,
       "suggestion": "Add tests that reference 'load_human_principals' (e.g., test_load_human_principals or import it in a test file)"
     },
     {
@@ -2196,7 +2196,7 @@
       "message": "Function 'load_agents_config' has no corresponding test references",
       "node_id": "py:agents_config.load_agents_config",
       "file": "agents_config.py",
-      "line": 1044,
+      "line": 1066,
       "suggestion": "Add tests that reference 'load_agents_config' (e.g., test_load_agents_config or import it in a test file)"
     },
     {
@@ -2205,7 +2205,7 @@
       "message": "Function '_parse_mode' has no corresponding test references",
       "node_id": "py:agents_config.load_agents_config._parse_mode",
       "file": "agents_config.py",
-      "line": 1122,
+      "line": 1144,
       "suggestion": "Add tests that reference '_parse_mode' (e.g., test__parse_mode or import it in a test file)"
     },
     {
@@ -2214,7 +2214,7 @@
       "message": "Function 'DuplicateApiKeyError' has no corresponding test references",
       "node_id": "py:agents_config.DuplicateApiKeyError",
       "file": "agents_config.py",
-      "line": 1200,
+      "line": 1222,
       "suggestion": "Add tests that reference 'DuplicateApiKeyError' (e.g., test_DuplicateApiKeyError or import it in a test file)"
     },
     {
@@ -2223,7 +2223,7 @@
       "message": "Function '__init__' has no corresponding test references",
       "node_id": "py:agents_config.DuplicateApiKeyError.__init__",
       "file": "agents_config.py",
-      "line": 1208,
+      "line": 1230,
       "suggestion": "Add tests that reference '__init__' (e.g., test___init__ or import it in a test file)"
     },
     {
@@ -2232,7 +2232,7 @@
       "message": "Function 'get_api_key_identities' has no corresponding test references",
       "node_id": "py:agents_config.get_api_key_identities",
       "file": "agents_config.py",
-      "line": 1218,
+      "line": 1240,
       "suggestion": "Add tests that reference 'get_api_key_identities' (e.g., test_get_api_key_identities or import it in a test file)"
     },
     {
@@ -2241,7 +2241,7 @@
       "message": "Function 'ProfileSyncError' has no corresponding test references",
       "node_id": "py:agents_config.ProfileSyncError",
       "file": "agents_config.py",
-      "line": 1347,
+      "line": 1369,
       "suggestion": "Add tests that reference 'ProfileSyncError' (e.g., test_ProfileSyncError or import it in a test file)"
     },
     {
@@ -2250,7 +2250,7 @@
       "message": "Function 'ProfileSyncResult' has no corresponding test references",
       "node_id": "py:agents_config.ProfileSyncResult",
       "file": "agents_config.py",
-      "line": 1357,
+      "line": 1379,
       "suggestion": "Add tests that reference 'ProfileSyncResult' (e.g., test_ProfileSyncResult or import it in a test file)"
     },
     {
@@ -2259,7 +2259,7 @@
       "message": "Function 'mutations' has no corresponding test references",
       "node_id": "py:agents_config.ProfileSyncResult.mutations",
       "file": "agents_config.py",
-      "line": 1374,
+      "line": 1396,
       "suggestion": "Add tests that reference 'mutations' (e.g., test_mutations or import it in a test file)"
     },
     {
@@ -2268,7 +2268,7 @@
       "message": "Function 'derive_allowed_operations' has no corresponding test references",
       "node_id": "py:agents_config.derive_allowed_operations",
       "file": "agents_config.py",
-      "line": 1386,
+      "line": 1408,
       "suggestion": "Add tests that reference 'derive_allowed_operations' (e.g., test_derive_allowed_operations or import it in a test file)"
     },
     {
@@ -2277,7 +2277,7 @@
       "message": "Function '_is_unique_violation' has no corresponding test references",
       "node_id": "py:agents_config._is_unique_violation",
       "file": "agents_config.py",
-      "line": 1427,
+      "line": 1449,
       "suggestion": "Add tests that reference '_is_unique_violation' (e.g., test__is_unique_violation or import it in a test file)"
     },
     {
@@ -2286,7 +2286,7 @@
       "message": "Function '_registry_sync_timestamp' has no corresponding test references",
       "node_id": "py:agents_config._registry_sync_timestamp",
       "file": "agents_config.py",
-      "line": 1446,
+      "line": 1468,
       "suggestion": "Add tests that reference '_registry_sync_timestamp' (e.g., test__registry_sync_timestamp or import it in a test file)"
     },
     {
@@ -2295,7 +2295,7 @@
       "message": "Function '_desired_profile_row' has no corresponding test references",
       "node_id": "py:agents_config._desired_profile_row",
       "file": "agents_config.py",
-      "line": 1462,
+      "line": 1484,
       "suggestion": "Add tests that reference '_desired_profile_row' (e.g., test__desired_profile_row or import it in a test file)"
     },
     {
@@ -2304,7 +2304,7 @@
       "message": "Function '_profile_drift' has no corresponding test references",
       "node_id": "py:agents_config._profile_drift",
       "file": "agents_config.py",
-      "line": 1475,
+      "line": 1497,
       "suggestion": "Add tests that reference '_profile_drift' (e.g., test__profile_drift or import it in a test file)"
     },
     {
@@ -2313,7 +2313,7 @@
       "message": "Function '_emit_sync_audit' has no corresponding test references",
       "node_id": "py:agents_config._emit_sync_audit",
       "file": "agents_config.py",
-      "line": 1493,
+      "line": 1515,
       "suggestion": "Add tests that reference '_emit_sync_audit' (e.g., test__emit_sync_audit or import it in a test file)"
     },
     {
@@ -2322,7 +2322,7 @@
       "message": "Function '_sync_assignments' has no corresponding test references",
       "node_id": "py:agents_config._sync_assignments",
       "file": "agents_config.py",
-      "line": 1538,
+      "line": 1560,
       "suggestion": "Add tests that reference '_sync_assignments' (e.g., test__sync_assignments or import it in a test file)"
     },
     {
@@ -2331,7 +2331,7 @@
       "message": "Function 'sync_profiles' has no corresponding test references",
       "node_id": "py:agents_config.sync_profiles",
       "file": "agents_config.py",
-      "line": 1724,
+      "line": 1746,
       "suggestion": "Add tests that reference 'sync_profiles' (e.g., test_sync_profiles or import it in a test file)"
     },
     {
@@ -2340,7 +2340,7 @@
       "message": "Function 'get_mcp_env' has no corresponding test references",
       "node_id": "py:agents_config.get_mcp_env",
       "file": "agents_config.py",
-      "line": 1957,
+      "line": 1979,
       "suggestion": "Add tests that reference 'get_mcp_env' (e.g., test_get_mcp_env or import it in a test file)"
     },
     {
@@ -2349,7 +2349,7 @@
       "message": "Function 'get_agents_config' has no corresponding test references",
       "node_id": "py:agents_config.get_agents_config",
       "file": "agents_config.py",
-      "line": 1995,
+      "line": 2017,
       "suggestion": "Add tests that reference 'get_agents_config' (e.g., test_get_agents_config or import it in a test file)"
     },
     {
@@ -2358,7 +2358,7 @@
       "message": "Function 'get_agent_config' has no corresponding test references",
       "node_id": "py:agents_config.get_agent_config",
       "file": "agents_config.py",
-      "line": 2011,
+      "line": 2033,
       "suggestion": "Add tests that reference 'get_agent_config' (e.g., test_get_agent_config or import it in a test file)"
     },
     {
@@ -2367,7 +2367,7 @@
       "message": "Function 'reset_agents_config' has no corresponding test references",
       "node_id": "py:agents_config.reset_agents_config",
       "file": "agents_config.py",
-      "line": 2019,
+      "line": 2041,
       "suggestion": "Add tests that reference 'reset_agents_config' (e.g., test_reset_agents_config or import it in a test file)"
     },
     {
@@ -2376,7 +2376,7 @@
       "message": "Function 'get_dispatch_configs' has no corresponding test references",
       "node_id": "py:agents_config.get_dispatch_configs",
       "file": "agents_config.py",
-      "line": 2029,
+      "line": 2051,
       "suggestion": "Add tests that reference 'get_dispatch_configs' (e.g., test_get_dispatch_configs or import it in a test file)"
     },
     {
@@ -2385,7 +2385,7 @@
       "message": "Function 'get_agent_isolation' has no corresponding test references",
       "node_id": "py:agents_config.get_agent_isolation",
       "file": "agents_config.py",
-      "line": 2112,
+      "line": 2134,
       "suggestion": "Add tests that reference 'get_agent_isolation' (e.g., test_get_agent_isolation or import it in a test file)"
     },
     {
@@ -2394,7 +2394,7 @@
       "message": "Function '_default_archetypes_path' has no corresponding test references",
       "node_id": "py:agents_config._default_archetypes_path",
       "file": "agents_config.py",
-      "line": 2139,
+      "line": 2161,
       "suggestion": "Add tests that reference '_default_archetypes_path' (e.g., test__default_archetypes_path or import it in a test file)"
     },
     {
@@ -2403,7 +2403,7 @@
       "message": "Function '_as_positive_number' has no corresponding test references",
       "node_id": "py:agents_config._as_positive_number",
       "file": "agents_config.py",
-      "line": 2143,
+      "line": 2165,
       "suggestion": "Add tests that reference '_as_positive_number' (e.g., test__as_positive_number or import it in a test file)"
     },
     {
@@ -2412,7 +2412,7 @@
       "message": "Function '_validate_local_roster' has no corresponding test references",
       "node_id": "py:agents_config._validate_local_roster",
       "file": "agents_config.py",
-      "line": 2150,
+      "line": 2172,
       "suggestion": "Add tests that reference '_validate_local_roster' (e.g., test__validate_local_roster or import it in a test file)"
     },
     {
@@ -2421,7 +2421,7 @@
       "message": "Function '_observe_archetypes_source' has no corresponding test references",
       "node_id": "py:agents_config._observe_archetypes_source",
       "file": "agents_config.py",
-      "line": 2272,
+      "line": 2294,
       "suggestion": "Add tests that reference '_observe_archetypes_source' (e.g., test__observe_archetypes_source or import it in a test file)"
     },
     {
@@ -2430,7 +2430,7 @@
       "message": "Function '_parse_archetypes_file' has no corresponding test references",
       "node_id": "py:agents_config._parse_archetypes_file",
       "file": "agents_config.py",
-      "line": 2285,
+      "line": 2307,
       "suggestion": "Add tests that reference '_parse_archetypes_file' (e.g., test__parse_archetypes_file or import it in a test file)"
     },
     {
@@ -2439,7 +2439,7 @@
       "message": "Function 'load_archetypes_config' has no corresponding test references",
       "node_id": "py:agents_config.load_archetypes_config",
       "file": "agents_config.py",
-      "line": 2360,
+      "line": 2393,
       "suggestion": "Add tests that reference 'load_archetypes_config' (e.g., test_load_archetypes_config or import it in a test file)"
     },
     {
@@ -2448,7 +2448,7 @@
       "message": "Function 'get_archetype' has no corresponding test references",
       "node_id": "py:agents_config.get_archetype",
       "file": "agents_config.py",
-      "line": 2438,
+      "line": 2471,
       "suggestion": "Add tests that reference 'get_archetype' (e.g., test_get_archetype or import it in a test file)"
     },
     {
@@ -2457,7 +2457,7 @@
       "message": "Function 'get_phase_mapping' has no corresponding test references",
       "node_id": "py:agents_config.get_phase_mapping",
       "file": "agents_config.py",
-      "line": 2452,
+      "line": 2485,
       "suggestion": "Add tests that reference 'get_phase_mapping' (e.g., test_get_phase_mapping or import it in a test file)"
     },
     {
@@ -2466,7 +2466,7 @@
       "message": "Function 'reset_archetypes_config' has no corresponding test references",
       "node_id": "py:agents_config.reset_archetypes_config",
       "file": "agents_config.py",
-      "line": 2462,
+      "line": 2495,
       "suggestion": "Add tests that reference 'reset_archetypes_config' (e.g., test_reset_archetypes_config or import it in a test file)"
     },
     {
@@ -2475,7 +2475,7 @@
       "message": "Function '_served_local_roster' has no corresponding test references",
       "node_id": "py:agents_config._served_local_roster",
       "file": "agents_config.py",
-      "line": 2473,
+      "line": 2506,
       "suggestion": "Add tests that reference '_served_local_roster' (e.g., test__served_local_roster or import it in a test file)"
     },
     {
@@ -2484,7 +2484,7 @@
       "message": "Function '_with_served_local_roster' has no corresponding test references",
       "node_id": "py:agents_config._with_served_local_roster",
       "file": "agents_config.py",
-      "line": 2502,
+      "line": 2535,
       "suggestion": "Add tests that reference '_with_served_local_roster' (e.g., test__with_served_local_roster or import it in a test file)"
     },
     {
@@ -2493,7 +2493,7 @@
       "message": "Function '_normalize_provider_model_map' has no corresponding test references",
       "node_id": "py:agents_config._normalize_provider_model_map",
       "file": "agents_config.py",
-      "line": 2516,
+      "line": 2549,
       "suggestion": "Add tests that reference '_normalize_provider_model_map' (e.g., test__normalize_provider_model_map or import it in a test file)"
     },
     {
@@ -2502,7 +2502,7 @@
       "message": "Function 'get_provider_model_map' has no corresponding test references",
       "node_id": "py:agents_config.get_provider_model_map",
       "file": "agents_config.py",
-      "line": 2546,
+      "line": 2579,
       "suggestion": "Add tests that reference 'get_provider_model_map' (e.g., test_get_provider_model_map or import it in a test file)"
     },
     {
@@ -2511,7 +2511,7 @@
       "message": "Function '_tier_entry_to_spec' has no corresponding test references",
       "node_id": "py:agents_config._tier_entry_to_spec",
       "file": "agents_config.py",
-      "line": 2576,
+      "line": 2609,
       "suggestion": "Add tests that reference '_tier_entry_to_spec' (e.g., test__tier_entry_to_spec or import it in a test file)"
     },
     {
@@ -2520,7 +2520,7 @@
       "message": "Function '_best_defined_tier' has no corresponding test references",
       "node_id": "py:agents_config._best_defined_tier",
       "file": "agents_config.py",
-      "line": 2591,
+      "line": 2624,
       "suggestion": "Add tests that reference '_best_defined_tier' (e.g., test__best_defined_tier or import it in a test file)"
     },
     {
@@ -2529,7 +2529,7 @@
       "message": "Function 'resolve_provider_model_spec' has no corresponding test references",
       "node_id": "py:agents_config.resolve_provider_model_spec",
       "file": "agents_config.py",
-      "line": 2600,
+      "line": 2633,
       "suggestion": "Add tests that reference 'resolve_provider_model_spec' (e.g., test_resolve_provider_model_spec or import it in a test file)"
     },
     {
@@ -2538,7 +2538,7 @@
       "message": "Function 'resolve_provider_model' has no corresponding test references",
       "node_id": "py:agents_config.resolve_provider_model",
       "file": "agents_config.py",
-      "line": 2681,
+      "line": 2714,
       "suggestion": "Add tests that reference 'resolve_provider_model' (e.g., test_resolve_provider_model or import it in a test file)"
     },
     {
@@ -2547,7 +2547,7 @@
       "message": "Function 'compose_prompt' has no corresponding test references",
       "node_id": "py:agents_config.compose_prompt",
       "file": "agents_config.py",
-      "line": 2701,
+      "line": 2734,
       "suggestion": "Add tests that reference 'compose_prompt' (e.g., test_compose_prompt or import it in a test file)"
     },
     {
@@ -2556,7 +2556,7 @@
       "message": "Function '_unique_dir_prefixes' has no corresponding test references",
       "node_id": "py:agents_config._unique_dir_prefixes",
       "file": "agents_config.py",
-      "line": 2717,
+      "line": 2750,
       "suggestion": "Add tests that reference '_unique_dir_prefixes' (e.g., test__unique_dir_prefixes or import it in a test file)"
     },
     {
@@ -2565,7 +2565,7 @@
       "message": "Function 'resolve_model' has no corresponding test references",
       "node_id": "py:agents_config.resolve_model",
       "file": "agents_config.py",
-      "line": 2736,
+      "line": 2769,
       "suggestion": "Add tests that reference 'resolve_model' (e.g., test_resolve_model or import it in a test file)"
     },
     {
@@ -2574,7 +2574,7 @@
       "message": "Function '_resolve_model_spec' has no corresponding test references",
       "node_id": "py:agents_config._resolve_model_spec",
       "file": "agents_config.py",
-      "line": 2775,
+      "line": 2808,
       "suggestion": "Add tests that reference '_resolve_model_spec' (e.g., test__resolve_model_spec or import it in a test file)"
     },
     {
@@ -2583,7 +2583,7 @@
       "message": "Function '_finalize' has no corresponding test references",
       "node_id": "py:agents_config._resolve_model_spec._finalize",
       "file": "agents_config.py",
-      "line": 2784,
+      "line": 2817,
       "suggestion": "Add tests that reference '_finalize' (e.g., test__finalize or import it in a test file)"
     },
     {
@@ -2592,7 +2592,7 @@
       "message": "Function '_resolve_archetype_for_phase_static' has no corresponding test references",
       "node_id": "py:agents_config._resolve_archetype_for_phase_static",
       "file": "agents_config.py",
-      "line": 2845,
+      "line": 2878,
       "suggestion": "Add tests that reference '_resolve_archetype_for_phase_static' (e.g., test__resolve_archetype_for_phase_static or import it in a test file)"
     },
     {
@@ -2601,7 +2601,7 @@
       "message": "Function '_adaptive_routing_enabled' has no corresponding test references",
       "node_id": "py:agents_config._adaptive_routing_enabled",
       "file": "agents_config.py",
-      "line": 2967,
+      "line": 3010,
       "suggestion": "Add tests that reference '_adaptive_routing_enabled' (e.g., test__adaptive_routing_enabled or import it in a test file)"
     },
     {
@@ -2610,7 +2610,7 @@
       "message": "Function '_adaptive_task_signals' has no corresponding test references",
       "node_id": "py:agents_config._adaptive_task_signals",
       "file": "agents_config.py",
-      "line": 2976,
+      "line": 3019,
       "suggestion": "Add tests that reference '_adaptive_task_signals' (e.g., test__adaptive_task_signals or import it in a test file)"
     },
     {
@@ -2619,7 +2619,7 @@
       "message": "Function '_catalog_vendor_for_provider' has no corresponding test references",
       "node_id": "py:agents_config._catalog_vendor_for_provider",
       "file": "agents_config.py",
-      "line": 2999,
+      "line": 3042,
       "suggestion": "Add tests that reference '_catalog_vendor_for_provider' (e.g., test__catalog_vendor_for_provider or import it in a test file)"
     },
     {
@@ -2628,7 +2628,7 @@
       "message": "Function '_provider_for_catalog_vendor' has no corresponding test references",
       "node_id": "py:agents_config._provider_for_catalog_vendor",
       "file": "agents_config.py",
-      "line": 3014,
+      "line": 3057,
       "suggestion": "Add tests that reference '_provider_for_catalog_vendor' (e.g., test__provider_for_catalog_vendor or import it in a test file)"
     },
     {
@@ -2637,7 +2637,7 @@
       "message": "Function '_routed_provider' has no corresponding test references",
       "node_id": "py:agents_config._routed_provider",
       "file": "agents_config.py",
-      "line": 3030,
+      "line": 3073,
       "suggestion": "Add tests that reference '_routed_provider' (e.g., test__routed_provider or import it in a test file)"
     },
     {
@@ -2646,7 +2646,7 @@
       "message": "Function '_static_incumbent' has no corresponding test references",
       "node_id": "py:agents_config._static_incumbent",
       "file": "agents_config.py",
-      "line": 3050,
+      "line": 3093,
       "suggestion": "Add tests that reference '_static_incumbent' (e.g., test__static_incumbent or import it in a test file)"
     },
     {
@@ -2655,7 +2655,7 @@
       "message": "Function '_bounded_adaptive_resolution' has no corresponding test references",
       "node_id": "py:agents_config._bounded_adaptive_resolution",
       "file": "agents_config.py",
-      "line": 3058,
+      "line": 3101,
       "suggestion": "Add tests that reference '_bounded_adaptive_resolution' (e.g., test__bounded_adaptive_resolution or import it in a test file)"
     },
     {
@@ -2664,7 +2664,7 @@
       "message": "Function '_call' has no corresponding test references",
       "node_id": "py:agents_config._bounded_adaptive_resolution._call",
       "file": "agents_config.py",
-      "line": 3072,
+      "line": 3115,
       "suggestion": "Add tests that reference '_call' (e.g., test__call or import it in a test file)"
     },
     {
@@ -2673,7 +2673,7 @@
       "message": "Function 'resolve_archetype_for_phase' has no corresponding test references",
       "node_id": "py:agents_config.resolve_archetype_for_phase",
       "file": "agents_config.py",
-      "line": 3104,
+      "line": 3147,
       "suggestion": "Add tests that reference 'resolve_archetype_for_phase' (e.g., test_resolve_archetype_for_phase or import it in a test file)"
     },
     {
@@ -14739,6 +14739,69 @@
     {
       "severity": "warning",
       "category": "test_coverage",
+      "message": "Function 'PrincipleLookupError' has no corresponding test references",
+      "node_id": "py:principle_pointers.PrincipleLookupError",
+      "file": "principle_pointers.py",
+      "line": 39,
+      "suggestion": "Add tests that reference 'PrincipleLookupError' (e.g., test_PrincipleLookupError or import it in a test file)"
+    },
+    {
+      "severity": "warning",
+      "category": "test_coverage",
+      "message": "Function 'PrinciplePointer' has no corresponding test references",
+      "node_id": "py:principle_pointers.PrinciplePointer",
+      "file": "principle_pointers.py",
+      "line": 44,
+      "suggestion": "Add tests that reference 'PrinciplePointer' (e.g., test_PrinciplePointer or import it in a test file)"
+    },
+    {
+      "severity": "warning",
+      "category": "test_coverage",
+      "message": "Function 'principles_dir' has no corresponding test references",
+      "node_id": "py:principle_pointers.principles_dir",
+      "file": "principle_pointers.py",
+      "line": 51,
+      "suggestion": "Add tests that reference 'principles_dir' (e.g., test_principles_dir or import it in a test file)"
+    },
+    {
+      "severity": "warning",
+      "category": "test_coverage",
+      "message": "Function '_read_bar' has no corresponding test references",
+      "node_id": "py:principle_pointers._read_bar",
+      "file": "principle_pointers.py",
+      "line": 66,
+      "suggestion": "Add tests that reference '_read_bar' (e.g., test__read_bar or import it in a test file)"
+    },
+    {
+      "severity": "warning",
+      "category": "test_coverage",
+      "message": "Function 'resolve_principles' has no corresponding test references",
+      "node_id": "py:principle_pointers.resolve_principles",
+      "file": "principle_pointers.py",
+      "line": 82,
+      "suggestion": "Add tests that reference 'resolve_principles' (e.g., test_resolve_principles or import it in a test file)"
+    },
+    {
+      "severity": "warning",
+      "category": "test_coverage",
+      "message": "Function 'principles_block' has no corresponding test references",
+      "node_id": "py:principle_pointers.principles_block",
+      "file": "principle_pointers.py",
+      "line": 111,
+      "suggestion": "Add tests that reference 'principles_block' (e.g., test_principles_block or import it in a test file)"
+    },
+    {
+      "severity": "warning",
+      "category": "test_coverage",
+      "message": "Function 'principles_block_violation' has no corresponding test references",
+      "node_id": "py:principle_pointers.principles_block_violation",
+      "file": "principle_pointers.py",
+      "line": 119,
+      "suggestion": "Add tests that reference 'principles_block_violation' (e.g., test_principles_block_violation or import it in a test file)"
+    },
+    {
+      "severity": "warning",
+      "category": "test_coverage",
       "message": "Function 'deep_merge' has no corresponding test references",
       "node_id": "py:profile_loader.deep_merge",
       "file": "profile_loader.py",
@@ -16857,7 +16920,7 @@
       "message": "'_ci' is unreachable from any entrypoint or test",
       "node_id": "py:agents_config._ci",
       "file": "agents_config.py",
-      "line": 475,
+      "line": 495,
       "suggestion": "Remove the dead code or add an entrypoint/test that exercises it"
     },
     {
@@ -16866,7 +16929,7 @@
       "message": "'PollConfig' is unreachable from any entrypoint or test",
       "node_id": "py:agents_config.PollConfig",
       "file": "agents_config.py",
-      "line": 715,
+      "line": 735,
       "suggestion": "Remove the dead code or add an entrypoint/test that exercises it"
     },
     {
@@ -16875,7 +16938,7 @@
       "message": "'ModeConfig' is unreachable from any entrypoint or test",
       "node_id": "py:agents_config.ModeConfig",
       "file": "agents_config.py",
-      "line": 725,
+      "line": 745,
       "suggestion": "Remove the dead code or add an entrypoint/test that exercises it"
     },
     {
@@ -16884,7 +16947,7 @@
       "message": "'CliConfig' is unreachable from any entrypoint or test",
       "node_id": "py:agents_config.CliConfig",
       "file": "agents_config.py",
-      "line": 735,
+      "line": 755,
       "suggestion": "Remove the dead code or add an entrypoint/test that exercises it"
     },
     {
@@ -16893,7 +16956,7 @@
       "message": "'SdkConfig' is unreachable from any entrypoint or test",
       "node_id": "py:agents_config.SdkConfig",
       "file": "agents_config.py",
-      "line": 762,
+      "line": 782,
       "suggestion": "Remove the dead code or add an entrypoint/test that exercises it"
     },
     {
@@ -16902,7 +16965,7 @@
       "message": "'AgentEntry' is unreachable from any entrypoint or test",
       "node_id": "py:agents_config.AgentEntry",
       "file": "agents_config.py",
-      "line": 779,
+      "line": 799,
       "suggestion": "Remove the dead code or add an entrypoint/test that exercises it"
     },
     {
@@ -16911,7 +16974,7 @@
       "message": "'HumanEntry' is unreachable from any entrypoint or test",
       "node_id": "py:agents_config.HumanEntry",
       "file": "agents_config.py",
-      "line": 803,
+      "line": 823,
       "suggestion": "Remove the dead code or add an entrypoint/test that exercises it"
     },
     {
@@ -16920,7 +16983,7 @@
       "message": "'EscalationConfig' is unreachable from any entrypoint or test",
       "node_id": "py:agents_config.EscalationConfig",
       "file": "agents_config.py",
-      "line": 824,
+      "line": 844,
       "suggestion": "Remove the dead code or add an entrypoint/test that exercises it"
     },
     {
@@ -16929,7 +16992,7 @@
       "message": "'ArchetypeConfig' is unreachable from any entrypoint or test",
       "node_id": "py:agents_config.ArchetypeConfig",
       "file": "agents_config.py",
-      "line": 838,
+      "line": 858,
       "suggestion": "Remove the dead code or add an entrypoint/test that exercises it"
     },
     {
@@ -16938,7 +17001,7 @@
       "message": "'PhaseMappingEntry' is unreachable from any entrypoint or test",
       "node_id": "py:agents_config.PhaseMappingEntry",
       "file": "agents_config.py",
-      "line": 855,
+      "line": 877,
       "suggestion": "Remove the dead code or add an entrypoint/test that exercises it"
     },
     {
@@ -16947,7 +17010,7 @@
       "message": "'ModelSpec' is unreachable from any entrypoint or test",
       "node_id": "py:agents_config.ModelSpec",
       "file": "agents_config.py",
-      "line": 869,
+      "line": 891,
       "suggestion": "Remove the dead code or add an entrypoint/test that exercises it"
     },
     {
@@ -16956,7 +17019,7 @@
       "message": "'ResolvedArchetype' is unreachable from any entrypoint or test",
       "node_id": "py:agents_config.ResolvedArchetype",
       "file": "agents_config.py",
-      "line": 883,
+      "line": 905,
       "suggestion": "Remove the dead code or add an entrypoint/test that exercises it"
     },
     {
@@ -16965,7 +17028,7 @@
       "message": "'ProviderModelMappingError' is unreachable from any entrypoint or test",
       "node_id": "py:agents_config.ProviderModelMappingError",
       "file": "agents_config.py",
-      "line": 902,
+      "line": 924,
       "suggestion": "Remove the dead code or add an entrypoint/test that exercises it"
     },
     {
@@ -16974,7 +17037,7 @@
       "message": "'__init__' is unreachable from any entrypoint or test",
       "node_id": "py:agents_config.ProviderModelMappingError.__init__",
       "file": "agents_config.py",
-      "line": 905,
+      "line": 927,
       "suggestion": "Remove the dead code or add an entrypoint/test that exercises it"
     },
     {
@@ -16983,7 +17046,7 @@
       "message": "'LocalRosterConfigError' is unreachable from any entrypoint or test",
       "node_id": "py:agents_config.LocalRosterConfigError",
       "file": "agents_config.py",
-      "line": 922,
+      "line": 944,
       "suggestion": "Remove the dead code or add an entrypoint/test that exercises it"
     },
     {
@@ -16992,7 +17055,7 @@
       "message": "'__init__' is unreachable from any entrypoint or test",
       "node_id": "py:agents_config.LocalRosterConfigError.__init__",
       "file": "agents_config.py",
-      "line": 931,
+      "line": 953,
       "suggestion": "Remove the dead code or add an entrypoint/test that exercises it"
     },
     {
@@ -17001,7 +17064,7 @@
       "message": "'LocalProviderTrustBoundaryError' is unreachable from any entrypoint or test",
       "node_id": "py:agents_config.LocalProviderTrustBoundaryError",
       "file": "agents_config.py",
-      "line": 943,
+      "line": 965,
       "suggestion": "Remove the dead code or add an entrypoint/test that exercises it"
     },
     {
@@ -17010,7 +17073,7 @@
       "message": "'__init__' is unreachable from any entrypoint or test",
       "node_id": "py:agents_config.LocalProviderTrustBoundaryError.__init__",
       "file": "agents_config.py",
-      "line": 951,
+      "line": 973,
       "suggestion": "Remove the dead code or add an entrypoint/test that exercises it"
     },
     {
@@ -17019,7 +17082,7 @@
       "message": "'load_human_principals' is unreachable from any entrypoint or test",
       "node_id": "py:agents_config.load_human_principals",
       "file": "agents_config.py",
-      "line": 1013,
+      "line": 1035,
       "suggestion": "Remove the dead code or add an entrypoint/test that exercises it"
     },
     {
@@ -17028,7 +17091,7 @@
       "message": "'DuplicateApiKeyError' is unreachable from any entrypoint or test",
       "node_id": "py:agents_config.DuplicateApiKeyError",
       "file": "agents_config.py",
-      "line": 1200,
+      "line": 1222,
       "suggestion": "Remove the dead code or add an entrypoint/test that exercises it"
     },
     {
@@ -17037,7 +17100,7 @@
       "message": "'__init__' is unreachable from any entrypoint or test",
       "node_id": "py:agents_config.DuplicateApiKeyError.__init__",
       "file": "agents_config.py",
-      "line": 1208,
+      "line": 1230,
       "suggestion": "Remove the dead code or add an entrypoint/test that exercises it"
     },
     {
@@ -17046,7 +17109,7 @@
       "message": "'get_api_key_identities' is unreachable from any entrypoint or test",
       "node_id": "py:agents_config.get_api_key_identities",
       "file": "agents_config.py",
-      "line": 1218,
+      "line": 1240,
       "suggestion": "Remove the dead code or add an entrypoint/test that exercises it"
     },
     {
@@ -17055,7 +17118,7 @@
       "message": "'ProfileSyncError' is unreachable from any entrypoint or test",
       "node_id": "py:agents_config.ProfileSyncError",
       "file": "agents_config.py",
-      "line": 1347,
+      "line": 1369,
       "suggestion": "Remove the dead code or add an entrypoint/test that exercises it"
     },
     {
@@ -17064,7 +17127,7 @@
       "message": "'ProfileSyncResult' is unreachable from any entrypoint or test",
       "node_id": "py:agents_config.ProfileSyncResult",
       "file": "agents_config.py",
-      "line": 1357,
+      "line": 1379,
       "suggestion": "Remove the dead code or add an entrypoint/test that exercises it"
     },
     {
@@ -17073,7 +17136,7 @@
       "message": "'mutations' is unreachable from any entrypoint or test",
       "node_id": "py:agents_config.ProfileSyncResult.mutations",
       "file": "agents_config.py",
-      "line": 1374,
+      "line": 1396,
       "suggestion": "Remove the dead code or add an entrypoint/test that exercises it"
     },
     {
@@ -17082,7 +17145,7 @@
       "message": "'derive_allowed_operations' is unreachable from any entrypoint or test",
       "node_id": "py:agents_config.derive_allowed_operations",
       "file": "agents_config.py",
-      "line": 1386,
+      "line": 1408,
       "suggestion": "Remove the dead code or add an entrypoint/test that exercises it"
     },
     {
@@ -17091,7 +17154,7 @@
       "message": "'_is_unique_violation' is unreachable from any entrypoint or test",
       "node_id": "py:agents_config._is_unique_violation",
       "file": "agents_config.py",
-      "line": 1427,
+      "line": 1449,
       "suggestion": "Remove the dead code or add an entrypoint/test that exercises it"
     },
     {
@@ -17100,7 +17163,7 @@
       "message": "'_registry_sync_timestamp' is unreachable from any entrypoint or test",
       "node_id": "py:agents_config._registry_sync_timestamp",
       "file": "agents_config.py",
-      "line": 1446,
+      "line": 1468,
       "suggestion": "Remove the dead code or add an entrypoint/test that exercises it"
     },
     {
@@ -17109,7 +17172,7 @@
       "message": "'_desired_profile_row' is unreachable from any entrypoint or test",
       "node_id": "py:agents_config._desired_profile_row",
       "file": "agents_config.py",
-      "line": 1462,
+      "line": 1484,
       "suggestion": "Remove the dead code or add an entrypoint/test that exercises it"
     },
     {
@@ -17118,7 +17181,7 @@
       "message": "'_profile_drift' is unreachable from any entrypoint or test",
       "node_id": "py:agents_config._profile_drift",
       "file": "agents_config.py",
-      "line": 1475,
+      "line": 1497,
       "suggestion": "Remove the dead code or add an entrypoint/test that exercises it"
     },
     {
@@ -17127,7 +17190,7 @@
       "message": "'_emit_sync_audit' is unreachable from any entrypoint or test",
       "node_id": "py:agents_config._emit_sync_audit",
       "file": "agents_config.py",
-      "line": 1493,
+      "line": 1515,
       "suggestion": "Remove the dead code or add an entrypoint/test that exercises it"
     },
     {
@@ -17136,7 +17199,7 @@
       "message": "'_sync_assignments' is unreachable from any entrypoint or test",
       "node_id": "py:agents_config._sync_assignments",
       "file": "agents_config.py",
-      "line": 1538,
+      "line": 1560,
       "suggestion": "Remove the dead code or add an entrypoint/test that exercises it"
     },
     {
@@ -17145,7 +17208,7 @@
       "message": "'sync_profiles' is unreachable from any entrypoint or test",
       "node_id": "py:agents_config.sync_profiles",
       "file": "agents_config.py",
-      "line": 1724,
+      "line": 1746,
       "suggestion": "Remove the dead code or add an entrypoint/test that exercises it"
     },
     {
@@ -17154,7 +17217,7 @@
       "message": "'get_mcp_env' is unreachable from any entrypoint or test",
       "node_id": "py:agents_config.get_mcp_env",
       "file": "agents_config.py",
-      "line": 1957,
+      "line": 1979,
       "suggestion": "Remove the dead code or add an entrypoint/test that exercises it"
     },
     {
@@ -17163,7 +17226,7 @@
       "message": "'reset_agents_config' is unreachable from any entrypoint or test",
       "node_id": "py:agents_config.reset_agents_config",
       "file": "agents_config.py",
-      "line": 2019,
+      "line": 2041,
       "suggestion": "Remove the dead code or add an entrypoint/test that exercises it"
     },
     {
@@ -17172,7 +17235,7 @@
       "message": "'get_agent_isolation' is unreachable from any entrypoint or test",
       "node_id": "py:agents_config.get_agent_isolation",
       "file": "agents_config.py",
-      "line": 2112,
+      "line": 2134,
       "suggestion": "Remove the dead code or add an entrypoint/test that exercises it"
     },
     {
@@ -17181,7 +17244,7 @@
       "message": "'_default_archetypes_path' is unreachable from any entrypoint or test",
       "node_id": "py:agents_config._default_archetypes_path",
       "file": "agents_config.py",
-      "line": 2139,
+      "line": 2161,
       "suggestion": "Remove the dead code or add an entrypoint/test that exercises it"
     },
     {
@@ -17190,7 +17253,7 @@
       "message": "'_as_positive_number' is unreachable from any entrypoint or test",
       "node_id": "py:agents_config._as_positive_number",
       "file": "agents_config.py",
-      "line": 2143,
+      "line": 2165,
       "suggestion": "Remove the dead code or add an entrypoint/test that exercises it"
     },
     {
@@ -17199,7 +17262,7 @@
       "message": "'_validate_local_roster' is unreachable from any entrypoint or test",
       "node_id": "py:agents_config._validate_local_roster",
       "file": "agents_config.py",
-      "line": 2150,
+      "line": 2172,
       "suggestion": "Remove the dead code or add an entrypoint/test that exercises it"
     },
     {
@@ -17208,7 +17271,7 @@
       "message": "'_observe_archetypes_source' is unreachable from any entrypoint or test",
       "node_id": "py:agents_config._observe_archetypes_source",
       "file": "agents_config.py",
-      "line": 2272,
+      "line": 2294,
       "suggestion": "Remove the dead code or add an entrypoint/test that exercises it"
     },
     {
@@ -17217,7 +17280,7 @@
       "message": "'_parse_archetypes_file' is unreachable from any entrypoint or test",
       "node_id": "py:agents_config._parse_archetypes_file",
       "file": "agents_config.py",
-      "line": 2285,
+      "line": 2307,
       "suggestion": "Remove the dead code or add an entrypoint/test that exercises it"
     },
     {
@@ -17226,7 +17289,7 @@
       "message": "'load_archetypes_config' is unreachable from any entrypoint or test",
       "node_id": "py:agents_config.load_archetypes_config",
       "file": "agents_config.py",
-      "line": 2360,
+      "line": 2393,
       "suggestion": "Remove the dead code or add an entrypoint/test that exercises it"
     },
     {
@@ -17235,7 +17298,7 @@
       "message": "'get_archetype' is unreachable from any entrypoint or test",
       "node_id": "py:agents_config.get_archetype",
       "file": "agents_config.py",
-      "line": 2438,
+      "line": 2471,
       "suggestion": "Remove the dead code or add an entrypoint/test that exercises it"
     },
     {
@@ -17244,7 +17307,7 @@
       "message": "'get_phase_mapping' is unreachable from any entrypoint or test",
       "node_id": "py:agents_config.get_phase_mapping",
       "file": "agents_config.py",
-      "line": 2452,
+      "line": 2485,
       "suggestion": "Remove the dead code or add an entrypoint/test that exercises it"
     },
     {
@@ -17253,7 +17316,7 @@
       "message": "'reset_archetypes_config' is unreachable from any entrypoint or test",
       "node_id": "py:agents_config.reset_archetypes_config",
       "file": "agents_config.py",
-      "line": 2462,
+      "line": 2495,
       "suggestion": "Remove the dead code or add an entrypoint/test that exercises it"
     },
     {
@@ -17262,7 +17325,7 @@
       "message": "'_served_local_roster' is unreachable from any entrypoint or test",
       "node_id": "py:agents_config._served_local_roster",
       "file": "agents_config.py",
-      "line": 2473,
+      "line": 2506,
       "suggestion": "Remove the dead code or add an entrypoint/test that exercises it"
     },
     {
@@ -17271,7 +17334,7 @@
       "message": "'_with_served_local_roster' is unreachable from any entrypoint or test",
       "node_id": "py:agents_config._with_served_local_roster",
       "file": "agents_config.py",
-      "line": 2502,
+      "line": 2535,
       "suggestion": "Remove the dead code or add an entrypoint/test that exercises it"
     },
     {
@@ -17280,7 +17343,7 @@
       "message": "'_normalize_provider_model_map' is unreachable from any entrypoint or test",
       "node_id": "py:agents_config._normalize_provider_model_map",
       "file": "agents_config.py",
-      "line": 2516,
+      "line": 2549,
       "suggestion": "Remove the dead code or add an entrypoint/test that exercises it"
     },
     {
@@ -17289,7 +17352,7 @@
       "message": "'get_provider_model_map' is unreachable from any entrypoint or test",
       "node_id": "py:agents_config.get_provider_model_map",
       "file": "agents_config.py",
-      "line": 2546,
+      "line": 2579,
       "suggestion": "Remove the dead code or add an entrypoint/test that exercises it"
     },
     {
@@ -17298,7 +17361,7 @@
       "message": "'_tier_entry_to_spec' is unreachable from any entrypoint or test",
       "node_id": "py:agents_config._tier_entry_to_spec",
       "file": "agents_config.py",
-      "line": 2576,
+      "line": 2609,
       "suggestion": "Remove the dead code or add an entrypoint/test that exercises it"
     },
     {
@@ -17307,7 +17370,7 @@
       "message": "'_best_defined_tier' is unreachable from any entrypoint or test",
       "node_id": "py:agents_config._best_defined_tier",
       "file": "agents_config.py",
-      "line": 2591,
+      "line": 2624,
       "suggestion": "Remove the dead code or add an entrypoint/test that exercises it"
     },
     {
@@ -17316,7 +17379,7 @@
       "message": "'resolve_provider_model_spec' is unreachable from any entrypoint or test",
       "node_id": "py:agents_config.resolve_provider_model_spec",
       "file": "agents_config.py",
-      "line": 2600,
+      "line": 2633,
       "suggestion": "Remove the dead code or add an entrypoint/test that exercises it"
     },
     {
@@ -17325,7 +17388,7 @@
       "message": "'resolve_provider_model' is unreachable from any entrypoint or test",
       "node_id": "py:agents_config.resolve_provider_model",
       "file": "agents_config.py",
-      "line": 2681,
+      "line": 2714,
       "suggestion": "Remove the dead code or add an entrypoint/test that exercises it"
     },
     {
@@ -17334,7 +17397,7 @@
       "message": "'compose_prompt' is unreachable from any entrypoint or test",
       "node_id": "py:agents_config.compose_prompt",
       "file": "agents_config.py",
-      "line": 2701,
+      "line": 2734,
       "suggestion": "Remove the dead code or add an entrypoint/test that exercises it"
     },
     {
@@ -17343,7 +17406,7 @@
       "message": "'_unique_dir_prefixes' is unreachable from any entrypoint or test",
       "node_id": "py:agents_config._unique_dir_prefixes",
       "file": "agents_config.py",
-      "line": 2717,
+      "line": 2750,
       "suggestion": "Remove the dead code or add an entrypoint/test that exercises it"
     },
     {
@@ -17352,7 +17415,7 @@
       "message": "'resolve_model' is unreachable from any entrypoint or test",
       "node_id": "py:agents_config.resolve_model",
       "file": "agents_config.py",
-      "line": 2736,
+      "line": 2769,
       "suggestion": "Remove the dead code or add an entrypoint/test that exercises it"
     },
     {
@@ -17361,7 +17424,7 @@
       "message": "'_resolve_model_spec' is unreachable from any entrypoint or test",
       "node_id": "py:agents_config._resolve_model_spec",
       "file": "agents_config.py",
-      "line": 2775,
+      "line": 2808,
       "suggestion": "Remove the dead code or add an entrypoint/test that exercises it"
     },
     {
@@ -17370,7 +17433,7 @@
       "message": "'_finalize' is unreachable from any entrypoint or test",
       "node_id": "py:agents_config._resolve_model_spec._finalize",
       "file": "agents_config.py",
-      "line": 2784,
+      "line": 2817,
       "suggestion": "Remove the dead code or add an entrypoint/test that exercises it"
     },
     {
@@ -17379,7 +17442,7 @@
       "message": "'_resolve_archetype_for_phase_static' is unreachable from any entrypoint or test",
       "node_id": "py:agents_config._resolve_archetype_for_phase_static",
       "file": "agents_config.py",
-      "line": 2845,
+      "line": 2878,
       "suggestion": "Remove the dead code or add an entrypoint/test that exercises it"
     },
     {
@@ -17388,7 +17451,7 @@
       "message": "'_adaptive_routing_enabled' is unreachable from any entrypoint or test",
       "node_id": "py:agents_config._adaptive_routing_enabled",
       "file": "agents_config.py",
-      "line": 2967,
+      "line": 3010,
       "suggestion": "Remove the dead code or add an entrypoint/test that exercises it"
     },
     {
@@ -17397,7 +17460,7 @@
       "message": "'_adaptive_task_signals' is unreachable from any entrypoint or test",
       "node_id": "py:agents_config._adaptive_task_signals",
       "file": "agents_config.py",
-      "line": 2976,
+      "line": 3019,
       "suggestion": "Remove the dead code or add an entrypoint/test that exercises it"
     },
     {
@@ -17406,7 +17469,7 @@
       "message": "'_catalog_vendor_for_provider' is unreachable from any entrypoint or test",
       "node_id": "py:agents_config._catalog_vendor_for_provider",
       "file": "agents_config.py",
-      "line": 2999,
+      "line": 3042,
       "suggestion": "Remove the dead code or add an entrypoint/test that exercises it"
     },
     {
@@ -17415,7 +17478,7 @@
       "message": "'_provider_for_catalog_vendor' is unreachable from any entrypoint or test",
       "node_id": "py:agents_config._provider_for_catalog_vendor",
       "file": "agents_config.py",
-      "line": 3014,
+      "line": 3057,
       "suggestion": "Remove the dead code or add an entrypoint/test that exercises it"
     },
     {
@@ -17424,7 +17487,7 @@
       "message": "'_routed_provider' is unreachable from any entrypoint or test",
       "node_id": "py:agents_config._routed_provider",
       "file": "agents_config.py",
-      "line": 3030,
+      "line": 3073,
       "suggestion": "Remove the dead code or add an entrypoint/test that exercises it"
     },
     {
@@ -17433,7 +17496,7 @@
       "message": "'_static_incumbent' is unreachable from any entrypoint or test",
       "node_id": "py:agents_config._static_incumbent",
       "file": "agents_config.py",
-      "line": 3050,
+      "line": 3093,
       "suggestion": "Remove the dead code or add an entrypoint/test that exercises it"
     },
     {
@@ -17442,7 +17505,7 @@
       "message": "'_bounded_adaptive_resolution' is unreachable from any entrypoint or test",
       "node_id": "py:agents_config._bounded_adaptive_resolution",
       "file": "agents_config.py",
-      "line": 3058,
+      "line": 3101,
       "suggestion": "Remove the dead code or add an entrypoint/test that exercises it"
     },
     {
@@ -17451,7 +17514,7 @@
       "message": "'_call' is unreachable from any entrypoint or test",
       "node_id": "py:agents_config._bounded_adaptive_resolution._call",
       "file": "agents_config.py",
-      "line": 3072,
+      "line": 3115,
       "suggestion": "Remove the dead code or add an entrypoint/test that exercises it"
     },
     {
@@ -17460,7 +17523,7 @@
       "message": "'resolve_archetype_for_phase' is unreachable from any entrypoint or test",
       "node_id": "py:agents_config.resolve_archetype_for_phase",
       "file": "agents_config.py",
-      "line": 3104,
+      "line": 3147,
       "suggestion": "Remove the dead code or add an entrypoint/test that exercises it"
     },
     {
@@ -28374,6 +28437,78 @@
     {
       "severity": "warning",
       "category": "orphan",
+      "message": "'principle_pointers' is unreachable from any entrypoint or test",
+      "node_id": "py:principle_pointers",
+      "file": "principle_pointers.py",
+      "line": 1,
+      "suggestion": "Remove the dead code or add an entrypoint/test that exercises it"
+    },
+    {
+      "severity": "warning",
+      "category": "orphan",
+      "message": "'PrincipleLookupError' is unreachable from any entrypoint or test",
+      "node_id": "py:principle_pointers.PrincipleLookupError",
+      "file": "principle_pointers.py",
+      "line": 39,
+      "suggestion": "Remove the dead code or add an entrypoint/test that exercises it"
+    },
+    {
+      "severity": "warning",
+      "category": "orphan",
+      "message": "'PrinciplePointer' is unreachable from any entrypoint or test",
+      "node_id": "py:principle_pointers.PrinciplePointer",
+      "file": "principle_pointers.py",
+      "line": 44,
+      "suggestion": "Remove the dead code or add an entrypoint/test that exercises it"
+    },
+    {
+      "severity": "warning",
+      "category": "orphan",
+      "message": "'principles_dir' is unreachable from any entrypoint or test",
+      "node_id": "py:principle_pointers.principles_dir",
+      "file": "principle_pointers.py",
+      "line": 51,
+      "suggestion": "Remove the dead code or add an entrypoint/test that exercises it"
+    },
+    {
+      "severity": "warning",
+      "category": "orphan",
+      "message": "'_read_bar' is unreachable from any entrypoint or test",
+      "node_id": "py:principle_pointers._read_bar",
+      "file": "principle_pointers.py",
+      "line": 66,
+      "suggestion": "Remove the dead code or add an entrypoint/test that exercises it"
+    },
+    {
+      "severity": "warning",
+      "category": "orphan",
+      "message": "'resolve_principles' is unreachable from any entrypoint or test",
+      "node_id": "py:principle_pointers.resolve_principles",
+      "file": "principle_pointers.py",
+      "line": 82,
+      "suggestion": "Remove the dead code or add an entrypoint/test that exercises it"
+    },
+    {
+      "severity": "warning",
+      "category": "orphan",
+      "message": "'principles_block' is unreachable from any entrypoint or test",
+      "node_id": "py:principle_pointers.principles_block",
+      "file": "principle_pointers.py",
+      "line": 111,
+      "suggestion": "Remove the dead code or add an entrypoint/test that exercises it"
+    },
+    {
+      "severity": "warning",
+      "category": "orphan",
+      "message": "'principles_block_violation' is unreachable from any entrypoint or test",
+      "node_id": "py:principle_pointers.principles_block_violation",
+      "file": "principle_pointers.py",
+      "line": 119,
+      "suggestion": "Remove the dead code or add an entrypoint/test that exercises it"
+    },
+    {
+      "severity": "warning",
+      "category": "orphan",
       "message": "'profile_loader' is unreachable from any entrypoint or test",
       "node_id": "py:profile_loader",
       "file": "profile_loader.py",
@@ -30515,12 +30650,12 @@
     }
   ],
   "summary": {
-    "total_findings": 3390,
+    "total_findings": 3405,
     "errors": 0,
-    "warnings": 3288,
+    "warnings": 3303,
     "info": 102,
     "entrypoints_checked": 110,
     "flows_with_coverage": 0,
-    "flows_without_coverage": 1650
+    "flows_without_coverage": 1657
   }
 }

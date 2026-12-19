@@ -1,17 +1,17 @@
 {
-  "generated_at": "2026-11-28T17:30:05+00:00",
-  "git_sha": "3fb6ce67322aaab4a6f5c273833c7570bcc3863f",
+  "generated_at": "2026-12-15T04:03:53+00:00",
+  "git_sha": "9215b29ca5eb2370f38f28650bca10b091058e02",
   "stats": {
-    "total_nodes": 2367,
-    "total_edges": 1428,
+    "total_nodes": 2375,
+    "total_edges": 1434,
     "by_language": {
-      "python": 1792,
+      "python": 1800,
       "sql": 575
     },
     "by_kind": {
-      "module": 90,
-      "class": 321,
-      "function": 1329,
+      "module": 91,
+      "class": 323,
+      "function": 1334,
       "table": 37,
       "column": 396,
       "index": 77,
@@ -648,6 +648,18 @@
       "dependent_count": 17
     },
     {
+      "id": "py:principle_pointers._read_bar",
+      "dependent_count": 17
+    },
+    {
+      "id": "py:principle_pointers.principles_block",
+      "dependent_count": 17
+    },
+    {
+      "id": "py:principle_pointers.principles_dir",
+      "dependent_count": 17
+    },
+    {
       "id": "py:work_queue.get_work_queue_service",
       "dependent_count": 17
     },
@@ -657,6 +669,14 @@
     },
     {
       "id": "py:agents_config._validate_local_roster",
+      "dependent_count": 16
+    },
+    {
+      "id": "py:principle_pointers.principles_block_violation",
+      "dependent_count": 16
+    },
+    {
+      "id": "py:principle_pointers.resolve_principles",
       "dependent_count": 16
     },
     {

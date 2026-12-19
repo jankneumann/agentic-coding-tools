@@ -4,39 +4,39 @@
       "carried_over": false,
       "path": "docs/architecture-analysis/architecture.diagnostics.json",
       "required": false,
-      "sha256": "bcda8e9f11ac070d65e6fc4361a9302dc0a36417b770953ebeb5427f06b60ce5",
-      "size_bytes": 1278066,
+      "sha256": "deaac15059c859f1b404e98a6b977ff1ffe41c76a1b374f766eee0f461e14041",
+      "size_bytes": 1283751,
       "tier": "committed"
     },
     {
       "carried_over": false,
       "path": "docs/architecture-analysis/architecture.graph.json",
       "required": true,
-      "sha256": "f57ec806c6bf09bb6fea93958e66d03c61a27f35a1d96d7c2da2748c6162dfcf",
-      "size_bytes": 1096047,
+      "sha256": "1e20109488e3117fb20ee2847caca16253817a7c461863549f176894b0075e4f",
+      "size_bytes": 1099858,
       "tier": "committed"
     },
     {
       "carried_over": false,
       "path": "docs/architecture-analysis/architecture.report.md",
       "required": false,
-      "sha256": "86611dff8a73aa5f1438da151c18e036d2f49da611dcef1a15a9bdb19d5886a4",
-      "size_bytes": 64507,
+      "sha256": "1207b4ba3968aa389a13cf75664c984689c74c35c5aed40f557f832cffe0db73",
+      "size_bytes": 64741,
       "tier": "committed"
     },
     {
       "carried_over": false,
       "path": "docs/architecture-analysis/architecture.summary.json",
       "required": true,
-      "sha256": "d69ce2f6d166d1b173b9e222ac6c01f9718840af6c91050740026ec45651a360",
-      "size_bytes": 27713,
+      "sha256": "a608b0dedd257ccac27f4f19c7240cb3e355d466af7257b013e9e2d1d1b49f89",
+      "size_bytes": 28191,
       "tier": "committed"
     },
     {
       "carried_over": false,
       "path": "docs/architecture-analysis/comment_insights.json",
       "required": false,
-      "sha256": "5f81736fe2d5f5e7a86c683e2b7726cf86ac5fba9bd06670332cb0da524f7c7a",
+      "sha256": "feb7640697acaa0f3d6ae2cf91dcd542267d9a84c80399abbf90fe72e2bd48bc",
       "size_bytes": 22546,
       "tier": "committed"
     },
@@ -44,15 +44,15 @@
       "carried_over": false,
       "path": "docs/architecture-analysis/parallel_zones.json",
       "required": false,
-      "sha256": "e32388b6a7e09dbc27a01f5cebe409f80a88b04aa0051097ca1cfb2f03802af8",
-      "size_bytes": 665047,
+      "sha256": "76b7d7f2eed9d78b4f9d7aa465d93260245182679788a6493c74cea23aab7090",
+      "size_bytes": 671352,
       "tier": "local-cache"
     },
     {
       "carried_over": false,
       "path": "docs/architecture-analysis/pattern_insights.json",
       "required": false,
-      "sha256": "24db4461dd451053537924218a33a977105a223e223ed0313d17c015a6175854",
+      "sha256": "04976f448057047c6f1ffff69d7adb2b447f8a04ef728c2c87ef350718a9f810",
       "size_bytes": 4379,
       "tier": "committed"
     },
@@ -68,16 +68,16 @@
       "carried_over": false,
       "path": "docs/architecture-analysis/python_analysis.json",
       "required": false,
-      "sha256": "dd7585425ea55fe7d24287bcd4de87ff4b6428360580fd77d7fc6779574a4941",
-      "size_bytes": 1213885,
+      "sha256": "2ae787ee32478b744475c46b31a9bc16bcebb9a0f2098c505be9823a975f8597",
+      "size_bytes": 1218890,
       "tier": "local-cache"
     },
     {
       "carried_over": false,
       "path": "docs/architecture-analysis/treesitter_enrichment.json",
       "required": false,
-      "sha256": "15960f83c1742c0ea687e43dfa5590df09e783d6f45e0ee6d1f8a30f4d1ea3b9",
-      "size_bytes": 1467951,
+      "sha256": "1c17746f3ee063c41ebba7d475dcea3c25649f65cb3c00d831f1a24eaa65b1ea",
+      "size_bytes": 1473974,
       "tier": "local-cache"
     },
     {
@@ -100,15 +100,15 @@
       "carried_over": false,
       "path": "docs/architecture-analysis/views/backend_components.mmd",
       "required": false,
-      "sha256": "9f6787a6c0f6c25f935c28b6cbc5fa475be7fb2bb12e97a1ef59d25f784c5213",
-      "size_bytes": 16738,
+      "sha256": "11db7bc7e3ac5c90312c3e176ebdbbef418bbb0bec809c15b4bd0dc68eccdcab",
+      "size_bytes": 16844,
       "tier": "committed"
     },
     {
       "carried_over": false,
       "path": "docs/architecture-analysis/views/containers.mmd",
       "required": false,
-      "sha256": "fa44d9b1a9eeca194aed06bba179082f7c259f34059e7d31b201b85cfd5d0a5d",
+      "sha256": "629f1d31c56f7b478c18a3008b4884eb6d7eff7843ba679e2e57eed6b0f32331",
       "size_bytes": 86,
       "tier": "committed"
     },
@@ -129,9 +129,9 @@
       "tier": "committed"
     }
   ],
-  "generated_at": "2026-11-28T17:30:05+00:00",
+  "generated_at": "2026-12-15T04:03:53+00:00",
   "input_enumeration": "git",
-  "input_fingerprint": "9c2ec3bde7932a5133cf50dec5e94b39aacc699478d6cf9558417ec4849ee1d1",
+  "input_fingerprint": "933c8e7828aa8bdb2c0090e0e6bbed4647e1537cbbcae0824769fb4dd395119e",
   "input_roots": [
     "agent-coordinator/database/migrations",
     "agent-coordinator/src",
@@ -166,7 +166,7 @@
   },
   "repository_id": "agentic-coding-tools",
   "schema_version": 2,
-  "source_revision": "3fb6ce67322aaab4a6f5c273833c7570bcc3863f",
+  "source_revision": "9215b29ca5eb2370f38f28650bca10b091058e02",
   "validation": {
     "error_count": 0,
     "status": "passed",

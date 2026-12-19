@@ -70,6 +70,7 @@ flowchart TB
     policy_engine["policy_engine (36 symbols)"]
     policy_sync["policy_sync (17 symbols)"]
     port_allocator["port_allocator (12 symbols)"]
+    principle_pointers["principle_pointers (8 symbols)"]
     profile_loader["profile_loader (14 symbols)"]
     profiles["profiles (15 symbols)"]
     refresh_rpc_client["refresh_rpc_client (12 symbols)"]
@@ -95,6 +96,7 @@ flowchart TB
     agents_config -->|"call"| db
     agents_config -->|"call"| isolation_contract
     agents_config -->|"call, import"| model_routing__api
+    agents_config -->|"call"| principle_pointers
     agents_config -->|"call"| profile_loader
     agents_config -->|"call"| profiles
     agents_config -->|"call"| teams
