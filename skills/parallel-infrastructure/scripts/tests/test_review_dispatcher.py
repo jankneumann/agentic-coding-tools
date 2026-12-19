@@ -2405,50 +2405,23 @@ def test_dispatch_preserves_sdk_only_coordinator_roster(
     from_disk.assert_not_called()
 
 
-def test_repo_antigravity_schema_review_uses_json_output_mode() -> None:
+def test_repo_config_exposes_no_antigravity_dispatch() -> None:
+    """Antigravity's terms of service forbid invocation from another harness.
+
+    The repository's agents.yaml must therefore give it no ``cli`` section, so
+    the dispatcher never builds an adapter that could run ``agy``. The adapter
+    itself stays covered by the synthetic-config tests above.
+    """
     repo_root = Path(__file__).resolve().parents[4]
     orchestrator = ReviewOrchestrator.from_agents_yaml(
         repo_root / "agent-coordinator" / "agents.yaml"
     )
-    adapter = orchestrator.adapters["antigravity-local"]
 
-    command = adapter.build_command("review", "review", "gemini-3.8-flash-high")
-
-    schema_index = command.index("--json-schema")
-    output_index = command.index("--output-format")
-    assert command[output_index + 1] == "json"
-    assert output_index < schema_index
-    schema = json.loads(command[schema_index + 1])
-    assert schema["type"] == "object"
-    assert command[command.index("--prompt") + 1] == "review"
-
-
-@patch("review_dispatcher.subprocess.run")
-def test_repo_antigravity_live_dispatch_pairs_json_mode_and_schema(
-    mock_run: MagicMock, tmp_path: Path,
-) -> None:
-    repo_root = Path(__file__).resolve().parents[4]
-    orchestrator = ReviewOrchestrator.from_agents_yaml(
-        repo_root / "agent-coordinator" / "agents.yaml"
+    assert "antigravity-local" not in orchestrator.adapters
+    assert all(
+        getattr(adapter, "vendor", None) != "antigravity"
+        for adapter in orchestrator.adapters.values()
     )
-    adapter = orchestrator.adapters["antigravity-local"]
-    mock_run.return_value = subprocess.CompletedProcess(
-        args=[], returncode=0,
-        stdout=json.dumps({"response": VALID_FINDINGS_JSON}), stderr="",
-    )
-
-    result = adapter.dispatch(
-        "review", "review this", cwd=tmp_path,
-        archetype_model="gemini-3.8-flash-high",
-    )
-
-    assert result.success is True
-    command = mock_run.call_args.args[0]
-    output_index = command.index("--output-format")
-    schema_index = command.index("--json-schema")
-    assert command[output_index + 1] == "json"
-    assert output_index < schema_index
-    assert json.loads(command[schema_index + 1])["type"] == "object"
 
 
 def test_review_result_preserves_exact_lane_and_capacity_metadata() -> None:
