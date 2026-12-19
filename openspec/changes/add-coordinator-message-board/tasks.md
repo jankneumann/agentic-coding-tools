@@ -183,24 +183,24 @@ run in that order, because each one edits coordinator files the one before it ed
 
 ## Phase 5 — Web app (wp-kanban)
 
-- [ ] 5.1 (S) Write component tests for the Agents view: rows grouped by project and change, sessions that need a person listed first, the last data kept with a notice when a refresh fails, and the empty state
+- [x] 5.1 (S) Write component tests for the Agents view: rows grouped by project and change, sessions that need a person listed first, the last data kept with a notice when a refresh fails, and the empty state
   **Spec scenarios**: coordinator-kanban-viz.1, coordinator-kanban-viz.2, coordinator-kanban-viz.3, coordinator-kanban-viz.4
   **Contracts**: contracts/openapi/v1.yaml
   **Design decisions**: D4, D11
   **Dependencies**: 1.1
   **Files**: apps/kanban-viz/src/__tests__/AgentsView.test.tsx, apps/kanban-viz/src/__tests__/useAgentStatus.test.tsx
-- [ ] 5.2 (M) Add the Agents view, a `useAgentStatus` hook that polls every five seconds while the view is visible, the response types, and the tab in the app shell
+- [x] 5.2 (M) Add the Agents view, a `useAgentStatus` hook that polls every five seconds while the view is visible, the response types, and the tab in the app shell
   **Contracts**: contracts/openapi/v1.yaml
   **Design decisions**: D11
   **Dependencies**: 5.1
   **Files**: apps/kanban-viz/src/components/AgentsView.tsx, apps/kanban-viz/src/hooks/useAgentStatus.ts, apps/kanban-viz/src/lib/coordinator-types.ts, apps/kanban-viz/src/App.tsx
-- [ ] 5.3 (S) Write component tests for the composer and thread: sending to a handle, delivery state updating, an unknown mention showing the suggested handles, no board key disabling the composer, messaging disabled hiding it, and the board key header sent only on message posts and releases
+- [x] 5.3 (S) Write component tests for the composer and thread: sending to a handle, delivery state updating, an unknown mention showing the suggested handles, no board key disabling the composer, messaging disabled hiding it, and the board key header sent only on message posts and releases
   **Spec scenarios**: coordinator-kanban-viz.5, coordinator-kanban-viz.6, coordinator-kanban-viz.7, coordinator-kanban-viz.8, coordinator-kanban-viz.9, coordinator-kanban-viz.10, coordinator-kanban-viz.11, coordinator-kanban-viz.12, coordinator-kanban-viz.13
   **Contracts**: contracts/openapi/v1.yaml
   **Design decisions**: D6, D7
   **Dependencies**: 5.2
   **Files**: apps/kanban-viz/src/__tests__/MessageComposer.test.tsx, apps/kanban-viz/src/__tests__/boardKey.test.ts
-- [ ] 5.4 (M) Add the message composer, the thread view and `lib/boardKey.ts` (keychain under Tauri, pasted value in the browser, never a build-time value)
+- [x] 5.4 (M) Add the message composer, the thread view and `lib/boardKey.ts` (keychain under Tauri, pasted value in the browser, never a build-time value)
   **Contracts**: contracts/openapi/v1.yaml
   **Design decisions**: D6, D7
   **Dependencies**: 5.3

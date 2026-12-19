@@ -372,3 +372,105 @@ export function getClusterKey(card: BoardCard): string | null {
 
   return `${repo}/${bareId}`;
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Agents view and message board (add-coordinator-message-board, contract v1)
+// Hand-written to match contracts/openapi/v1.yaml.
+
+export type SessionState = "working" | "waiting" | "stale" | "ended";
+export type PhaseSource = "loop-state" | "artifacts" | "none";
+export type DeliveryState =
+  | "queued"
+  | "held"
+  | "delivered"
+  | "acknowledged"
+  | "undeliverable";
+
+export interface SessionStatus {
+  session_id: string;
+  handle: string;
+  agent_id: string;
+  agent_type: string;
+  phase?: string | null;
+  phase_source?: PhaseSource | null;
+  phase_archetype?: string | null;
+  tasks_done?: number | null;
+  tasks_total?: number | null;
+  work_package?: string | null;
+  status_message?: string | null;
+  needs_human?: boolean;
+  last_event?: string | null;
+  last_report_at?: string | null;
+  delivery_mode?: "hook" | "tool" | null;
+  queued_messages: number;
+  state: SessionState;
+  metadata?: Record<string, unknown>;
+}
+
+export interface AgentStatusEffort {
+  change_id: string | null;
+  sessions: SessionStatus[];
+}
+
+export interface AgentStatusProject {
+  project: string | null;
+  efforts: AgentStatusEffort[];
+}
+
+export interface AgentStatusResponse {
+  generated_at: string;
+  projects: AgentStatusProject[];
+}
+
+export interface PostMessageRequest {
+  body: string;
+  /** 8–100 chars; a repeated post with the same value stores nothing new. */
+  request_id: string;
+  to?: string[];
+  reply_to?: string | null;
+  session_id?: string | null;
+  source?: "web" | "cli" | "mcp" | "telegram" | "email";
+}
+
+export interface Delivery {
+  message_id: string;
+  recipient_kind: "human" | "session";
+  recipient_id: string;
+  recipient_handle?: string | null;
+  kind: "instruction" | "note";
+  state: DeliveryState;
+  hold_reason?: "hop_limit" | null;
+  delivered_at?: string | null;
+  acknowledged_at?: string | null;
+}
+
+export interface BoardMessage {
+  id: string;
+  seq: number;
+  thread_id: string;
+  reply_to?: string | null;
+  sender_kind: "human" | "agent" | "system";
+  sender_id: string;
+  sender_handle?: string | null;
+  body: string;
+  source: "web" | "cli" | "mcp" | "telegram" | "email";
+  created_at: string;
+  deliveries: Delivery[];
+}
+
+export interface PostMessageResponse {
+  message: BoardMessage;
+  duplicate: boolean;
+}
+
+export interface MessageListResponse {
+  messages: BoardMessage[];
+}
+
+/** `error` is `unknown_recipient` for a 422 on an unresolved mention. */
+export interface UnknownRecipientError {
+  error: string;
+  detail?: string;
+  unknown?: string[];
+  suggestions?: string[];
+}

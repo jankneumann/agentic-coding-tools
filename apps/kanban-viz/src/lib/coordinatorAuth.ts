@@ -13,7 +13,7 @@
  */
 
 export function proxyAuth(): boolean {
-  return import.meta.env["VITE_COORDINATOR_AUTH"] === "proxy";
+  return import.meta.env.VITE_COORDINATOR_AUTH === "proxy";
 }
 
 /** Headers carrying the key, or none when there is no key to send. */
@@ -32,4 +32,15 @@ export function canAuthenticate(apiKey: string | undefined): boolean {
  */
 export function endpoint(apiUrl: string, path: string): URL {
   return new URL(`${apiUrl}${path}`, window.location.href);
+}
+
+/**
+ * Headers for the two requests that act as a person: posting a message and
+ * releasing a held one. The board key goes on these and on no other request.
+ */
+export function boardHeaders(
+  apiKey: string | undefined,
+  boardKey: string,
+): Record<string, string> {
+  return { ...authHeaders(apiKey), "X-Board-Key": boardKey };
 }

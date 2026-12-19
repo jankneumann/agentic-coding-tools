@@ -1,13 +1,14 @@
 import { useCallback, useState } from "react";
+import { AgentsView } from "./components/AgentsView";
 import { SaveViewButton } from "./components/SaveViewButton";
 import { SourceSwimlanes } from "./components/SourceSwimlanes";
 import { SyncPointBanner } from "./components/SyncPointBanner";
 import { useBoardCards } from "./hooks/useBoardCards";
 import { authHeaders } from "./lib/coordinatorAuth";
 
-const API_URL = import.meta.env["VITE_COORDINATOR_URL"] ?? "http://localhost:8081";
-const API_KEY = import.meta.env["VITE_COORDINATOR_API_KEY"] ?? "";
-const CHANGE_IDS = (import.meta.env["VITE_CHANGE_IDS"] ?? "")
+const API_URL = import.meta.env.VITE_COORDINATOR_URL ?? "http://localhost:8081";
+const API_KEY = import.meta.env.VITE_COORDINATOR_API_KEY ?? "";
+const CHANGE_IDS = (import.meta.env.VITE_CHANGE_IDS ?? "")
   .split(",")
   .map((s: string) => s.trim())
   .filter(Boolean);
@@ -18,6 +19,7 @@ export default function App() {
   // SourceSwimlanes (for the HiddenReposToggle UI gating). Local state
   // only for v1; saved-view persistence is a follow-up.
   const [hiddenRepos, setHiddenRepos] = useState<readonly string[]>([]);
+  const [view, setView] = useState<"board" | "agents">("board");
 
   // Three-source board (PR #211 + multi-repo extension): Issues, PRs, Proposals
   // fetched in parallel via useBoardCards. SourceSwimlanes renders the
@@ -74,12 +76,27 @@ export default function App() {
         data-testid="app-toolbar"
         style={{
           display: "flex",
-          justifyContent: "flex-end",
+          justifyContent: "space-between",
           padding: "6px 16px",
           borderBottom: "1px solid #eee",
           background: "#fafbfc",
         }}
       >
+        <div role="tablist" aria-label="Views" style={{ display: "flex", gap: 8 }}>
+          {(["board", "agents"] as const).map((v) => (
+            <button
+              key={v}
+              type="button"
+              role="tab"
+              id={`tab-${v}`}
+              aria-selected={view === v}
+              onClick={() => setView(v)}
+              style={{ fontWeight: view === v ? 700 : 400 }}
+            >
+              {v === "board" ? "Board" : "Agents"}
+            </button>
+          ))}
+        </div>
         <SaveViewButton
           apiUrl={API_URL}
           apiKey={API_KEY}
@@ -87,7 +104,9 @@ export default function App() {
           onAuditEmit={emitAudit}
         />
       </div>
-      {loading ? (
+      {view === "agents" ? (
+        <AgentsView apiUrl={API_URL} apiKey={API_KEY} />
+      ) : loading ? (
         <div role="status" data-testid="app-loading">
           Loading board…
         </div>
