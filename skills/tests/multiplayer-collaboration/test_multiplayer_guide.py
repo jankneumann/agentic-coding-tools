@@ -163,3 +163,19 @@ def test_change_id_resolution_accepts_archived_only_change(tmp_path):
     archived.mkdir(parents=True)
     assert change_id_resolves(tmp_path, "some-change")
     assert not change_id_resolves(tmp_path, "absent-change")
+
+
+def test_direct_messages_section_cites_principles_and_kinds():
+    body = section(read_guide(), "Direct messages to agents")
+    for term in ("`instruction`", "`note`"):
+        assert term in body, f"## Direct messages to agents does not name {term}"
+    for principle in ("P1", "P3", "P8", "P9", "P10"):
+        assert re.search(rf"\b{principle}\b", body), (
+            f"## Direct messages to agents does not cite {principle}"
+        )
+    assert GUARANTEE in body, "## Direct messages to agents lacks the solo-mode guarantee"
+
+
+def test_per_skill_table_still_has_nine_rows():
+    rows = table_rows(section(read_guide(), "Skills in solo and team mode"), SKILL_COLUMNS)
+    assert len(rows) == 9, f"expected 9 per-skill rows, found {len(rows)}"

@@ -248,11 +248,11 @@ run in that order, because each one edits coordinator files the one before it ed
   **Design decisions**: D13
   **Dependencies**: 7.1
   **Files**: skills/coordination-bridge/scripts/coordination_bridge.py
-- [ ] 7.3 (S) Extend the guide's guard test: the heading `## Direct messages to agents` exists, its section names instruction and note and cites P1, P3, P8, P9 and P10, and the per-skill table still has nine rows
+- [x] 7.3 (S) Extend the guide's guard test: the heading `## Direct messages to agents` exists, its section names instruction and note and cites P1, P3, P8, P9 and P10, and the per-skill table still has nine rows
   **Spec scenarios**: multiplayer-collaboration.1, multiplayer-collaboration.2, multiplayer-collaboration.3
   **Dependencies**: None
   **Files**: skills/tests/multiplayer-collaboration/test_multiplayer_guide.py
-- [ ] 7.4 (S) Write the `## Direct messages to agents` section of the multiplayer guide
+- [x] 7.4 (S) Write the `## Direct messages to agents` section of the multiplayer guide
   **Design decisions**: D7, D10
   **Dependencies**: 7.3
   **Files**: docs/guides/multiplayer-collaboration.md

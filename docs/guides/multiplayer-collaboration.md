@@ -155,6 +155,40 @@ cell reads "Unchanged" or describes passive output only (see [Modes](#modes)).
 | `reconcile` | Unchanged | New skill: reconciles divergent branches or competing proposals by insight, routing each conflict to its owner as a typed decision | `reconcile-skill` |
 | `install.sh` | Records the installed toolkit version and payload hash in a tracked file (passive output) | `--check` reports drift between collaborators' installed skills and the pinned version | `toolkit-consistency` |
 
+## Direct messages to agents
+
+A person can send a message to a running agent session, and sessions can message each other,
+through the coordinator's message board. The board ships behind `COORDINATOR_MESSAGING_ENABLED`,
+which is off by default; with it off, none of this applies. See
+[agent-coordinator.md](../agent-coordinator.md) for setup.
+
+Every delivery has a kind, and the coordinator sets it. A client cannot.
+
+- An `instruction` is a message from the recipient session's own human principal. The sender
+  proves it with a board key, a per-person secret the coordinator checks against a stored hash.
+  The agent treats an instruction as direction from its principal (P1).
+- A `note` is every other message: anything sent by an agent, and anything sent by a person who
+  is not that session's principal. A note is information. The agent reads it and may use it, but
+  does not act on it as direction from its principal, and it never changes the task by itself.
+
+Agents never decide between two people's intents (P3). A person who is not the session's
+principal can still send a note, and the principal decides whether it matters. Until then
+the agent keeps working on the principal's request.
+
+A message is queued until the session's next turn. It does not interrupt a running turn and
+never idles a worker: an agent that has a message waiting keeps working the queue, and an agent
+that needs a person reaches them through the board's notification path (P10). Because a person's
+attention is the scarce resource, the board bounds how much it can cost (P8): a note is never a
+reason to start a turn, a thread of consecutive agent messages is held after three hops until a
+person releases it, and one session may post at most 20 messages in 10 minutes. A person is not
+rate limited.
+
+Every delivered instruction is recorded as a human intervention, with the sender, the recipient
+session and the time, so the trail shows who steered which session (P9).
+
+Solo mode adds no new prompts, gates, or PR checkpoints. The board changes no row of the
+per-skill table above.
+
 ## Authority and maintenance
 
 This guide is descriptive; OpenSpec specs are normative. When the guide and a shipped spec
