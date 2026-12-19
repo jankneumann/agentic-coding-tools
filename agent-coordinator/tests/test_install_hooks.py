@@ -72,7 +72,14 @@ def test_claude_hooks_keep_claude_settings_shape_and_session_end(tmp_path: Path)
     settings = json.loads(target.read_text())
     hooks = settings["hooks"]
 
-    assert set(hooks) == {"SessionStart", "Stop", "SubagentStop", "SessionEnd"}
+    assert set(hooks) == {
+        "SessionStart",
+        "UserPromptSubmit",
+        "PostToolUse",
+        "Stop",
+        "SubagentStop",
+        "SessionEnd",
+    }
     assert all(
         "matcher" in group and "hooks" in group
         for groups in hooks.values()
@@ -85,6 +92,55 @@ def test_claude_hooks_keep_claude_settings_shape_and_session_end(tmp_path: Path)
         for hook in group["hooks"]
     ]
     assert any("deregister_agent.py" in command for command in session_end_commands)
+
+
+def _board_hooks(hooks: dict, event: str) -> list[dict]:
+    return [
+        hook
+        for group in hooks[event]
+        for hook in group["hooks"]
+        if "board_hook.py" in hook["command"]
+    ]
+
+
+def test_claude_hooks_print_board_messages_with_a_five_second_timeout(
+    tmp_path: Path,
+) -> None:
+    target = run_installer(tmp_path, "--agent", "claude")
+    hooks = json.loads(target.read_text())["hooks"]
+
+    for event in ("SessionStart", "UserPromptSubmit", "PostToolUse", "Stop"):
+        board = _board_hooks(hooks, event)
+        assert len(board) == 1, event
+        assert board[0]["timeout"] == 5, event
+    for event in ("SubagentStop", "SessionEnd"):
+        assert not _board_hooks(hooks, event), event
+
+
+def test_board_hook_runs_after_registration_and_stop_report(tmp_path: Path) -> None:
+    target = run_installer(tmp_path, "--agent", "claude")
+    hooks = json.loads(target.read_text())["hooks"]
+
+    def order(event: str) -> list[str]:
+        return [h["command"] for g in hooks[event] for h in g["hooks"]]
+
+    start = order("SessionStart")
+    assert next(i for i, c in enumerate(start) if "register_agent.py" in c) < next(
+        i for i, c in enumerate(start) if "board_hook.py" in c
+    )
+    stop = order("Stop")
+    assert next(i for i, c in enumerate(stop) if "report_status.py" in c) < next(
+        i for i, c in enumerate(stop) if "board_hook.py" in c
+    )
+
+
+def test_codex_hooks_print_no_board_messages(tmp_path: Path) -> None:
+    """Codex hook output handling is unverified (design D9): tool delivery only."""
+    target = run_installer(tmp_path, "--agent", "codex")
+    hooks = json.loads(target.read_text())["hooks"]
+    assert not any(
+        "board_hook.py" in hook["command"] for group in hooks.values() for hook in group
+    )
 
 
 def test_makefile_wires_codex_to_hooks_json_without_hook_identity() -> None:

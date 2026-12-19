@@ -14,7 +14,26 @@ HOOK_SCRIPTS = {
     "register": "register_agent.py",
     "report": "report_status.py",
     "deregister": "deregister_agent.py",
+    "board": "board_hook.py",
 }
+
+# The message-board hook must not hold up a turn: Claude Code kills it after this.
+BOARD_HOOK_TIMEOUT_SECONDS = 5
+
+
+def _board_hook_path(scripts_dir: Path) -> Path:
+    """board_hook.py beside the other scripts, else the session-bootstrap skill's copy."""
+    beside = scripts_dir / HOOK_SCRIPTS["board"]
+    if beside.exists():
+        return beside
+    return (
+        scripts_dir.parent.parent
+        / "skills"
+        / "session-bootstrap"
+        / "scripts"
+        / "hooks"
+        / HOOK_SCRIPTS["board"]
+    )
 
 
 def _command(
@@ -74,13 +93,22 @@ def build_hooks(
         scripts_dir,
         HOOK_SCRIPTS["deregister"],
     )
+    board_script = _board_hook_path(scripts_dir)
+    board = _command_hook(
+        _command(board_script.parent, board_script.name),
+        BOARD_HOOK_TIMEOUT_SECONDS,
+    )
     return {
         "SessionStart": _claude_hook_group([
             _command_hook(print_env),
             _command_hook(register),
+            dict(board),
         ]),
+        "UserPromptSubmit": _claude_hook_group([dict(board)]),
+        "PostToolUse": _claude_hook_group([dict(board)]),
         "Stop": _claude_hook_group([
             _command_hook(report),
+            dict(board),
         ]),
         "SubagentStop": _claude_hook_group([
             _command_hook(

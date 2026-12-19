@@ -69,6 +69,8 @@ def test_session_end_releases_authenticated_agent_locks_before_status(
             "/status/report",
             {
                 "agent_id": "legacy-agent",
+                "session_id": None,
+                "lifecycle_event": "end",
                 "change_id": "",
                 "phase": "SESSION_END",
                 "message": "Session ended",

@@ -23,13 +23,49 @@ Environment variables:
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import sys
+from pathlib import Path
 from urllib.error import URLError
 from urllib.request import Request, urlopen
 
 PREFIX = "[deregister_agent]"
+
+
+_BOARD_STATUS: object = None
+
+
+def _board_status() -> object | None:
+    """Load board_status.py from beside this script, else from the skill's hook directory.
+
+    Returns None when it cannot be loaded; the board fields are then left out and
+    the script behaves as it did before the message board."""
+    global _BOARD_STATUS
+    if _BOARD_STATUS is None:
+        here = Path(__file__).resolve().parent
+        skill_hooks = here.parents[1] / "skills" / "session-bootstrap" / "scripts" / "hooks"
+        _BOARD_STATUS = False
+        for directory in (here, skill_hooks):
+            path = directory / "board_status.py"
+            if not path.is_file():
+                continue
+            try:
+                spec = importlib.util.spec_from_file_location("board_status_for_lifecycle", path)
+                module = importlib.util.module_from_spec(spec)  # type: ignore[arg-type]
+                spec.loader.exec_module(module)  # type: ignore[union-attr]
+                _BOARD_STATUS = module
+                break
+            except Exception:  # noqa: BLE001 - never block a session
+                continue
+    return _BOARD_STATUS or None
+
+
+def _hook_payload() -> dict:
+    """The JSON Claude Code writes to a hook's stdin, or {} when unavailable."""
+    board = _board_status()
+    return board.read_hook_payload() if board else {}  # type: ignore[attr-defined]
 
 
 def _coordinator_url() -> str | None:
@@ -75,7 +111,7 @@ def main() -> None:
 
     agent_id = os.environ.get("AGENT_ID", "")
     agent_type = os.environ.get("AGENT_TYPE", "")
-    session_id = os.environ.get("SESSION_ID", "")
+    session_id = _hook_payload().get("session_id") or os.environ.get("SESSION_ID", "")
 
     # Write a final handoff document.
     # Use empty agent_id/agent_type to let server resolve from API key,
@@ -107,6 +143,8 @@ def main() -> None:
     # Report session end (triggers heartbeat on the coordinator)
     result = _post(base_url, "/status/report", {
         "agent_id": agent_id,
+        "session_id": session_id or None,
+        "lifecycle_event": "end",
         "change_id": "",
         "phase": "SESSION_END",
         "message": "Session ended",

@@ -236,7 +236,7 @@ packages:
       deny:
         - "agent-coordinator/src/**"
         - "apps/**"
-    context_impact: {surfaces: [capabilities, decisions, semantic_code]}
+    context_impact: {surfaces: [capabilities, decisions, documentation, semantic_code]}
     worktree:
       name: message-board-wp-hooks
       mode: isolated

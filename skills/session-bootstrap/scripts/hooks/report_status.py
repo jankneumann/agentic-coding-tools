@@ -21,12 +21,33 @@ Environment variables:
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import sys
 from pathlib import Path
 from urllib.error import URLError
 from urllib.request import Request, urlopen
+
+
+_BOARD_STATUS = None
+
+
+def _board_status():
+    """Load board_status.py from beside this script; None when it cannot be loaded."""
+    global _BOARD_STATUS
+    if _BOARD_STATUS is None:
+        _BOARD_STATUS = False
+        try:
+            spec = importlib.util.spec_from_file_location(
+                "board_status", Path(__file__).resolve().parent / "board_status.py"
+            )
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            _BOARD_STATUS = mod
+        except Exception:
+            pass
+    return _BOARD_STATUS or None
 
 
 def _coordinator_url() -> str | None:
@@ -110,9 +131,35 @@ def main() -> None:
     needs_human = phase == "ESCALATE"
     event_type = "status.escalated" if needs_human else "status.phase_transition"
 
-    # Check cache to avoid duplicate reports
+    # Message board: with a session id the report also carries the resolved
+    # stage and always goes out, so the coordinator sees the session is alive.
+    hook_payload: dict = {}
+    board = _board_status()
+    if board is not None:
+        hook_payload = board.read_hook_payload()
+    session_id = hook_payload.get("session_id") or os.environ.get("SESSION_ID", "")
     cache = _read_status_cache()
-    if cache.get("last_phase") == phase and cache.get("change_id") == change_id:
+    board_fields: dict = {}
+    if session_id and board is not None:
+        stage = board.resolve_stage(
+            hook_payload.get("cwd") if isinstance(hook_payload.get("cwd"), str) else None
+        )
+        phase = stage.get("phase") or ""
+        change_id = stage.get("change_id") or ""
+        changed = cache.get("last_phase") != phase or cache.get("change_id") != change_id
+        if not changed:
+            event_type = "status.heartbeat"
+        board_fields = {
+            "session_id": session_id,
+            "lifecycle_event": "subagent_stop" if is_subagent else "stop",
+            "project": stage.get("project"),
+            "phase_source": stage.get("phase_source"),
+            "tasks_done": stage.get("tasks_done"),
+            "tasks_total": stage.get("tasks_total"),
+        }
+
+    # Check cache to avoid duplicate reports
+    if not session_id and cache.get("last_phase") == phase and cache.get("change_id") == change_id:
         # Same phase, skip duplicate report
         return
 
@@ -129,6 +176,8 @@ def main() -> None:
             "agent_type": agent_type,
         },
     }
+
+    payload.update(board_fields)
 
     # Send report via stdlib urllib
     url = f"{base_url}/status/report"
@@ -148,7 +197,7 @@ def main() -> None:
 
     req = Request(url, data=data, headers=headers, method="POST")
     try:
-        with urlopen(req, timeout=5.0) as resp:
+        with urlopen(req, timeout=2.0) as resp:
             if resp.status < 300:
                 _write_status_cache({"last_phase": phase, "change_id": change_id})
     except URLError as exc:

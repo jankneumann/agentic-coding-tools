@@ -97,17 +97,17 @@ run in that order, because each one edits coordinator files the one before it ed
   **Dependencies**: 3.4
   **Files**: skills/session-bootstrap/scripts/hooks/board_hook.py
 - [x] Checkpoint: both new hook modules pass their tests with no coordinator running
-- [ ] 3.6 (S) Write tests for the changed lifecycle scripts: registration sends the session id, project, change id and stage and prints the handle; the stop report carries the session id; the sub-agent stop report refreshes the parent and registers nothing; the session end report carries event `end`; the existing lock release and handoff behaviour is unchanged
+- [x] 3.6 (S) Write tests for the changed lifecycle scripts: registration sends the session id, project, change id and stage and prints the handle; the stop report carries the session id; the sub-agent stop report refreshes the parent and registers nothing; the session end report carries event `end`; the existing lock release and handoff behaviour is unchanged
   **Spec scenarios**: agent-coordinator.6, agent-coordinator.7, agent-coordinator.8, agent-coordinator.9, agent-coordinator.10
   **Contracts**: contracts/openapi/v1.yaml
   **Design decisions**: D2, D8
   **Dependencies**: 3.3
   **Files**: skills/tests/session-bootstrap/test_lifecycle_board_fields.py, agent-coordinator/tests/test_deregister_agent.py, agent-coordinator/tests/test_install_hooks.py
-- [ ] 3.7 (M) Change `register_agent.py`, `report_status.py` and `deregister_agent.py` in both hook trees; add the `board_hook.py` entries to `.claude/settings.json` (SessionStart, UserPromptSubmit, PostToolUse, Stop) with a five-second timeout; add the registration and report fields to `.codex/hooks.json` commands; teach `install_hooks.py` the new entries
+- [x] 3.7 (M) Change `register_agent.py`, `report_status.py` and `deregister_agent.py` in both hook trees; add the `board_hook.py` entries to `.claude/settings.json` (SessionStart, UserPromptSubmit, PostToolUse, Stop) with a five-second timeout; add the registration and report fields to `.codex/hooks.json` commands; teach `install_hooks.py` the new entries
   **Design decisions**: D8, D9
   **Dependencies**: 3.5, 3.6
   **Files**: skills/session-bootstrap/scripts/hooks/register_agent.py, skills/session-bootstrap/scripts/hooks/report_status.py, skills/session-bootstrap/scripts/hooks/deregister_agent.py, agent-coordinator/scripts/register_agent.py, agent-coordinator/scripts/report_status.py, agent-coordinator/scripts/deregister_agent.py, agent-coordinator/scripts/install_hooks.py, .claude/settings.json, .codex/hooks.json
-- [ ] Checkpoint: with the coordinator stopped, a session starts, runs a prompt and stops with no added delay and no hook error
+- [x] Checkpoint: with the coordinator stopped, a session starts, runs a prompt and stops with no added delay and no hook error
 
 ## Phase 4 — Messaging (wp-messaging-core)
 

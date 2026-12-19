@@ -21,6 +21,7 @@ Environment variables:
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import logging
 import os
@@ -40,6 +41,35 @@ _VALID_PHASE_ARCHETYPES: frozenset[str] = frozenset(
 )
 
 logger = logging.getLogger(__name__)
+
+
+_BOARD_STATUS = None
+
+
+def _board_status():
+    """Load board_status.py from beside this script, else from the skill hooks dir."""
+    global _BOARD_STATUS
+    if _BOARD_STATUS is not None:
+        return _BOARD_STATUS or None
+    here = Path(__file__).resolve()
+    for cand in (
+        here.parent / "board_status.py",
+        here.parents[2] / "skills" / "session-bootstrap" / "scripts" / "hooks" / "board_status.py",
+    ):
+        if not cand.is_file():
+            continue
+        try:
+            spec = importlib.util.spec_from_file_location("board_status", cand)
+            if spec is None or spec.loader is None:
+                continue
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            _BOARD_STATUS = mod
+            return mod
+        except Exception:
+            continue
+    _BOARD_STATUS = False
+    return None
 
 
 def _coordinator_url() -> str | None:
@@ -165,17 +195,43 @@ def main() -> None:
     needs_human = phase == "ESCALATE"
     event_type = "status.escalated" if needs_human else "status.phase_transition"
 
+    # Message board: with a session id the report also carries the resolved
+    # stage and always goes out, so the coordinator sees the session is alive.
+    hook_payload: dict = {}
+    board = _board_status()
+    if board is not None:
+        hook_payload = board.read_hook_payload()
+    session_id = hook_payload.get("session_id") or os.environ.get("SESSION_ID", "")
+    cache = _read_status_cache()
+    board_fields: dict[str, Any] = {}
+    if session_id and board is not None:
+        stage = board.resolve_stage(
+            hook_payload.get("cwd") if isinstance(hook_payload.get("cwd"), str) else None
+        )
+        phase = stage.get("phase") or ""
+        change_id = stage.get("change_id") or ""
+        changed = cache.get("last_phase") != phase or cache.get("change_id") != change_id
+        if not changed:
+            event_type = "status.heartbeat"
+        board_fields = {
+            "session_id": session_id,
+            "lifecycle_event": "subagent_stop" if is_subagent else "stop",
+            "project": stage.get("project"),
+            "phase_source": stage.get("phase_source"),
+            "tasks_done": stage.get("tasks_done"),
+            "tasks_total": stage.get("tasks_total"),
+        }
+
     # Check cache to avoid duplicate reports. Dedupe key includes
     # phase_archetype so a phase that re-runs under a different archetype
     # (rare but legitimate, e.g. operator-forced re-resolution) still
     # reaches the coordinator instead of being permanently masked by
     # cached state. Older cache entries without the key compare equal to
     # any current archetype and trigger a refresh.
-    cache = _read_status_cache()
     same_phase = cache.get("last_phase") == phase
     same_change = cache.get("change_id") == change_id
     same_archetype = cache.get("last_phase_archetype") == phase_archetype
-    if same_phase and same_change and same_archetype:
+    if not session_id and same_phase and same_change and same_archetype:
         # Same phase + change + archetype, skip duplicate report
         return
 
@@ -199,6 +255,8 @@ def main() -> None:
     # unambiguous to log forwarders.
     payload["phase_archetype"] = phase_archetype
 
+    payload.update(board_fields)
+
     # Send report via stdlib urllib
     url = f"{base_url}/status/report"
     # Explicit scheme allow-list closes the SonarCloud B310 hotspot:
@@ -218,7 +276,7 @@ def main() -> None:
     req = Request(url, data=data, headers=headers, method="POST")
     try:
         # nosec B310: scheme allow-list above prevents file:// / custom schemes.
-        with urlopen(req, timeout=5.0) as resp:  # noqa: S310
+        with urlopen(req, timeout=2.0) as resp:  # noqa: S310
             if resp.status < 300:
                 _write_status_cache(
                     {
