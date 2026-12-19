@@ -85,18 +85,18 @@ run in that order, because each one edits coordinator files the one before it ed
   **Design decisions**: D3, D8
   **Dependencies**: 3.2
   **Files**: skills/session-bootstrap/scripts/hooks/board_status.py
-- [ ] 3.4 (M) Write tests for `board_hook.py` against a local stub server: delivery and receipt on prompt submit, a stop that continues for a queued instruction, a note that does not continue a stop, the limit on consecutive stop continuations, the framing of a note, a batch cut below 8,000 characters, a tool-mode session, one tick per 30 seconds with no network call when throttled, and exit 0 with no output when the server does not answer in two seconds
+- [x] 3.4 (M) Write tests for `board_hook.py` against a local stub server: delivery and receipt on prompt submit, a stop that continues for a queued instruction, a note that does not continue a stop, the limit on consecutive stop continuations, the framing of a note, a batch cut below 8,000 characters, a tool-mode session, one tick per 30 seconds with no network call when throttled, and exit 0 with no output when the server does not answer in two seconds
   **Spec scenarios**: agent-coordinator.11, agent-coordinator.30, agent-coordinator.31, agent-coordinator.32, agent-coordinator.33, agent-coordinator.34, agent-coordinator.35, agent-coordinator.36, agent-coordinator.37, agent-coordinator.38
   **Contracts**: contracts/openapi/v1.yaml
   **Design decisions**: D8, D9
   **Dependencies**: 1.1, 3.3
   **Files**: skills/tests/session-bootstrap/test_board_hook.py
-- [ ] 3.5 (M) Implement `board_hook.py`: one status report per event, inbox read, output in the form each event accepts, receipt for exactly the printed ids, local throttle and stop-continuation state, two-second network timeout, exit 0 on every error
+- [x] 3.5 (M) Implement `board_hook.py`: one status report per event, inbox read, output in the form each event accepts, receipt for exactly the printed ids, local throttle and stop-continuation state, two-second network timeout, exit 0 on every error
   **Contracts**: contracts/openapi/v1.yaml
   **Design decisions**: D8
   **Dependencies**: 3.4
   **Files**: skills/session-bootstrap/scripts/hooks/board_hook.py
-- [ ] Checkpoint: both new hook modules pass their tests with no coordinator running
+- [x] Checkpoint: both new hook modules pass their tests with no coordinator running
 - [ ] 3.6 (S) Write tests for the changed lifecycle scripts: registration sends the session id, project, change id and stage and prints the handle; the stop report carries the session id; the sub-agent stop report refreshes the parent and registers nothing; the session end report carries event `end`; the existing lock release and handoff behaviour is unchanged
   **Spec scenarios**: agent-coordinator.6, agent-coordinator.7, agent-coordinator.8, agent-coordinator.9, agent-coordinator.10
   **Contracts**: contracts/openapi/v1.yaml
