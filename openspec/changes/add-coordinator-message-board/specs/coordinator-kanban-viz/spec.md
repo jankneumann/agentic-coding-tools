@@ -92,7 +92,7 @@ The frontend SHALL obtain its API key from one of three sources:
 - Cloud-harness browser: manually pasted by the operator into a `localStorage` slot at first use (the harness's network-level auth wall is the primary defense; per-operator identity is deferred).
 - Tauri shell: read from the OS keychain via a Tauri command.
 
-The frontend SHALL obtain the board key from one of two sources, and SHALL send it in the `X-Board-Key` header on requests that post or release a board message and on no other request:
+The frontend SHALL obtain the board key from one of two sources, and SHALL send it in the `X-Board-Key` header on requests that post, release or read board messages and on no other request:
 
 - Tauri shell: read from the OS keychain via a Tauri command.
 - Browser: pasted by the person into a `localStorage` slot at first use.
@@ -127,11 +127,12 @@ The JWT signing key SHALL be sourced from the `COORDINATOR_SSE_SIGNING_KEY` envi
 **THEN** the resulting `audit_log.agent_id` SHALL be the identity bound to the API key per `COORDINATION_API_KEY_IDENTITIES`
 **AND** there SHALL be no per-human identity captured (deferred to a follow-up)
 
-#### Scenario: Board key is sent only on message posts and releases
+#### Scenario: Board key is sent only on board-message requests
 
 **WHEN** the UI posts a board message with a board key stored
 **THEN** the request SHALL carry the API key and the `X-Board-Key` header
-**AND** a request that reads session status or a thread SHALL NOT carry the `X-Board-Key` header
+**AND** a request that reads a thread or the held messages SHALL carry the `X-Board-Key` header
+**AND** a request that reads session status SHALL NOT carry the `X-Board-Key` header
 
 #### Scenario: Board key is absent from the built bundle
 

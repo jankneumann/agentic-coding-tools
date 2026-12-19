@@ -893,11 +893,18 @@ describe("e2e (hermetic): Agents view and a sent message", () => {
     expect(await screen.findByText(/claude-2: queued/)).toBeInTheDocument();
 
     const calls = f.mock.calls as [string, RequestInit | undefined][];
+    // The board key travels only to board-message routes, on every post and
+    // on every read made once it is stored; never on a status read.
+    let keyedReads = 0;
     for (const [url, init] of calls) {
-      const isPost =
-        (init?.method ?? "GET") === "POST" && /\/messages(\/|$)/.test(url);
-      expect(headersOf(init)["X-Board-Key"] !== undefined).toBe(isPost);
+      const boardRoute = /\/messages(\/|\?|$)/.test(url);
+      const carries = headersOf(init)["X-Board-Key"] !== undefined;
+      const isPost = (init?.method ?? "GET") === "POST";
+      if (!boardRoute) expect(carries).toBe(false);
+      if (boardRoute && isPost) expect(carries).toBe(true);
+      if (boardRoute && !isPost && carries) keyedReads += 1;
     }
+    expect(keyedReads).toBeGreaterThan(0);
     expect(calls.some(([, i]) => i?.method === "POST")).toBe(true);
   });
 });

@@ -189,9 +189,11 @@ describe("ThreadView", () => {
     await waitFor(() =>
       expect(screen.getByText(/claude-2: delivered/)).toBeInTheDocument(),
     );
-    // Reads never carry the board key.
+    // The coordinator answers 403 to a thread or held read that carries no
+    // proof of person, so every board-message read carries the board key.
+    expect(f.mock.calls.length).toBeGreaterThan(0);
     for (const [, init] of f.mock.calls as [string, RequestInit][]) {
-      expect(headersOf(init)["X-Board-Key"]).toBeUndefined();
+      expect(headersOf(init)["X-Board-Key"]).toBe("board-secret");
     }
   });
 
@@ -241,31 +243,73 @@ describe("ThreadView", () => {
     );
   });
 
-  it("disables release without a board key", async () => {
-    routeFetch({
-      "GET /messages/held": () =>
-        json({
-          messages: [
-            message({
-              deliveries: [
-                { ...message().deliveries[0]!, state: "held", hold_reason: "hop_limit" },
-              ],
-            }),
-          ],
-        }),
-      "GET /messages": () => json({ messages: [] }),
+  it("without a board key asks once whether messaging is on, then says a key is needed", async () => {
+    const f = routeFetch({
+      "GET /messages/held": () => json({ error: "forbidden" }, 403),
+      "GET /messages": () => json({ error: "forbidden" }, 403),
     });
     render(
       <ThreadView
         apiUrl="http://c"
         apiKey="k"
-        sessionId={null}
+        sessionId="sess-2"
         boardKey={null}
         refreshKey={0}
         onMessagingDisabled={vi.fn()}
       />,
     );
-    expect(await screen.findByRole("button", { name: /release/i })).toBeDisabled();
+    expect(
+      await screen.findByText(/board key is needed to read/i),
+    ).toBeInTheDocument();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(15000);
+    });
+    // One probe, no polling, no thread read, and no refusal shown as an error.
+    const calls = f.mock.calls as [string, RequestInit][];
+    expect(calls).toHaveLength(1);
+    expect(calls[0]![0]).toBe("http://c/messages/held");
+    expect(headersOf(calls[0]![1])["X-Board-Key"]).toBeUndefined();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole("button", { name: /release/i })).toBeNull();
+  });
+
+  it("reports messaging_disabled without a board key stored (scenario 9)", async () => {
+    routeFetch({
+      "GET /messages/held": () => json({ error: "messaging_disabled" }, 404),
+    });
+    const onDisabled = vi.fn();
+    const { container } = render(
+      <ThreadView
+        apiUrl="http://c"
+        apiKey="k"
+        sessionId="sess-2"
+        boardKey={null}
+        refreshKey={0}
+        onMessagingDisabled={onDisabled}
+      />,
+    );
+    await waitFor(() => expect(onDisabled).toHaveBeenCalled());
+    expect(container.querySelector("[data-testid=thread-view]")).toBeNull();
+  });
+
+  it("says so when the coordinator refuses the stored board key", async () => {
+    routeFetch({
+      "GET /messages/held": () => json({ error: "invalid_board_key" }, 403),
+      "GET /messages": () => json({ error: "invalid_board_key" }, 403),
+    });
+    render(
+      <ThreadView
+        apiUrl="http://c"
+        apiKey="k"
+        sessionId="sess-2"
+        boardKey="wrong"
+        refreshKey={0}
+        onMessagingDisabled={vi.fn()}
+      />,
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /board key was not accepted/i,
+    );
   });
 
   it("reports messaging_disabled and renders nothing (scenario 9)", async () => {
