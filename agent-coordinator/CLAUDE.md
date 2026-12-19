@@ -72,6 +72,10 @@ LOCAL AGENTS (Claude Code)     CLOUD AGENTS (Claude API)
 | `src/notifications/` | Pluggable notifier (Gmail, Telegram, webhook channels) |
 | `src/status.py` | Notification token lifecycle management |
 | `src/watchdog.py` | Periodic health monitoring (stale agents, aging approvals) |
+| `src/session_board.py` | Agent board read model behind `GET /status/agents`: handles, derived state, queued message counts |
+| `src/messaging.py` | Message board service: posting, `@name` resolution, kind stamping, inbox, receipts, hop cap, rate limit, expiry |
+| `src/messaging_api.py` | `/messages*` routes; every one answers 404 `messaging_disabled` while `COORDINATOR_MESSAGING_ENABLED` is off |
+| `src/board_cli.py` | Terminal board: `agents`, `msg send/reply/inbox`, `board-key new` |
 | `scripts/report_status.py` | Claude/Codex Stop hook for status reporting |
 | `database/migrations/*.sql` | Database schema |
 
@@ -152,6 +156,9 @@ When this MCP server is configured, these tools are available:
 - `get_my_profile()` - View agent profile
 - `query_audit(agent_id?, operation?, limit?)` - Query audit trail
 - `report_status(agent_id, change_id, phase, ...)` - Report agent status (heartbeat side effect)
+- `send_message(body, to?, reply_to?, request_id?)` - Post to the message board (only registered when `COORDINATOR_MESSAGING_ENABLED` is on)
+- `check_inbox(limit?)` - Read and receipt queued messages; the delivery path for harnesses without a printing hook
+- `ack_message(message_id)` - Mark a delivered message as acted on
 
 ## HTTP API Endpoints
 
@@ -182,6 +189,10 @@ All write endpoints require `X-API-Key` header.
 | `/status/report` | POST | No | Report agent status (heartbeat side effect) |
 | `/notifications/test` | POST | Yes | Send test notification to all channels |
 | `/notifications/status` | GET | No | Channel health and config status |
+| `/status/agents` | GET | Yes | Agent board: sessions grouped by project and change, with derived state |
+| `/messages` | POST / GET | Yes (`X-Board-Key` for a person) | Post a message, or read a thread; flag-gated |
+| `/messages/inbox` | GET | Yes | Deliveries waiting for the caller; reading marks nothing |
+| `/messages/delivered` | POST | Yes | Receipt sent after a hook has printed a batch |
 
 ## Database Tables
 
@@ -286,6 +297,16 @@ TELEGRAM_BOT_TOKEN=...                   # Optional: Telegram Bot API token
 TELEGRAM_CHAT_ID=...                     # Optional: Telegram chat to notify
 WEBHOOK_URL=https://ntfy.sh/my-topic     # Optional: generic webhook endpoint
 WATCHDOG_INTERVAL_SECONDS=60             # Watchdog check frequency (default 60)
+
+# Agent board and messaging (see docs/agent-coordinator.md)
+COORDINATOR_MESSAGING_ENABLED=false      # default off: /messages* answer 404 and the three MCP tools are not registered
+COORDINATION_BOARD_KEYS={}               # JSON map of human id -> SHA-256 of that person's board key (never the key itself)
+BOARD_NOTIFICATION_HUMAN=...             # Person that inbound Telegram and email replies post as; unset = inbound relay off
+BOARD_STALE_WORKING_SECONDS=900          # A working session with no report for this long reads as stale
+BOARD_STALE_WAITING_SECONDS=86400        # Same, for a session waiting on its person
+BOARD_MAX_AGENT_HOPS=3                   # Agent-to-agent chain length before a message is held
+BOARD_RATE_LIMIT_COUNT=20                # Posts per sender per BOARD_RATE_LIMIT_WINDOW_SECONDS (600)
+BOARD_MESSAGE_TTL_SECONDS=259200         # Undelivered deliveries expire after 72 hours
 
 # Cross-host PR review queue (factory Phase 1; see src/review_routes.py)
 REVIEW_PRODUCER_TOKEN=...                # Submit-only token for the GitHub Action producer;
