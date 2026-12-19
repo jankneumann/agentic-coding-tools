@@ -155,12 +155,12 @@ run in that order, because each one edits coordinator files the one before it ed
   **Dependencies**: 4.7
   **Files**: agent-coordinator/src/messaging_api.py, agent-coordinator/src/coordination_api.py, agent-coordinator/src/policy_engine.py, agent-coordinator/cedar/default_policies.cedar, agent-coordinator/cedar/schema.cedarschema, agent-coordinator/src/help_service.py, openspec/contracts/agent-coordinator/openapi/messages.yaml
 - [x] Checkpoint: `test_openapi_contract_verification.py` passes with no new baseline entry; with the flag off every message route answers 404 `messaging_disabled`
-- [ ] 4.9 (S) Write tests for the MCP tools: `send_message` from an agent is stored as a note, `check_inbox` returns queued deliveries and marks them delivered in the same call, and `ack_message` acknowledges
+- [x] 4.9 (S) Write tests for the MCP tools: `send_message` from an agent is stored as a note, `check_inbox` returns queued deliveries and marks them delivered in the same call, and `ack_message` acknowledges
   **Spec scenarios**: agent-coordinator.39, agent-coordinator.40
   **Design decisions**: D9, D13
   **Dependencies**: 4.4
   **Files**: agent-coordinator/tests/test_messaging_mcp.py
-- [ ] 4.10 (S) Add the `send_message`, `check_inbox` and `ack_message` tools to the MCP server
+- [x] 4.10 (S) Add the `send_message`, `check_inbox` and `ack_message` tools to the MCP server
   **Design decisions**: D9, D13
   **Dependencies**: 4.8, 4.9
   **Files**: agent-coordinator/src/coordination_mcp.py
