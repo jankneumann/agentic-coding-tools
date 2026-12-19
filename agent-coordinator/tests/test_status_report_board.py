@@ -236,3 +236,35 @@ def test_bad_lifecycle_event_is_rejected(client: TestClient) -> None:
     )
 
     assert response.status_code == 422
+
+
+def test_heartbeat_does_not_repeat_the_escalation(client: TestClient, db: _MemoryDb) -> None:
+    """A repeat stop in an unchanged ESCALATE stage is a heartbeat, not a new alert.
+
+    The stop hook downgrades the event to ``status.heartbeat`` once a stage has
+    been announced, and still sends ``needs_human`` so the board keeps showing
+    it. The flag is stored; the urgency is not raised a second time.
+    """
+    body = {"session_id": "s1", "change_id": "c", "phase": "ESCALATE", "needs_human": True}
+
+    first = client.post(
+        "/status/report", headers=CLAUDE_KEY, json={**body, "event_type": "status.escalated"}
+    )
+    repeat = client.post(
+        "/status/report", headers=CLAUDE_KEY, json={**body, "event_type": "status.heartbeat"}
+    )
+
+    assert first.json()["urgency"] == "high"
+    assert repeat.status_code == 200, repeat.text
+    assert repeat.json()["urgency"] == "low"
+    assert db.rows["s1"]["needs_human"] is True
+
+
+def test_needs_human_still_raises_other_events(client: TestClient) -> None:
+    response = client.post(
+        "/status/report",
+        headers=CLAUDE_KEY,
+        json={"change_id": "c", "phase": "IMPLEMENT", "needs_human": True},
+    )
+
+    assert response.json()["urgency"] == "high"

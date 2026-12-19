@@ -2946,7 +2946,9 @@ def create_coordination_api() -> FastAPI:
 
         # Determine urgency
         urgency = classify_urgency(request.event_type)
-        if request.needs_human and urgency != "high":
+        # A heartbeat repeats a state that was already announced, so it keeps
+        # its own urgency even while the session still needs a person.
+        if request.needs_human and request.event_type != "status.heartbeat":
             urgency = "high"
 
         # Emit coordinator_status NOTIFY via event bus.
