@@ -1063,6 +1063,91 @@ def load_human_principals(path: Path | None = None) -> list[HumanEntry]:
     ]
 
 
+BOARD_KEYS_ENV = "COORDINATION_BOARD_KEYS"
+_SHA256_HEX = re.compile(r"^[0-9a-f]{64}$")
+
+
+def parse_board_keys(raw: str | None = None) -> dict[str, list[str]]:
+    """Parse ``COORDINATION_BOARD_KEYS``: ``{"<human id>": "<sha256 hex>"}``.
+
+    A value may also be a list of digests, so a key can be rotated without a
+    gap. Only digests are configured; the key itself is never stored.
+
+    Raises:
+        ValueError: On malformed JSON or a value that is not a SHA-256 digest.
+            The message never contains a digest.
+    """
+    import json
+
+    text = os.environ.get(BOARD_KEYS_ENV, "") if raw is None else raw
+    if not text.strip():
+        return {}
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"{BOARD_KEYS_ENV} is not valid JSON") from exc
+    if not isinstance(data, dict):
+        raise ValueError(f"{BOARD_KEYS_ENV} must be a JSON object of human id to digest")
+    parsed: dict[str, list[str]] = {}
+    for human_id, value in data.items():
+        digests = value if isinstance(value, list) else [value]
+        cleaned: list[str] = []
+        for digest in digests:
+            if not isinstance(digest, str) or not _SHA256_HEX.match(digest.lower()):
+                raise ValueError(
+                    f"{BOARD_KEYS_ENV}: the value for '{human_id}' is not a "
+                    f"SHA-256 hex digest"
+                )
+            cleaned.append(digest.lower())
+        parsed[str(human_id)] = cleaned
+    return parsed
+
+
+def validate_board_keys(
+    keys: Mapping[str, list[str]] | None = None, humans: list[str] | None = None
+) -> None:
+    """Refuse to start when a board key names someone not under ``humans:``."""
+    configured = parse_board_keys() if keys is None else keys
+    if not configured:
+        return
+    known = {h.name for h in load_human_principals()} if humans is None else set(humans)
+    unknown = sorted(set(configured) - known)
+    if unknown:
+        raise ValueError(
+            f"{BOARD_KEYS_ENV} names {', '.join(unknown)}, which "
+            f"{'is' if len(unknown) == 1 else 'are'} not declared under humans: "
+            f"in agents.yaml"
+        )
+
+
+def hash_board_key(key: str) -> str:
+    import hashlib
+
+    return hashlib.sha256(key.encode("utf-8")).hexdigest()
+
+
+def resolve_board_key(
+    presented: str | None, keys: Mapping[str, list[str]] | None = None
+) -> str | None:
+    """Return the human id whose digest matches *presented*, else ``None``.
+
+    Compares in constant time against every configured digest, so the time
+    taken does not reveal which digest, if any, matched.
+    """
+    import hmac
+
+    if not presented:
+        return None
+    configured = parse_board_keys() if keys is None else keys
+    digest = hash_board_key(presented)
+    match: str | None = None
+    for human_id, digests in configured.items():
+        for candidate in digests:
+            if hmac.compare_digest(digest, candidate) and match is None:
+                match = human_id
+    return match
+
+
 def load_agents_config(
     path: Path | None = None,
     *,

@@ -470,12 +470,29 @@ class BoardConfig:
 
     stale_working_seconds: int = 900
     stale_waiting_seconds: int = 86400
+    # Message board (D13). COORDINATOR_MESSAGING_ENABLED defaults OFF.
+    messaging_enabled: bool = False
+    max_agent_hops: int = 3
+    rate_limit_count: int = 20
+    rate_limit_window_seconds: int = 600
+    message_ttl_seconds: int = 72 * 3600
 
     @classmethod
     def from_env(cls) -> BoardConfig:
         return cls(
             stale_working_seconds=int(os.environ.get("BOARD_STALE_WORKING_SECONDS", "900")),
             stale_waiting_seconds=int(os.environ.get("BOARD_STALE_WAITING_SECONDS", "86400")),
+            messaging_enabled=os.environ.get(
+                "COORDINATOR_MESSAGING_ENABLED", ""
+            ).strip().lower() in {"1", "true", "yes", "on"},
+            max_agent_hops=int(os.environ.get("BOARD_MAX_AGENT_HOPS", "3")),
+            rate_limit_count=int(os.environ.get("BOARD_RATE_LIMIT_COUNT", "20")),
+            rate_limit_window_seconds=int(
+                os.environ.get("BOARD_RATE_LIMIT_WINDOW_SECONDS", "600")
+            ),
+            message_ttl_seconds=int(
+                os.environ.get("BOARD_MESSAGE_TTL_SECONDS", str(72 * 3600))
+            ),
         )
 
 

@@ -134,12 +134,12 @@ run in that order, because each one edits coordinator files the one before it ed
   **Dependencies**: 4.3
   **Files**: agent-coordinator/src/messaging.py, agent-coordinator/src/watchdog.py, agent-coordinator/src/event_bus.py, agent-coordinator/src/config.py
 - [ ] Checkpoint: the service tests pass against the in-memory database double; nothing is reachable over HTTP yet
-- [ ] 4.5 (S) Write tests for the board key: a valid key identifies its person, an unknown key is refused and not treated as an agent post, a board key with no coordinator key is refused, a board key on a route outside messaging changes nothing, a configured key for an unknown person stops startup, and no generated agent environment contains a board key or its digest
+- [x] 4.5 (S) Write tests for the board key: a valid key identifies its person, an unknown key is refused and not treated as an agent post, a board key with no coordinator key is refused, a board key on a route outside messaging changes nothing, a configured key for an unknown person stops startup, and no generated agent environment contains a board key or its digest
   **Spec scenarios**: agent-identity.1, agent-identity.2, agent-identity.3, agent-identity.4, agent-identity.5, agent-identity.7
   **Design decisions**: D7
   **Dependencies**: 4.2
   **Files**: agent-coordinator/tests/test_board_key.py, agent-coordinator/tests/test_human_principals.py
-- [ ] 4.6 (S) Parse and check `COORDINATION_BOARD_KEYS` at startup and add the constant-time board key lookup used by the messaging routes
+- [x] 4.6 (S) Parse and check `COORDINATION_BOARD_KEYS` at startup and add the constant-time board key lookup used by the messaging routes
   **Design decisions**: D7
   **Dependencies**: 4.5
   **Files**: agent-coordinator/src/agents_config.py, agent-coordinator/src/config.py

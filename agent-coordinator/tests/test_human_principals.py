@@ -243,3 +243,33 @@ class TestSchemaMirror:
         names = AGENTS_SCHEMA["properties"]["humans"]["propertyNames"]
         assert principal_id["pattern"] == PRINCIPAL_ID_PATTERN == names["pattern"]
         assert principal_id["maxLength"] == names["maxLength"] == 64
+
+
+# --- board keys name only declared humans (add-coordinator-message-board D7) ---
+
+
+def test_board_key_for_a_declared_human_passes_startup_check(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from src import agents_config
+    from src.agents_config import BOARD_KEYS_ENV, hash_board_key, validate_board_keys
+
+    registry = tmp_path / "agents.yaml"
+    registry.write_text(AGENTS_ONLY + HUMANS_BLOCK)
+    monkeypatch.setattr(agents_config, "_default_agents_path", lambda: registry)
+    monkeypatch.setenv(BOARD_KEYS_ENV, json.dumps({"jan": hash_board_key("k" * 40)}))
+    validate_board_keys()
+
+
+def test_board_key_for_an_undeclared_person_stops_startup(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from src import agents_config
+    from src.agents_config import BOARD_KEYS_ENV, hash_board_key, validate_board_keys
+
+    registry = tmp_path / "agents.yaml"
+    registry.write_text(AGENTS_ONLY + HUMANS_BLOCK)
+    monkeypatch.setattr(agents_config, "_default_agents_path", lambda: registry)
+    monkeypatch.setenv(BOARD_KEYS_ENV, json.dumps({"stranger": hash_board_key("k" * 40)}))
+    with pytest.raises(ValueError, match="stranger"):
+        validate_board_keys()
