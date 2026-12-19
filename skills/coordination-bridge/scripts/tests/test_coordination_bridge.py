@@ -26,6 +26,7 @@ def _state(**overrides: Any) -> dict[str, Any]:
         "CAN_MERGE_QUEUE": False,
         "CAN_ISSUES": False,
         "CAN_CODE_SEARCH": False,
+        "CAN_MESSAGE": False,
     }
     base.update(overrides)
     return base
@@ -106,6 +107,7 @@ def test_detect_coordination_partial_capabilities(monkeypatch) -> None:
             "/handoffs/write": {"status_code": 404, "data": {}, "error": "not found"},
             "/features/active": {"status_code": 404, "data": {}, "error": "not found"},
             "/merge-queue": {"status_code": 404, "data": {}, "error": "not found"},
+            "/messages/delivered": {"status_code": 404, "data": {"error": "messaging_disabled"}, "error": "not found"},
             "/issues/list": {"status_code": 200, "data": {"success": True, "issues": [], "count": 0}, "error": None},
             "/search/code/status": {
                 "status_code": 200,
@@ -136,6 +138,7 @@ def test_detect_coordination_partial_capabilities(monkeypatch) -> None:
     assert result["CAN_MERGE_QUEUE"] is False
     assert result["CAN_ISSUES"] is True
     assert result["CAN_CODE_SEARCH"] is False
+    assert result["CAN_MESSAGE"] is False
 
 
 def test_try_lock_skips_when_capability_missing(monkeypatch) -> None:
@@ -964,3 +967,239 @@ def test_a_forbidden_response_is_distinguished_from_a_rejected_key(monkeypatch) 
     assert result["reason"] == "forbidden"
     assert result["status_code"] == 403
     assert "not permitted to act as requested agent_id" in result["detail"]
+
+
+# --- message board helpers (coordinator-messaging bridge) -------------------
+
+_MSG_ID = "11111111-1111-4111-8111-111111111111"
+
+
+def _detect_with_messages(monkeypatch, status_code: int) -> list[dict[str, Any]]:
+    """Run detect_coordination with /messages/delivered answering ``status_code``."""
+    monkeypatch.setattr(
+        coordination_bridge, "_resolve_http_url", lambda http_url=None: "http://coord.example"
+    )
+    monkeypatch.setattr(coordination_bridge, "_resolve_api_key", lambda api_key=None: "token")
+    calls: list[dict[str, Any]] = []
+
+    def fake_http_request(*, method: str, path: str, **kwargs: Any) -> dict[str, Any]:
+        calls.append({"method": method, "path": path, **kwargs})
+        if path == "/health":
+            return {"status_code": 200, "data": {}, "error": None}
+        if path == "/messages/delivered":
+            return {"status_code": status_code, "data": {}, "error": None}
+        return {"status_code": 404, "data": {}, "error": "not found"}
+
+    monkeypatch.setattr(coordination_bridge, "_http_request", fake_http_request)
+    return calls
+
+
+def test_can_message_true_when_route_exists(monkeypatch) -> None:
+    _detect_with_messages(monkeypatch, 422)
+    assert coordination_bridge.detect_coordination()["CAN_MESSAGE"] is True
+
+
+def test_can_message_false_when_route_answers_404(monkeypatch) -> None:
+    _detect_with_messages(monkeypatch, 404)
+    assert coordination_bridge.detect_coordination()["CAN_MESSAGE"] is False
+
+
+def test_try_send_message_returns_message_id(monkeypatch) -> None:
+    monkeypatch.setattr(
+        coordination_bridge, "detect_coordination", lambda **_: _state(CAN_MESSAGE=True)
+    )
+    seen: dict[str, Any] = {}
+
+    def fake_http_request(**kwargs: Any) -> dict[str, Any]:
+        seen.update(kwargs)
+        return {
+            "status_code": 200,
+            "data": {"message": {"id": _MSG_ID}, "duplicate": False},
+            "error": None,
+        }
+
+    monkeypatch.setattr(coordination_bridge, "_http_request", fake_http_request)
+
+    result = coordination_bridge.try_send_message(
+        body="hello", to=["codex-1"], session_id="s-1", request_id="req-12345678"
+    )
+
+    assert result["status"] == "ok"
+    assert result["response"]["message"]["id"] == _MSG_ID
+    assert seen["method"] == "POST"
+    assert seen["path"] == "/messages"
+    assert seen["payload"] == {
+        "body": "hello",
+        "request_id": "req-12345678",
+        "to": ["codex-1"],
+        "session_id": "s-1",
+    }
+
+
+def test_try_send_message_never_sends_a_board_key(monkeypatch) -> None:
+    monkeypatch.setattr(
+        coordination_bridge, "detect_coordination", lambda **_: _state(CAN_MESSAGE=True)
+    )
+    seen: dict[str, Any] = {}
+
+    def fake_http_request(**kwargs: Any) -> dict[str, Any]:
+        seen.update(kwargs)
+        return {"status_code": 200, "data": {}, "error": None}
+
+    monkeypatch.setattr(coordination_bridge, "_http_request", fake_http_request)
+    monkeypatch.setenv("COORDINATION_BOARD_KEY", "secret-board-key")
+
+    coordination_bridge.try_send_message(body="hi", to=["a-1"], session_id="s-1")
+
+    assert "X-Board-Key" not in str(seen)
+    assert "secret-board-key" not in str(seen)
+    assert len(seen["payload"]["request_id"]) >= 8
+
+
+def test_try_send_message_skips_without_post_when_capability_missing(monkeypatch) -> None:
+    monkeypatch.setattr(
+        coordination_bridge, "detect_coordination", lambda **_: _state(CAN_MESSAGE=False)
+    )
+
+    def boom(**_: Any) -> dict[str, Any]:
+        raise AssertionError("no request may be made")
+
+    monkeypatch.setattr(coordination_bridge, "_http_request", boom)
+
+    result = coordination_bridge.try_send_message(body="hi", to=["a-1"], session_id="s-1")
+
+    assert result["status"] == "skipped"
+    assert result["reason"] == "capability_unavailable"
+
+
+def test_try_send_message_skips_when_route_answers_404(monkeypatch) -> None:
+    monkeypatch.setattr(
+        coordination_bridge, "detect_coordination", lambda **_: _state(CAN_MESSAGE=True)
+    )
+    monkeypatch.setattr(
+        coordination_bridge,
+        "_http_request",
+        lambda **_: {
+            "status_code": 404,
+            "data": {"error": "messaging_disabled"},
+            "error": "not found",
+        },
+    )
+
+    result = coordination_bridge.try_send_message(body="hi", to=["a-1"], session_id="s-1")
+
+    assert result["status"] == "skipped"
+
+
+def test_try_check_inbox_reads_then_receipts_exactly_the_returned_ids(monkeypatch) -> None:
+    monkeypatch.setattr(
+        coordination_bridge, "detect_coordination", lambda **_: _state(CAN_MESSAGE=True)
+    )
+    other = "22222222-2222-4222-8222-222222222222"
+    calls: list[dict[str, Any]] = []
+
+    def fake_http_request(**kwargs: Any) -> dict[str, Any]:
+        calls.append(kwargs)
+        if kwargs["method"] == "GET":
+            return {
+                "status_code": 200,
+                "data": {
+                    "deliveries": [
+                        {"message_id": _MSG_ID, "kind": "note", "body": "a"},
+                        {"message_id": other, "kind": "instruction", "body": "b"},
+                    ],
+                    "remaining": 3,
+                },
+                "error": None,
+            }
+        return {"status_code": 200, "data": {"delivered": [_MSG_ID, other]}, "error": None}
+
+    monkeypatch.setattr(coordination_bridge, "_http_request", fake_http_request)
+
+    result = coordination_bridge.try_check_inbox(session_id="s-1", limit=2)
+
+    assert result["status"] == "ok"
+    assert [d["message_id"] for d in result["response"]["deliveries"]] == [_MSG_ID, other]
+    assert calls[0]["method"] == "GET"
+    assert calls[0]["path"].startswith("/messages/inbox?")
+    assert "session_id=s-1" in calls[0]["path"] and "limit=2" in calls[0]["path"]
+    assert calls[1]["method"] == "POST"
+    assert calls[1]["path"] == "/messages/delivered"
+    assert calls[1]["payload"] == {"session_id": "s-1", "message_ids": [_MSG_ID, other]}
+
+
+def test_try_check_inbox_empty_inbox_posts_no_receipt(monkeypatch) -> None:
+    monkeypatch.setattr(
+        coordination_bridge, "detect_coordination", lambda **_: _state(CAN_MESSAGE=True)
+    )
+    calls: list[dict[str, Any]] = []
+
+    def fake_http_request(**kwargs: Any) -> dict[str, Any]:
+        calls.append(kwargs)
+        return {"status_code": 200, "data": {"deliveries": [], "remaining": 0}, "error": None}
+
+    monkeypatch.setattr(coordination_bridge, "_http_request", fake_http_request)
+
+    result = coordination_bridge.try_check_inbox(session_id="s-1")
+
+    assert result["status"] == "ok"
+    assert len(calls) == 1
+
+
+def test_try_check_inbox_skips_when_coordinator_unreachable(monkeypatch) -> None:
+    monkeypatch.setattr(
+        coordination_bridge,
+        "detect_coordination",
+        lambda **_: _state(COORDINATOR_AVAILABLE=False, COORDINATION_TRANSPORT="none"),
+    )
+
+    result = coordination_bridge.try_check_inbox(session_id="s-1")
+
+    assert result["status"] == "skipped"
+    assert result["reason"] == "coordinator_unavailable"
+
+
+def test_try_check_inbox_skips_when_request_fails(monkeypatch) -> None:
+    monkeypatch.setattr(
+        coordination_bridge, "detect_coordination", lambda **_: _state(CAN_MESSAGE=True)
+    )
+    monkeypatch.setattr(
+        coordination_bridge,
+        "_http_request",
+        lambda **_: {"status_code": None, "data": None, "error": "timed out"},
+    )
+
+    result = coordination_bridge.try_check_inbox(session_id="s-1")
+
+    assert result["status"] == "skipped"
+    assert result["reason"] == "coordinator_unreachable"
+
+
+def test_try_ack_message_posts_ack(monkeypatch) -> None:
+    monkeypatch.setattr(
+        coordination_bridge, "detect_coordination", lambda **_: _state(CAN_MESSAGE=True)
+    )
+    seen: dict[str, Any] = {}
+
+    def fake_http_request(**kwargs: Any) -> dict[str, Any]:
+        seen.update(kwargs)
+        return {"status_code": 200, "data": {"state": "acknowledged"}, "error": None}
+
+    monkeypatch.setattr(coordination_bridge, "_http_request", fake_http_request)
+
+    result = coordination_bridge.try_ack_message(message_id=_MSG_ID, session_id="s-1")
+
+    assert result["status"] == "ok"
+    assert seen["method"] == "POST"
+    assert seen["path"] == f"/messages/{_MSG_ID}/ack"
+    assert seen["payload"] == {"session_id": "s-1"}
+
+
+def test_try_ack_message_skips_when_capability_missing(monkeypatch) -> None:
+    monkeypatch.setattr(
+        coordination_bridge, "detect_coordination", lambda **_: _state(CAN_MESSAGE=False)
+    )
+
+    result = coordination_bridge.try_ack_message(message_id=_MSG_ID, session_id="s-1")
+
+    assert result["status"] == "skipped"

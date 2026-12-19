@@ -237,13 +237,13 @@ run in that order, because each one edits coordinator files the one before it ed
 
 ## Phase 7 — Bridge and documentation (wp-docs-bridge)
 
-- [ ] 7.1 (S) Write tests for the bridge helpers: each returns the coordinator's answer when messaging is on, each reports `skipped` and `CAN_MESSAGE` is false when the route answers 404, and each reports `skipped` when the coordinator is unreachable
+- [x] 7.1 (S) Write tests for the bridge helpers: each returns the coordinator's answer when messaging is on, each reports `skipped` and `CAN_MESSAGE` is false when the route answers 404, and each reports `skipped` when the coordinator is unreachable
   **Spec scenarios**: coordination-bridge.1, coordination-bridge.2, coordination-bridge.3
   **Contracts**: contracts/openapi/v1.yaml
   **Design decisions**: D13
   **Dependencies**: 1.1
   **Files**: skills/coordination-bridge/scripts/tests/test_coordination_bridge.py
-- [ ] 7.2 (S) Add `try_send_message`, `try_check_inbox`, `try_ack_message` and the `CAN_MESSAGE` flag with its probe to the bridge
+- [x] 7.2 (S) Add `try_send_message`, `try_check_inbox`, `try_ack_message` and the `CAN_MESSAGE` flag with its probe to the bridge
   **Contracts**: contracts/openapi/v1.yaml
   **Design decisions**: D13
   **Dependencies**: 7.1

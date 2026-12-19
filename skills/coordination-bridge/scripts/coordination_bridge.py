@@ -13,6 +13,7 @@ import json
 import logging
 import os
 import re
+import uuid
 from typing import TYPE_CHECKING, Any
 from urllib import error as url_error
 from urllib import parse as url_parse
@@ -80,6 +81,7 @@ _CAPABILITY_FLAGS = (
     "CAN_MERGE_QUEUE",
     "CAN_ISSUES",
     "CAN_CODE_SEARCH",
+    "CAN_MESSAGE",
 )
 
 _CAPABILITY_PROBES: dict[str, list[tuple[str, str, dict[str, Any] | None]]] = {
@@ -101,6 +103,9 @@ _CAPABILITY_PROBES: dict[str, list[tuple[str, str, dict[str, Any] | None]]] = {
     # Read-only list with empty filter — returns 200 on healthy deployments,
     # 404 when the issues feature isn't deployed.
     "CAN_ISSUES": [("POST", "/issues/list", {})],
+    # An empty receipt answers 422 when messaging is on and 404
+    # (`messaging_disabled`) when it is off, and records nothing either way.
+    "CAN_MESSAGE": [("POST", "/messages/delivered", {})],
 }
 
 _HANDOFF_WRITE_ENDPOINTS: list[tuple[str, str]] = [
@@ -251,6 +256,7 @@ def _coordinator_state(
         "feature_registry": response["CAN_FEATURE_REGISTRY"],
         "merge_queue": response["CAN_MERGE_QUEUE"],
         "code_search": response["CAN_CODE_SEARCH"],
+        "message": response["CAN_MESSAGE"],
     }
     return response
 
@@ -1503,6 +1509,106 @@ def try_mark_merged(
         method="POST",
         path=f"/merge-queue/merged/{feature_id}",
         payload=None,
+        http_url=http_url,
+        api_key=api_key,
+    )
+
+
+def try_send_message(
+    *,
+    body: str,
+    to: list[str] | None = None,
+    reply_to: str | None = None,
+    session_id: str | None = None,
+    request_id: str | None = None,
+    http_url: str | None = None,
+    api_key: str | None = None,
+) -> dict[str, Any]:
+    """Post a board message as an agent; never sends a board key.
+
+    ``request_id`` makes a retried post store one message; pass the same value
+    on a retry. When omitted a fresh one is generated.
+    """
+    payload: dict[str, Any] = {
+        "body": body,
+        "request_id": request_id or uuid.uuid4().hex,
+    }
+    if to is not None:
+        payload["to"] = to
+    if reply_to is not None:
+        payload["reply_to"] = reply_to
+    if session_id is not None:
+        payload["session_id"] = session_id
+    return _execute_single_endpoint_operation(
+        operation="try_send_message",
+        capability_flag="CAN_MESSAGE",
+        method="POST",
+        path="/messages",
+        payload=payload,
+        http_url=http_url,
+        api_key=api_key,
+    )
+
+
+def try_check_inbox(
+    *,
+    session_id: str,
+    limit: int = 20,
+    http_url: str | None = None,
+    api_key: str | None = None,
+) -> dict[str, Any]:
+    """Read a session's queued messages, then confirm delivery of exactly those ids."""
+    state = detect_coordination(http_url=http_url, api_key=api_key)
+    query = url_parse.urlencode({"session_id": session_id, "limit": limit})
+    inbox = _execute_single_endpoint_operation(
+        operation="try_check_inbox",
+        capability_flag="CAN_MESSAGE",
+        method="GET",
+        path=f"/messages/inbox?{query}",
+        payload=None,
+        http_url=http_url,
+        api_key=api_key,
+        _coordination_state=state,
+    )
+    if inbox.get("status") != "ok":
+        return inbox
+    deliveries = inbox["data"].get("deliveries")
+    ids = [
+        item["message_id"]
+        for item in (deliveries if isinstance(deliveries, list) else [])
+        if isinstance(item, dict) and isinstance(item.get("message_id"), str)
+    ]
+    if not ids:
+        return inbox
+    receipt = _execute_single_endpoint_operation(
+        operation="try_check_inbox",
+        capability_flag="CAN_MESSAGE",
+        method="POST",
+        path="/messages/delivered",
+        payload={"session_id": session_id, "message_ids": ids},
+        http_url=http_url,
+        api_key=api_key,
+        _coordination_state=state,
+    )
+    # A failed receipt leaves the deliveries queued, so they are returned again:
+    # delivery is at-least-once, and the caller still has the messages.
+    return {**inbox, "receipt": receipt["status"]}
+
+
+def try_ack_message(
+    *,
+    message_id: str,
+    session_id: str,
+    http_url: str | None = None,
+    api_key: str | None = None,
+) -> dict[str, Any]:
+    """Acknowledge a delivered message on behalf of a session."""
+    return _execute_single_endpoint_operation(
+        operation="try_ack_message",
+        capability_flag="CAN_MESSAGE",
+        method="POST",
+        path=f"/messages/{url_parse.quote(message_id, safe='')}/ack",
+        payload={"session_id": session_id},
         http_url=http_url,
         api_key=api_key,
     )
