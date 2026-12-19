@@ -9,12 +9,12 @@ run in that order, because each one edits coordinator files the one before it ed
 
 ## Phase 1 — Contracts (wp-contracts)
 
-- [ ] 1.1 (S) Validate the change contracts: `contracts/openapi/v1.yaml` parses as OpenAPI 3.1, `contracts/db/schema.sql` applies to a database that already holds migrations 001 to 046, and `contracts/events/coordinator_message.schema.json` is a valid JSON Schema whose properties include no message body
+- [x] 1.1 (S) Validate the change contracts: `contracts/openapi/v1.yaml` parses as OpenAPI 3.1, `contracts/db/schema.sql` applies to a database that already holds migrations 001 to 046, and `contracts/events/coordinator_message.schema.json` is a valid JSON Schema whose properties include no message body
   **Contracts**: contracts/openapi/v1.yaml, contracts/db/schema.sql, contracts/events/coordinator_message.schema.json
   **Design decisions**: D1, D3, D5, D11
   **Dependencies**: None
   **Files**: openspec/changes/add-coordinator-message-board/contracts/openapi/v1.yaml, openspec/changes/add-coordinator-message-board/contracts/db/schema.sql, openspec/changes/add-coordinator-message-board/contracts/events/coordinator_message.schema.json, openspec/changes/add-coordinator-message-board/contracts/README.md
-- [ ] Checkpoint: all three contract files validate; later phases read them and do not edit them
+- [x] Checkpoint: all three contract files validate; later phases read them and do not edit them
 
 ## Phase 2 — Session status and handles (wp-session-status)
 
