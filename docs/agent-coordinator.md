@@ -142,6 +142,158 @@ Local agents connect via MCP (stdio transport). Cloud agents with restricted net
 | `query_audit` | Query the audit trail |
 | `check_policy` | Check operation authorization (Cedar/native) |
 | `validate_cedar_policy` | Validate Cedar policy syntax |
+| `send_message` | Post a message to a session handle or a person (`@claude-2 ...`). Only when `COORDINATOR_MESSAGING_ENABLED` is on; sent as an agent, so always a `note` |
+| `check_inbox` | Read this session's queued messages and mark exactly those delivered, in one call. Only when messaging is on |
+| `ack_message` | Acknowledge a delivered message. Only when messaging is on |
+
+## Session Status and Message Board
+
+The coordinator can show what every agent session is doing and let people and agents send each
+other short text messages. The status view needs no flag. Messaging is behind
+`COORDINATOR_MESSAGING_ENABLED`, which defaults to off, so none of the message features below are
+active until you turn them on.
+
+### Status view and handles
+
+Each session that registers gets a **handle**, a short label such as `claude-2` or `codex-1`, in the form
+`<prefix>-<n>`. The handle is unique among sessions that have not ended and is only a label for
+addressing; it never decides who may do what. Set `COORDINATOR_AGENT_HANDLE` to request a
+specific handle. If it is taken, reserved or malformed, the session gets the next free default.
+
+Sessions report a stage, task counts, a status message and a needs-human flag through the
+lifecycle hooks (see [cloud-session-hooks.md](cloud-session-hooks.md)). `GET /status/agents`
+returns live sessions, and sessions that ended in the last 24 hours, grouped by project and then
+by change. Each session has a derived state:
+
+| State | Meaning |
+|-------|---------|
+| `working` | A prompt, tick or sub-agent stop was reported within 15 minutes |
+| `waiting` | The session started or stopped within 24 hours and is not running a turn |
+| `stale` | The last report is older than those limits |
+| `ended` | The session ended |
+
+A stage read from `tasks.md` or the branch name is shown as inferred, because it is a reading of
+files, not a statement by the agent. The web view is described in
+[kanban-viz/README.md](kanban-viz/README.md).
+
+### Message routes
+
+All routes need the coordinator key. With messaging off, each answers 404 `messaging_disabled`.
+
+| Route | Purpose |
+|-------|---------|
+| `POST /messages` | Post a message. `body` is 1 to 4000 characters and `request_id` makes a retry store one message |
+| `GET /messages` | Read a thread or one session's messages |
+| `GET /messages/inbox` | Read a recipient's queued deliveries, oldest first. Marks nothing |
+| `POST /messages/delivered` | Record that messages were shown, for exactly the ids named |
+| `POST /messages/{message_id}/ack` | Acknowledge a delivered message |
+| `GET /messages/held` | List messages held by the hop limit |
+| `POST /messages/{message_id}/release` | Release a held message. Needs a board key |
+
+Recipients are the `@name` tokens that open the body, or an explicit `to` list, which wins. A name
+is a live session handle or a person listed under `humans:` in `agents.yaml`. An unknown name
+rejects the whole post with 422 and the nearest handles. There is no broadcast, and a session
+cannot message itself.
+
+### Instructions, notes and the board key
+
+The coordinator marks each delivery as an `instruction` or a `note`; a client cannot choose.
+A message is an instruction only when its sender is the recipient session's human principal.
+Everything else is a note, which is information and not a command. A session's principal is the
+one person under `humans:` when exactly one is configured; with zero or several, every delivery
+is a note. See the [multiplayer guide](guides/multiplayer-collaboration.md#direct-messages-to-agents).
+
+A person proves who they are with a **board key**, a secret sent in the `X-Board-Key` header
+next to the coordinator key. The coordinator keeps only its SHA-256 digest. A board key
+identifies a person on the messaging routes and grants nothing else. A board key that matches no
+person is refused with 403; it is not treated as an agent post.
+
+### Command line
+
+| Command | What it does |
+|---------|--------------|
+| `coordination-cli agents` | Print the status view as a table. `--watch` redraws it |
+| `coordination-cli msg send "@claude-2 ..."` | Post a message as the person who owns the board key |
+| `coordination-cli msg inbox` | Read that person's queued messages |
+| `coordination-cli msg reply` | Reply to a message |
+| `coordination-cli board-key new --human <id>` | Generate a key, print it once and print the digest line to add to `COORDINATION_BOARD_KEYS`. Works offline |
+
+`agents` and `msg` call the coordinator over HTTP, using `COORDINATION_API_URL` and
+`COORDINATION_API_KEY`, so they work from a laptop that has no database access. The CLI reads
+the board key from a file: `--board-key-file`, `COORDINATION_BOARD_KEY_FILE`, or
+`~/.config/coordination-cli/board-key`. It refuses a file that group or others can read, and it
+does not accept the key as an environment variable, because agent CLIs inherit the shell
+environment.
+
+### Configuration
+
+| Variable | Default | Meaning |
+|----------|---------|---------|
+| `COORDINATOR_MESSAGING_ENABLED` | off | Turns on every messaging route and tool |
+| `COORDINATION_BOARD_KEYS` | unset | JSON object from human id to the SHA-256 of that person's board key. An id not under `humans:` stops startup |
+| `BOARD_STALE_WORKING_SECONDS` | 900 | Age after which a `working` session shows as `stale` |
+| `BOARD_STALE_WAITING_SECONDS` | 86400 | Age after which a `waiting` session shows as `stale` |
+| `BOARD_MESSAGE_TTL_SECONDS` | 259200 (72 hours) | A delivery still `queued` or `held` after this long becomes `undeliverable` |
+| `BOARD_MAX_AGENT_HOPS` | 3 | Consecutive agent messages in a thread before further deliveries are held |
+| `BOARD_RATE_LIMIT_COUNT` | 20 | Posts one session may make in the window; more is refused with 429 |
+| `BOARD_RATE_LIMIT_WINDOW_SECONDS` | 600 | The rate-limit window |
+| `BOARD_MAX_STOP_CONTINUATIONS` | 3 | Times in a row the Stop hook may continue a turn for an instruction |
+| `BOARD_NOTIFICATION_HUMAN` | the only person under `humans:` | The person whose Telegram chat and email replies are accepted |
+| `COORDINATOR_AGENT_HANDLE` | unset | Handle a session asks for when it registers |
+
+Telegram and email notifications are off unless a channel is named in `NOTIFICATION_CHANNELS`.
+Notifications carry message ids, never message bodies.
+
+### Turning it on and off
+
+1. Apply migrations `047_agent_session_board.sql` and `048_agent_messages.sql`.
+2. Start the coordinator with messaging off. The status view and the Agents tab work from here,
+   once the hooks are installed.
+3. Run `coordination-cli board-key new --human <id>`, save the key in a file only you can read,
+   and put the printed digest line in `COORDINATION_BOARD_KEYS`.
+4. Set `COORDINATOR_MESSAGING_ENABLED=true` and restart.
+5. Optionally name a channel in `NOTIFICATION_CHANNELS`.
+
+To turn messaging off, unset the flag and restart. Stored messages stay in the tables and are
+not delivered. To remove the hooks as well, delete the `board_hook.py` entries from
+`.claude/settings.json`. There are no down migrations; undoing the schema takes a new forward
+migration.
+
+### How a message reaches a session
+
+Delivery is pulled by the session, never pushed into it. In Claude Code the hook script
+`board_hook.py` reads the inbox at session start, on each prompt, after tool calls (at most once
+every 30 seconds) and when a turn ends. Only an `instruction` can keep a turn from ending, and at
+most `BOARD_MAX_STOP_CONTINUATIONS` times in a row. A note never starts or extends a turn. A
+message waits until the next of these points, so it never interrupts a running turn. A Codex
+session receives messages only when its agent calls `check_inbox`, and the board marks it as
+tool-delivered. Waking an idle agent to deliver a message is deferred and is not part of this
+feature.
+
+Delivery is at least once: each message is printed with its id so a repeat is recognisable.
+Skills that call the coordination bridge use `try_send_message`, `try_check_inbox` and
+`try_ack_message`; they return a `skipped` result and never raise when the coordinator is
+unreachable or messaging is off (`CAN_MESSAGE` is false).
+
+### Limits you should know
+
+- Agents on one machine run as the same OS user, so an agent can read a board key file. The file
+  is kept outside every repository and out of the environment, and every post made with a board key
+  is audited with its source. Reading is not prevented.
+- All agents share the coordinator key, so any agent can read any session's inbox and any thread
+  unless per-agent keys are configured. The board is not a private channel. Do not put secrets
+  in a message; bodies are stored as written and are not scanned.
+- A note is text in an agent's context. It is framed as information and does not extend a turn,
+  but the framing cannot make a model ignore it.
+
+### Terms-of-service posture
+
+This is an engineering note, not legal advice. The coordinator stores and routes text. It holds
+only its own keys and never holds a vendor credential. It makes no model call. It starts no
+agent CLI process: every delivery happens inside a session that its owner started under their own
+login, through the CLI's documented hooks and MCP interface. Waking an idle agent would start a
+CLI with no person present, so it is deferred; if built, it falls under
+`add-headless-auth-policy`.
 
 ## Parallel Workflow Coordinator Extensions
 

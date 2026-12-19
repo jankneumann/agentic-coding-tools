@@ -41,6 +41,43 @@ VITE_COORDINATOR_API_KEY=your-api-key-here
 | `OPENSPEC_SOURCES` | no | _(implicit `local:.`)_ | Comma-separated list of OpenSpec proposal sources. Each entry is `local:<path>` (filesystem walk) or `github:<owner>/<repo>` (GitHub REST API). Empty = implicit `local:.` source pointing at the coordinator's own checkout (preserves PR #211 single-source behavior). Example: `local:/app/openspec,github:jankneumann/newsletter-aggregator,github:jankneumann/agentic-assistant`. |
 | `OPENSPEC_SOURCES_GITHUB_CAP` | no | `50` | Maximum number of changes fetched per GitHub source per refresh. Raises a `github_budget_exceeded` warning (visible as a partial-result chip on the Proposals row) when exceeded. Raise this value for repos with more than ~20 in-flight changes. |
 
+## Agents Tab
+
+The Agents tab, next to the board, shows every agent session the coordinator knows about,
+grouped by project and then by change. It reads `GET /status/agents` every 5 seconds while the
+page is visible and stops while it is hidden. The session list needs no flag.
+
+Each row shows the session's handle (such as `claude-2`), agent type, stage, task progress when
+known, state (`working`, `waiting`, `stale` or `ended`, always as text), time since the last
+report, status message and the number of queued messages. A session that needs a person is
+marked and listed first in its group. A stage inferred from files is labelled as inferred. If a
+refresh fails, the tab keeps the last data, shows when it last succeeded and says the data is
+not current. With no sessions it says none are registered and points to
+[cloud-session-hooks.md](../cloud-session-hooks.md).
+
+### Composer and threads
+
+When the coordinator has `COORDINATOR_MESSAGING_ENABLED` on, the tab also shows a composer.
+Type `@` to complete a handle from the sessions on screen, or select a row to address that
+session. The thread view shows each message with the state of every delivery: `queued`,
+`delivered`, `acknowledged`, `held` or `undeliverable`. A held message shows its reason and a
+release button. If you mistype a handle, the composer keeps your text and offers the nearest
+handles. A message you send as the session's person is an `instruction`; see
+[agent-coordinator.md](../agent-coordinator.md#session-status-and-message-board) for what that
+means. When messaging is off, the composer and threads are hidden and the session list stays.
+
+### Where the board key is stored
+
+Sending needs your board key, as well as the coordinator key. The tab sends it in the
+`X-Board-Key` header on posts and releases, and on no other request. With no key stored, the
+composer is disabled and says a board key is needed.
+
+- Desktop (Tauri) app: the key is read from the OS keychain.
+- Browser: paste the key once; it is kept in `localStorage`.
+
+The key is never a build-time variable and never appears in the built bundle, so do not put it in
+`.env.local`. Generate one with `coordination-cli board-key new --human <id>`.
+
 ## Multi-Repository Support
 
 The board surfaces work from multiple repositories in a single view.
@@ -198,6 +235,8 @@ npm run typecheck # TypeScript strict check
 | `POST /events/auth` | Mint short-lived SSE token |
 | `GET /events/work` | SSE stream (transition, audit, snapshot events) |
 | `POST /issues/list` | Initial board fetch |
+| `GET /status/agents` | Agents tab session list (polled every 5s) |
+| `POST /messages`, `GET /messages`, `POST /messages/{message_id}/release` | Composer, thread view and release; only when messaging is on |
 | `PATCH /issues/{id}/labels` | Drag-to-Ready sets `pending-approval` label |
 | `POST /agents/{id}/kick` | Force-kick a blocked agent (consent-gated) |
 | `PUT /kanban-viz/saved-views/{slug}` | Persist a saved view |

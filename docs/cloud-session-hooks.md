@@ -27,12 +27,41 @@ available.
 | `SessionStart` | `register_agent.py` | Reports session start, loads previous handoff | Yes for handoff read (`X-API-Key`) |
 | `Stop` / `SubagentStop` | `report_status.py` | Reports phase transitions, heartbeat | Optional; key resolves identity when present |
 | `SessionEnd` | `deregister_agent.py` | Writes final handoff, reports session end | Yes for handoff write (`X-API-Key`) |
+| `SessionStart` | `board_hook.py` (after `register_agent.py`) | Prints the session's handle and any queued board messages | Yes (`X-API-Key`) |
+| `UserPromptSubmit` | `board_hook.py` | Reports a `prompt` status; prints queued messages when the status response says there are any | Yes (`X-API-Key`) |
+| `PostToolUse` | `board_hook.py` | Reports a `tick` at most once per 30 seconds per session and delivers queued messages mid-turn | Yes (`X-API-Key`) |
+| `Stop` | `board_hook.py` (with `report_status.py`) | Delivers a queued `instruction` by continuing the turn, at most three times in a row | Yes (`X-API-Key`) |
 
 All scripts communicate with the coordinator via its HTTP API. They resolve
 the coordinator URL from `COORDINATION_API_URL`.
 
 If no coordinator URL is configured, scripts skip silently without blocking
 Claude Code.
+
+### Board Hooks
+
+The `board_hook.py` entries report each session's status to the coordinator's status view and
+deliver messages sent through the message board (see
+[agent-coordinator.md](agent-coordinator.md#session-status-and-message-board)). Status
+reporting needs no flag. Message delivery happens only when the coordinator runs with
+`COORDINATOR_MESSAGING_ENABLED` on; with it off, the hook finds nothing to print.
+
+- **Fail open.** Every network call has a 2-second timeout. Any error, timeout or non-2xx
+  response makes the hook exit 0 with no output, and the entry is registered with a 5-second
+  timeout in `.claude/settings.json`. A missing coordinator never blocks or fails a session.
+- **Framing.** Each message is printed with its id, sender, kind and time. A `note` carries a
+  sentence saying it is information from another session and not an instruction. A message that
+  does not fit in one batch (about 8,000 characters) stays queued, and the batch ends with a
+  pointer to `check_inbox`.
+- **Receipt.** After printing, the hook tells the coordinator which ids it printed. If the hook
+  dies first, the same messages are printed again next time.
+- **Codex.** Codex sessions register at session start and report at stop through the hooks they
+  already run, so they appear in the status view. Until the Codex hook contract is verified, a Codex
+  session receives messages through the `check_inbox` tool, and the board marks it as
+  tool-delivered. No hook prints messages into a Codex session.
+- **Sub-agents.** A sub-agent stop refreshes its parent's row. Sub-agents get no row and no handle.
+- **Waking idle sessions.** Hooks run only when a session is already active. Waking an idle
+  agent to deliver a message is deferred.
 
 ### Lock Cleanup
 

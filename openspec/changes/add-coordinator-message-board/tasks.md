@@ -256,11 +256,11 @@ run in that order, because each one edits coordinator files the one before it ed
   **Design decisions**: D7, D10
   **Dependencies**: 7.3
   **Files**: docs/guides/multiplayer-collaboration.md
-- [ ] 7.5 (M) Document the board: setup of the board key and the flag, the status view and message commands, how messages reach a session, what the coordinator never does (no vendor credential, no model call, no agent process started), and the limits (same-user agents can read a key file; the shared coordinator key is not a private channel)
+- [x] 7.5 (M) Document the board: setup of the board key and the flag, the status view and message commands, how messages reach a session, what the coordinator never does (no vendor credential, no model call, no agent process started), and the limits (same-user agents can read a key file; the shared coordinator key is not a private channel)
   **Design decisions**: D7, D8, D9, D13
   **Dependencies**: 7.2
   **Files**: docs/agent-coordinator.md, docs/kanban-viz/README.md, docs/cloud-session-hooks.md
-- [ ] Checkpoint: the guide guard test and the bridge tests pass
+- [x] Checkpoint: the guide guard test and the bridge tests pass
 
 ## Phase 8 — Integration (wp-integration)
 
