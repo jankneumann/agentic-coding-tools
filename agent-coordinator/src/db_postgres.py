@@ -14,7 +14,6 @@ import re
 from datetime import datetime
 from typing import Any
 from urllib.parse import unquote
-from uuid import UUID
 
 import asyncpg  # noqa: I001
 
@@ -22,9 +21,6 @@ from .config import PostgresConfig
 
 logger = logging.getLogger(__name__)
 
-_UUID_RE = re.compile(
-    r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.IGNORECASE
-)
 _IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 # PostgREST `is.` operands, mapped to their SQL keywords.
 _IS_FILTER_VALUES = {"null": "NULL", "true": "TRUE", "false": "FALSE"}
@@ -55,13 +51,16 @@ def _parse_iso_datetime(val: str) -> datetime | None:
 def _coerce_filter_value(val: str) -> Any:
     """Coerce a PostgREST filter string value to the appropriate Python type.
 
-    asyncpg requires typed parameters — passing a string for a UUID, int,
-    or timestamptz column causes a type mismatch error.
+    asyncpg requires typed parameters — passing a string for an int or
+    timestamptz column causes a type mismatch error.
+
+    A UUID-shaped value stays a string. asyncpg takes a string for a uuid
+    column, but it refuses a ``UUID`` object for a TEXT column, and the shape
+    of a value does not say which kind of column it is compared with:
+    ``agent_sessions.id`` is TEXT and Claude Code names its sessions with UUIDs.
     """
     if val.lower() in ("true", "false"):
         return val.lower() == "true"
-    if _UUID_RE.match(val):
-        return UUID(val)
     try:
         return int(val)
     except ValueError:

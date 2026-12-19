@@ -230,14 +230,22 @@ def _sessions_by_id(base: str, key: str) -> dict[str, dict[str, Any]]:
     return found
 
 
-def test_message_board_end_to_end(coordinator, keys, cleanup, tmp_path):
+@pytest.mark.parametrize(
+    "session_id_for",
+    [
+        pytest.param(lambda tag, name: f"e2e-{tag}-{name}", id="plain-session-id"),
+        # Claude Code names its sessions with a UUID; the id column is TEXT.
+        pytest.param(lambda tag, name: str(uuid.uuid4()), id="uuid-session-id"),
+    ],
+)
+def test_message_board_end_to_end(coordinator, keys, cleanup, tmp_path, session_id_for):
     base, api, board = coordinator, keys["api"], keys["board"]
     tag = uuid.uuid4().hex[:8]
     change = f"e2e-change-{tag}"
     cleanup.append(f"tag:{tag}")
     sessions: dict[str, dict[str, Any]] = {}
     for name in ("alpha", "beta"):
-        sid = f"e2e-{tag}-{name}"
+        sid = session_id_for(tag, name)
         cleanup.append(sid)
         status, reg = _http(base, "POST", "/discovery/register", api, {
             "agent_id": AGENT_ID, "agent_type": "claude_code", "session_id": sid,
@@ -331,6 +339,15 @@ def test_message_board_end_to_end(coordinator, keys, cleanup, tmp_path):
     assert [m["body"] for m in thread["messages"]][-1] == reply_text
     status, human_inbox = _http(base, "GET", "/messages/inbox", api, board_key=board)
     assert reply_text in [d.get("body") for d in human_inbox["deliveries"]]
+
+    # The session's own thread view, as the web panel reads it.
+    status, by_session = _http(base, "GET", f"/messages?session_id={alpha['id']}",
+                               api, board_key=board)
+    assert status == 200, by_session
+    assert reply_text in [m["body"] for m in by_session["messages"]]
+    status, unknown = _http(base, "GET", f"/messages?session_id={uuid.uuid4()}",
+                            api, board_key=board)
+    assert (status, unknown["error"]) == (404, "unknown_session"), unknown
 
     # Status view still reflects the session after the hook runs.
     seen = _sessions_by_id(base, api)

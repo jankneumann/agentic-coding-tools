@@ -131,11 +131,10 @@ class TestPostgresFilterParsing:
     """Tests for PostgREST filter parsing in DirectPostgresClient."""
 
     def test_coerce_filter_value_uuid(self):
-        """Test that UUID strings are coerced properly."""
-        from uuid import UUID
-
+        """A UUID-shaped value stays a string: it fits uuid and TEXT columns alike."""
         val = _coerce_filter_value("a1b2c3d4-e5f6-7890-abcd-ef1234567890")
-        assert isinstance(val, UUID)
+        assert val == "a1b2c3d4-e5f6-7890-abcd-ef1234567890"
+        assert isinstance(val, str)
 
     def test_coerce_filter_value_int(self):
         """Test that integer strings are coerced to int."""
