@@ -423,3 +423,77 @@ class TestPhaseArchetypeRoundTrip:
         assert len(result.agents) == 2
         assert result.agents[0].phase_archetype == "reviewer"
         assert result.agents[1].phase_archetype is None
+
+
+class _RecordingDb:
+    """Stands in for the database client; records the RPC call."""
+
+    def __init__(self, response):
+        self.response = response
+        self.calls: list[tuple[str, dict]] = []
+
+    async def rpc(self, name, params):
+        self.calls.append((name, params))
+        return self.response
+
+
+class TestRegisterBoardFields:
+    """Registration passes the board fields and returns the handle (D1, D2)."""
+
+    @pytest.mark.asyncio
+    async def test_register_returns_handle(self, monkeypatch):
+        monkeypatch.setattr("src.discovery._reserved_handle_names", lambda: [])
+        db = _RecordingDb({"success": True, "session_id": "s1", "handle": "claude-2"})
+
+        result = await DiscoveryService(db).register(  # type: ignore[arg-type]
+            agent_id="a", agent_type="claude_code", session_id="s1"
+        )
+
+        assert result.handle == "claude-2"
+
+    @pytest.mark.asyncio
+    async def test_register_passes_delegation_and_board_fields(self, monkeypatch):
+        monkeypatch.setattr("src.discovery._reserved_handle_names", lambda: ["jan"])
+        db = _RecordingDb({"success": True, "session_id": "s1", "handle": "reviewer"})
+
+        await DiscoveryService(db).register(  # type: ignore[arg-type]
+            agent_id="a",
+            agent_type="claude_code",
+            session_id="s1",
+            delegated_from="jan",
+            requested_handle="reviewer",
+            project="o/r",
+            change_id="add-x",
+            phase="IMPLEMENT",
+            phase_source="artifacts",
+            tasks_done=1,
+            tasks_total=4,
+            work_package="wp",
+            delivery_mode="hook",
+            metadata={"host": "h"},
+        )
+
+        name, params = db.calls[0]
+        assert name == "register_agent_session"
+        assert params["p_delegated_from"] == "jan"
+        assert params["p_requested_handle"] == "reviewer"
+        assert params["p_reserved_handles"] == ["jan"]
+        assert params["p_project"] == "o/r"
+        assert params["p_change_id"] == "add-x"
+        assert params["p_tasks_total"] == 4
+        assert params["p_delivery_mode"] == "hook"
+        assert params["p_metadata"] == {"host": "h"}
+
+    @pytest.mark.asyncio
+    async def test_register_without_board_fields_sends_nulls(self, monkeypatch):
+        monkeypatch.setattr("src.discovery._reserved_handle_names", lambda: [])
+        db = _RecordingDb({"success": True, "session_id": "s1", "handle": "claude-1"})
+
+        await DiscoveryService(db).register(  # type: ignore[arg-type]
+            agent_id="a", agent_type="claude_code", session_id="s1"
+        )
+
+        params = db.calls[0][1]
+        assert params["p_project"] is None
+        assert params["p_change_id"] is None
+        assert params["p_requested_handle"] is None

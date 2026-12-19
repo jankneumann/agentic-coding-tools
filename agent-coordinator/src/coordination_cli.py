@@ -19,6 +19,7 @@ import sys
 from typing import Any
 
 from .axi_output import probe_truncation as _probe_truncation
+from .board_cli import register_board_commands
 
 
 def _run(coro: Any) -> Any:
@@ -1046,6 +1047,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--operation")
     p.add_argument("--limit", type=int, default=20)
     p.set_defaults(func=cmd_audit_query)
+
+    register_board_commands(subs)
 
     return parser
 

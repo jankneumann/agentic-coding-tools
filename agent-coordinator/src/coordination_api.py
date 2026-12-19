@@ -498,6 +498,18 @@ class StatusReportRequest(BaseModel):
         ]
         | None
     ) = Field(default=None)
+    # add-coordinator-message-board (D3): optional per-session status. Every
+    # field is optional so existing callers see no change.
+    session_id: str | None = Field(default=None, max_length=128)
+    project: str | None = Field(default=None, max_length=200)
+    phase_source: Literal["loop-state", "artifacts", "none"] | None = None
+    tasks_done: int | None = Field(default=None, ge=0)
+    tasks_total: int | None = Field(default=None, ge=0)
+    work_package: str | None = Field(default=None, max_length=200)
+    delivery_mode: Literal["hook", "tool"] | None = None
+    lifecycle_event: (
+        Literal["session_start", "prompt", "tick", "stop", "subagent_stop", "end"] | None
+    ) = None
 
 
 class ResolveForPhaseRequest(BaseModel):
@@ -535,6 +547,17 @@ class DiscoveryRegisterRequest(BaseModel):
     current_task: str | None = None
     delegated_from: str | None = None
     metadata: dict[str, Any] | None = None
+    # add-coordinator-message-board D1-D3: optional board fields. A caller that
+    # sends none of them behaves as before and still receives a handle.
+    requested_handle: str | None = Field(default=None, max_length=64)
+    project: str | None = Field(default=None, max_length=200)
+    change_id: str | None = Field(default=None, max_length=128)
+    phase: str | None = Field(default=None, max_length=64)
+    phase_source: Literal["loop-state", "artifacts", "none"] | None = None
+    tasks_done: int | None = Field(default=None, ge=0)
+    tasks_total: int | None = Field(default=None, ge=0)
+    work_package: str | None = Field(default=None, max_length=200)
+    delivery_mode: Literal["hook", "tool"] | None = None
 
 
 class DiscoveryHeartbeatRequest(BaseModel):
@@ -2868,6 +2891,43 @@ def create_coordination_api() -> FastAPI:
             request_agent_type,
         )
 
+        # Per-session status (board D3): only when the report names a session.
+        # The session must belong to the caller's identity; nothing is stored
+        # for another identity's session.
+        if request.session_id is not None:
+            if principal.get("api_key") is None:
+                raise HTTPException(status_code=401, detail="API key required")
+            sent = request.model_fields_set
+            columns: dict[str, Any] = {}
+            if "message" in sent:
+                columns["status_message"] = request.message
+            for name in ("change_id", "phase", "needs_human"):
+                if name in sent:
+                    columns[name] = getattr(request, name)
+            for name in (
+                "project",
+                "phase_source",
+                "tasks_done",
+                "tasks_total",
+                "work_package",
+                "delivery_mode",
+            ):
+                value = getattr(request, name)
+                if value is not None:
+                    columns[name] = value
+            if request.lifecycle_event is not None:
+                columns["last_event"] = request.lifecycle_event
+            outcome = await get_discovery_service().record_status(
+                request.session_id, agent_id, columns
+            )
+            if outcome == "missing":
+                raise HTTPException(status_code=404, detail="Unknown session")
+            if outcome == "forbidden":
+                raise HTTPException(
+                    status_code=403,
+                    detail="API key is not permitted to report for this session",
+                )
+
         # Update heartbeat for the reporting agent (not the coordinator itself).
         # wire-autopilot-phase-subagents (task 3.8): forward phase_archetype
         # so the value lands in agent_sessions.phase_archetype via the
@@ -2929,7 +2989,16 @@ def create_coordination_api() -> FastAPI:
             except Exception:  # noqa: BLE001
                 _log.debug("pg_notify failed for status report", exc_info=True)
 
-        return {"success": True, "urgency": urgency}
+        return {"success": True, "urgency": urgency, "inbox_count": 0}
+
+    @app.get("/status/agents")
+    async def status_agents(
+        principal: dict[str, Any] = Depends(verify_api_key),
+    ) -> dict[str, Any]:
+        """Sessions grouped by project and change, with derived state."""
+        from .session_board import build_agent_status
+
+        return await build_agent_status()
 
     # --------------------------------------------------------------------- #
     # NOTIFICATIONS (status/diagnostics)
@@ -3012,10 +3081,21 @@ def create_coordination_api() -> FastAPI:
             capabilities=request.capabilities,
             current_task=request.current_task,
             delegated_from=request.delegated_from,
+            requested_handle=request.requested_handle,
+            project=request.project,
+            change_id=request.change_id,
+            phase=request.phase,
+            phase_source=request.phase_source,
+            tasks_done=request.tasks_done,
+            tasks_total=request.tasks_total,
+            work_package=request.work_package,
+            delivery_mode=request.delivery_mode,
+            metadata=request.metadata,
         )
         return {
             "success": result.success,
             "session_id": result.session_id,
+            "handle": result.handle,
         }
 
     @app.get("/discovery/agents")

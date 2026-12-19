@@ -6,7 +6,7 @@ and dead agent cleanup for multi-agent coordination.
 
 import logging
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from .audit import get_audit_service
@@ -63,12 +63,14 @@ class RegisterResult:
 
     success: bool
     session_id: str | None = None
+    handle: str | None = None
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "RegisterResult":
         return cls(
             success=data["success"],
             session_id=data.get("session_id"),
+            handle=data.get("handle"),
         )
 
 
@@ -118,6 +120,23 @@ class CleanupResult:
         )
 
 
+def _reserved_handle_names() -> list[str]:
+    """Ids and names a session handle must never equal (D2).
+
+    The human ids and agent names from ``agents.yaml``; the database does not
+    hold them, so the service passes them to ``register_agent_session``.
+    """
+    try:
+        from .agents_config import get_agents_config, load_human_principals
+
+        names = {a.name for a in get_agents_config()}
+        names.update(h.name for h in load_human_principals())
+    except Exception:  # noqa: BLE001 - no registry means nothing is reserved
+        logger.debug("Could not load reserved handle names", exc_info=True)
+        return []
+    return sorted(names)
+
+
 class DiscoveryService:
     """Service for agent discovery and lifecycle management."""
 
@@ -138,6 +157,16 @@ class DiscoveryService:
         capabilities: list[str] | None = None,
         current_task: str | None = None,
         delegated_from: str | None = None,
+        requested_handle: str | None = None,
+        project: str | None = None,
+        change_id: str | None = None,
+        phase: str | None = None,
+        phase_source: str | None = None,
+        tasks_done: int | None = None,
+        tasks_total: int | None = None,
+        work_package: str | None = None,
+        delivery_mode: str | None = None,
+        metadata: dict[str, Any] | None = None,
     ) -> RegisterResult:
         """Register an agent session for discovery.
 
@@ -148,9 +177,14 @@ class DiscoveryService:
             capabilities: List of agent capabilities
             current_task: Description of current task
             delegated_from: Agent ID that delegated authority to this agent
+            requested_handle: Handle the session would like (D2); ignored when
+                taken, reserved or malformed
+            project, change_id, phase, phase_source, tasks_done, tasks_total,
+            work_package, delivery_mode: Optional board fields (D3)
+            metadata: Host, working directory and branch; shown only
 
         Returns:
-            RegisterResult with session_id
+            RegisterResult with session_id and handle
         """
         config = get_config()
 
@@ -163,6 +197,17 @@ class DiscoveryService:
                 "p_capabilities": capabilities or [],
                 "p_current_task": current_task,
                 "p_delegated_from": delegated_from,
+                "p_requested_handle": requested_handle,
+                "p_reserved_handles": _reserved_handle_names(),
+                "p_project": project,
+                "p_change_id": change_id,
+                "p_phase": phase,
+                "p_phase_source": phase_source,
+                "p_tasks_done": tasks_done,
+                "p_tasks_total": tasks_total,
+                "p_work_package": work_package,
+                "p_delivery_mode": delivery_mode,
+                "p_metadata": metadata,
             },
         )
 
@@ -262,6 +307,34 @@ class DiscoveryService:
             return HeartbeatResult(success=False, error="database_unavailable")
 
         return HeartbeatResult.from_dict(result)
+
+    async def record_status(
+        self, session_id: str, agent_id: str, fields: dict[str, Any]
+    ) -> str:
+        """Store a status report on one session row (design D3).
+
+        Returns ``"missing"`` when there is no such session and ``"forbidden"``
+        when it was registered under a different agent_id; nothing is stored
+        in either case. Otherwise stores *fields* (unsent fields are simply
+        absent, so stored values are kept), refreshes ``last_report_at``, sets
+        ``ended_at`` for ``last_event == "end"``, and returns ``"ok"``.
+        """
+        rows = await self.db.query(
+            "agent_sessions",
+            query_params=f"id=eq.{session_id}&limit=1",
+            select="id,agent_id",
+        )
+        if not rows:
+            return "missing"
+        if rows[0]["agent_id"] != agent_id:
+            return "forbidden"
+        now = datetime.now(UTC)
+        data = dict(fields)
+        data["last_report_at"] = now
+        if data.get("last_event") == "end":
+            data["ended_at"] = now
+        await self.db.update("agent_sessions", {"id": session_id}, data, return_data=False)
+        return "ok"
 
     async def cleanup_dead_agents(
         self,

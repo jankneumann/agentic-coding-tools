@@ -18,56 +18,56 @@ run in that order, because each one edits coordinator files the one before it ed
 
 ## Phase 2 — Session status and handles (wp-session-status)
 
-- [ ] 2.1 (M) Write Postgres tests that register a session through `DiscoveryService.register` and check the result on the current schema (this fails before migration 047, because the service passes `p_delegated_from` to a function that does not take it), then cover handle assignment: lowest free number, two concurrent registrations, requested handle in use, requested handle equal to a human id or agent name, and re-registration
+- [x] 2.1 (M) Write Postgres tests that register a session through `DiscoveryService.register` and check the result on the current schema (this fails before migration 047, because the service passes `p_delegated_from` to a function that does not take it), then cover handle assignment: lowest free number, two concurrent registrations, requested handle in use, requested handle equal to a human id or agent name, and re-registration
   **Spec scenarios**: agent-coordinator.1, agent-coordinator.2, agent-coordinator.3, agent-coordinator.4, agent-coordinator.5, agent-coordinator.12, agent-coordinator.13, agent-coordinator.14, agent-coordinator.15, agent-coordinator.16, agent-identity.8, agent-identity.9
   **Contracts**: contracts/db/schema.sql
   **Design decisions**: D1, D2
   **Dependencies**: 1.1
   **Files**: agent-coordinator/tests/integration/postgres/test_session_board_postgres.py, agent-coordinator/tests/test_discovery.py
-- [ ] 2.2 (M) Add migration `047_agent_session_board.sql` (board columns on `agent_sessions`, the partial unique index on live handles, `register_agent_session` dropped and recreated with `p_delegated_from` and the board fields, undo statements in the header comment); return `handle` from `DiscoveryService.register`; add the optional board fields to `DiscoveryRegisterRequest` and `handle` to its response; update the canonical discovery contract
+- [x] 2.2 (M) Add migration `047_agent_session_board.sql` (board columns on `agent_sessions`, the partial unique index on live handles, `register_agent_session` dropped and recreated with `p_delegated_from` and the board fields, undo statements in the header comment); return `handle` from `DiscoveryService.register`; add the optional board fields to `DiscoveryRegisterRequest` and `handle` to its response; update the canonical discovery contract
   **Contracts**: contracts/db/schema.sql, contracts/openapi/v1.yaml
   **Design decisions**: D1, D2, D3
   **Dependencies**: 2.1
   **Files**: agent-coordinator/database/migrations/047_agent_session_board.sql, agent-coordinator/src/discovery.py, agent-coordinator/src/coordination_api.py, openspec/contracts/agent-coordinator/openapi/discovery.yaml
-- [ ] Checkpoint: registration succeeds against Postgres and returns a handle; `test_fresh_database_migration.py` passes with 047 applied
-- [ ] 2.3 (S) Write tests for status persistence on `POST /status/report`: a report with a session id stores the stage on that session only, a sibling session under the same agent id is unchanged, a report without a session id behaves as it does today, a session id that belongs to another identity is refused, and a report whose event is `end` sets the end time and frees the handle
+- [x] Checkpoint: registration succeeds against Postgres and returns a handle; `test_fresh_database_migration.py` passes with 047 applied
+- [x] 2.3 (S) Write tests for status persistence on `POST /status/report`: a report with a session id stores the stage on that session only, a sibling session under the same agent id is unchanged, a report without a session id behaves as it does today, a session id that belongs to another identity is refused, and a report whose event is `end` sets the end time and frees the handle
   **Spec scenarios**: agent-coordinator.10, agent-coordinator.17, agent-coordinator.18, agent-coordinator.19, agent-coordinator.20
   **Contracts**: contracts/openapi/v1.yaml
   **Design decisions**: D3
   **Dependencies**: 2.2
   **Files**: agent-coordinator/tests/test_status_report_board.py
-- [ ] 2.4 (M) Add the optional `session_id` and board fields to `StatusReportRequest`; update only the named session row; set `ended_at` on an `end` event; return `inbox_count` (0 until phase 4 supplies the count); update the canonical status contract for `POST /status/report`
+- [x] 2.4 (M) Add the optional `session_id` and board fields to `StatusReportRequest`; update only the named session row; set `ended_at` on an `end` event; return `inbox_count` (0 until phase 4 supplies the count); update the canonical status contract for `POST /status/report`
   **Contracts**: contracts/openapi/v1.yaml
   **Design decisions**: D3
   **Dependencies**: 2.3
   **Files**: agent-coordinator/src/coordination_api.py, agent-coordinator/src/discovery.py, openspec/contracts/agent-coordinator/openapi/status.yaml
-- [ ] 2.5 (S) Write tests for the derived session state (ended, stale, working, waiting, with both thresholds) and for `GET /status/agents`: grouping by project and change, a session with no change id, a mid-turn session that stopped reporting, a session at rest, and a request with no key
+- [x] 2.5 (S) Write tests for the derived session state (ended, stale, working, waiting, with both thresholds) and for `GET /status/agents`: grouping by project and change, a session with no change id, a mid-turn session that stopped reporting, a session at rest, and a request with no key
   **Spec scenarios**: agent-coordinator.25, agent-coordinator.26, agent-coordinator.27, agent-coordinator.28, agent-coordinator.29
   **Contracts**: contracts/openapi/v1.yaml
   **Design decisions**: D4, D11
   **Dependencies**: 2.2
   **Files**: agent-coordinator/tests/test_board_state.py, agent-coordinator/tests/test_status_agents_api.py
-- [ ] 2.6 (M) Implement `src/session_board.py` (state derivation and the grouped read) and serve `GET /status/agents` with the coordinator key required and `phase_archetype` in each session entry; add `BOARD_STALE_WORKING_SECONDS` and `BOARD_STALE_WAITING_SECONDS`; give the canonical status contract the response schema and key requirement; remove `GET /status/agents` from the contract drift baseline
+- [x] 2.6 (M) Implement `src/session_board.py` (state derivation and the grouped read) and serve `GET /status/agents` with the coordinator key required and `phase_archetype` in each session entry; add `BOARD_STALE_WORKING_SECONDS` and `BOARD_STALE_WAITING_SECONDS`; give the canonical status contract the response schema and key requirement; remove `GET /status/agents` from the contract drift baseline
   **Contracts**: contracts/openapi/v1.yaml
   **Design decisions**: D4, D11
   **Dependencies**: 2.4, 2.5
   **Files**: agent-coordinator/src/session_board.py, agent-coordinator/src/coordination_api.py, agent-coordinator/src/config.py, openspec/contracts/agent-coordinator/openapi/status.yaml, agent-coordinator/tests/openapi_contract_drift_baseline.yaml
-- [ ] Checkpoint: `test_openapi_contract_verification.py` passes with the baseline entry gone; a registered session appears in `GET /status/agents`
-- [ ] 2.7 (S) Write tests for `coordination-cli agents`: one row per session with handle, project, change, stage and age from a stubbed HTTP response; `--watch` redraws; an unreachable coordinator gives a non-zero exit and a one-line message
+- [x] Checkpoint: `test_openapi_contract_verification.py` passes with the baseline entry gone; a registered session appears in `GET /status/agents`
+- [x] 2.7 (S) Write tests for `coordination-cli agents`: one row per session with handle, project, change, stage and age from a stubbed HTTP response; `--watch` redraws; an unreachable coordinator gives a non-zero exit and a one-line message
   **Spec scenarios**: agent-coordinator.41
   **Design decisions**: D13
   **Dependencies**: 2.5
   **Files**: agent-coordinator/tests/test_board_cli.py
-- [ ] 2.8 (S) Add `src/board_cli.py` with the `agents [--watch]` subcommand, which calls the coordinator over HTTP, and register it from `coordination_cli.py` with one call
+- [x] 2.8 (S) Add `src/board_cli.py` with the `agents [--watch]` subcommand, which calls the coordinator over HTTP, and register it from `coordination_cli.py` with one call
   **Design decisions**: D13
   **Dependencies**: 2.6, 2.7
   **Files**: agent-coordinator/src/board_cli.py, agent-coordinator/src/coordination_cli.py
-- [ ] 2.9 (S) Add a timed Postgres test: with 50 live sessions, the 95th percentile of 40 reads of `GET /status/agents` is under 200 ms
+- [x] 2.9 (S) Add a timed Postgres test: with 50 live sessions, the 95th percentile of 40 reads of `GET /status/agents` is under 200 ms
   **Spec scenarios**: agent-coordinator.25
   **Design decisions**: D11
   **Dependencies**: 2.6
   **Files**: agent-coordinator/tests/integration/postgres/test_session_board_postgres.py
-- [ ] Checkpoint: the status view works from the terminal with messaging still off
+- [x] Checkpoint: the status view works from the terminal with messaging still off
 
 ## Phase 3 — Hooks (wp-hooks)
 

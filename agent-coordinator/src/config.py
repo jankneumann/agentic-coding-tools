@@ -457,6 +457,29 @@ class ReviewQueueConfig:
 
 
 @dataclass
+class BoardConfig:
+    """Session status board thresholds (add-coordinator-message-board D4).
+
+    Environment variables:
+        BOARD_STALE_WORKING_SECONDS: A session that reported mid-turn
+            (prompt/tick/subagent_stop) and then went quiet longer than this is
+            ``stale`` (default 900).
+        BOARD_STALE_WAITING_SECONDS: A session at rest (session_start/stop)
+            quiet longer than this is ``stale`` (default 86400).
+    """
+
+    stale_working_seconds: int = 900
+    stale_waiting_seconds: int = 86400
+
+    @classmethod
+    def from_env(cls) -> BoardConfig:
+        return cls(
+            stale_working_seconds=int(os.environ.get("BOARD_STALE_WORKING_SECONDS", "900")),
+            stale_waiting_seconds=int(os.environ.get("BOARD_STALE_WAITING_SECONDS", "86400")),
+        )
+
+
+@dataclass
 class ApiConfig:
     """HTTP API configuration."""
 
@@ -737,6 +760,7 @@ class Config:
     review_queue: ReviewQueueConfig = field(
         default_factory=ReviewQueueConfig.from_env
     )
+    board: BoardConfig = field(default_factory=BoardConfig.from_env)
     cloudflare_access: CloudflareAccessConfig = field(
         default_factory=CloudflareAccessConfig.from_env
     )
@@ -803,6 +827,7 @@ class Config:
             policy_engine=PolicyEngineConfig.from_env(),
             api=ApiConfig.from_env(),
             review_queue=ReviewQueueConfig.from_env(),
+            board=BoardConfig.from_env(),
             cloudflare_access=CloudflareAccessConfig.from_env(),
             port_allocator=PortAllocatorConfig.from_env(),
             openbao=OpenBaoConfig.from_env(),

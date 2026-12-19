@@ -16,16 +16,47 @@ paths:
     post:
       operationId: registerAgent
       summary: Register an agent
-      description: 'Spec 1924: accepts agent registration; requires API key.'
+      description: >-
+        Spec 1924: accepts agent registration; requires API key. The board
+        fields (add-coordinator-message-board D1-D3) are optional; a request
+        without them behaves as before and still receives a handle.
       security:
         - coordinatorApiKey: []
       requestBody:
         required: true
         content:
           application/json:
-            schema: {type: object}
+            schema:
+              type: object
+              properties:
+                agent_id: {type: [string, "null"]}
+                agent_type: {type: [string, "null"]}
+                session_id: {type: [string, "null"]}
+                capabilities: {type: [array, "null"], items: {type: string}}
+                current_task: {type: [string, "null"]}
+                delegated_from: {type: [string, "null"]}
+                metadata: {type: [object, "null"], additionalProperties: true}
+                requested_handle: {type: [string, "null"], maxLength: 64}
+                project: {type: [string, "null"], maxLength: 200}
+                change_id: {type: [string, "null"], maxLength: 128}
+                phase: {type: [string, "null"], maxLength: 64}
+                phase_source: {type: [string, "null"], enum: [loop-state, artifacts, none, null]}
+                tasks_done: {type: [integer, "null"], minimum: 0}
+                tasks_total: {type: [integer, "null"], minimum: 0}
+                work_package: {type: [string, "null"], maxLength: 200}
+                delivery_mode: {type: [string, "null"], enum: [hook, tool, null]}
       responses:
-        "200": {description: Agent registered (spec 1924)}
+        "200":
+          description: Agent registered (spec 1924); carries the session's handle
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, session_id, handle]
+                properties:
+                  success: {type: boolean}
+                  session_id: {type: string}
+                  handle: {type: string, pattern: "^[a-z][a-z0-9-]{1,31}$"}
   /discovery/agents:
     get:
       operationId: listActiveAgents

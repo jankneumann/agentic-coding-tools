@@ -50,9 +50,6 @@ unserved_contract_operations:
   - route: GET /work/task/{task_id}
     finding: contracted but not served
     reason: Second of the two spec-named task-read paths (see GET /api/v1/tasks/{task_id}).
-  - route: GET /status/agents
-    finding: contracted but not served
-    reason: Spec-described per-agent phase listing that the app never implemented.
 
 auth_mismatches:
   - route: GET /github/prs

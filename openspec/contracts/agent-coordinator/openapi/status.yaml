@@ -38,18 +38,104 @@ paths:
                 phase_archetype:
                   type: [string, "null"]
                   description: Optional (spec 2814); persisted when non-null (spec 2826-2828)
+                message: {type: string, description: Stored as the session's status_message}
+                needs_human: {type: boolean}
+                event_type: {type: string}
+                metadata: {type: object, additionalProperties: true}
+                session_id:
+                  type: [string, "null"]
+                  description: >-
+                    Session the report is about. When present the key is
+                    required and must be bound to the identity the session was
+                    registered under; only that session row is updated.
+                project: {type: [string, "null"]}
+                phase_source: {type: [string, "null"], enum: [loop-state, artifacts, none, null]}
+                tasks_done: {type: [integer, "null"], minimum: 0}
+                tasks_total: {type: [integer, "null"], minimum: 0}
+                work_package: {type: [string, "null"]}
+                delivery_mode: {type: [string, "null"], enum: [hook, tool, null]}
+                lifecycle_event:
+                  type: [string, "null"]
+                  enum: [session_start, prompt, tick, stop, subagent_stop, end, null]
+                  description: Stored as last_event; end also sets ended_at
       responses:
-        "200": {description: Report accepted and persisted (spec 2826-2827)}
+        "200":
+          description: Report accepted and persisted (spec 2826-2827)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, inbox_count]
+                properties:
+                  success: {type: boolean}
+                  urgency: {type: string}
+                  inbox_count: {type: integer, minimum: 0}
+        "401": {description: A session_id was sent without a coordinator key}
+        "403": {description: The session belongs to a different identity than the key}
+        "404": {description: Unknown session_id}
   /status/agents:
     get:
       operationId: listAgentStatus
-      summary: List agents' current-phase summaries
+      summary: List sessions grouped by project and change
       description: >-
         Spec 2816, 2828: exposes phase_archetype as part of each agent's
         current-phase summary; after a report with an archetype, this listing
-        returns it for that agent.
+        returns it for that agent. Returns live sessions and sessions that
+        ended in the last 24 hours, grouped by project then change. A session
+        with no change id sits in a group whose change_id is null.
+      security:
+        - coordinatorApiKey: []
       responses:
-        "200": {description: Agent current-phase summaries with phase_archetype (spec 2816)}
+        "200":
+          description: Grouped session status (spec 2816)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [generated_at, projects]
+                properties:
+                  generated_at: {type: string, format: date-time}
+                  projects:
+                    type: array
+                    items:
+                      type: object
+                      required: [project, efforts]
+                      properties:
+                        project: {type: [string, "null"]}
+                        efforts:
+                          type: array
+                          items:
+                            type: object
+                            required: [change_id, sessions]
+                            properties:
+                              change_id: {type: [string, "null"]}
+                              sessions:
+                                type: array
+                                items:
+                                  type: object
+                                  required: [session_id, handle, agent_id, agent_type, state, queued_messages]
+                                  properties:
+                                    session_id: {type: string}
+                                    handle: {type: string, pattern: "^[a-z][a-z0-9-]{1,31}$"}
+                                    agent_id: {type: string}
+                                    agent_type: {type: string}
+                                    phase: {type: [string, "null"]}
+                                    phase_source: {type: [string, "null"], enum: [loop-state, artifacts, none, null]}
+                                    phase_archetype: {type: [string, "null"]}
+                                    tasks_done: {type: [integer, "null"]}
+                                    tasks_total: {type: [integer, "null"]}
+                                    work_package: {type: [string, "null"]}
+                                    status_message: {type: [string, "null"]}
+                                    needs_human: {type: boolean}
+                                    last_event:
+                                      type: [string, "null"]
+                                      enum: [session_start, prompt, tick, stop, subagent_stop, end, null]
+                                    last_report_at: {type: [string, "null"], format: date-time}
+                                    delivery_mode: {type: [string, "null"], enum: [hook, tool, null]}
+                                    queued_messages: {type: integer, minimum: 0}
+                                    state: {type: string, enum: [working, waiting, stale, ended]}
+                                    metadata: {type: object, additionalProperties: true}
+        "401": {description: Missing or invalid coordinator key}
 components:
   securitySchemes:
     coordinatorApiKey:
