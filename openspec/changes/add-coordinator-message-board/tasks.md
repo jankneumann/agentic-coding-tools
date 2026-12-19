@@ -111,29 +111,29 @@ run in that order, because each one edits coordinator files the one before it ed
 
 ## Phase 4 — Messaging (wp-messaging-core)
 
-- [ ] 4.1 (M) Write service tests for posting: one message and one delivery per recipient, a retried post with the same request id, a body over the limit, leading mentions, a later mention that addresses nobody, an unknown mention with the nearest handles, a reply with no mention, no recipient at all, and the kind stamped for a person's own session, for an agent sender, for a client-supplied kind and for a coordinator with several people
+- [x] 4.1 (M) Write service tests for posting: one message and one delivery per recipient, a retried post with the same request id, a body over the limit, leading mentions, a later mention that addresses nobody, an unknown mention with the nearest handles, a reply with no mention, no recipient at all, and the kind stamped for a person's own session, for an agent sender, for a client-supplied kind and for a coordinator with several people
   **Spec scenarios**: coordinator-messaging.1, coordinator-messaging.2, coordinator-messaging.3, coordinator-messaging.5, coordinator-messaging.6, coordinator-messaging.7, coordinator-messaging.8, coordinator-messaging.9, coordinator-messaging.10, coordinator-messaging.11, coordinator-messaging.12, coordinator-messaging.13
   **Contracts**: contracts/db/schema.sql, contracts/openapi/v1.yaml
   **Design decisions**: D5, D6, D7
   **Dependencies**: 2.6
   **Files**: agent-coordinator/tests/test_messaging.py
-- [ ] 4.2 (M) Add migration `048_agent_messages.sql` (both tables, the idempotency constraint, the inbox index, undo statements in the header comment) and the posting half of `src/messaging.py`: mention parsing, recipient resolution, kind stamping, idempotent insert, audit entry
+- [x] 4.2 (M) Add migration `048_agent_messages.sql` (both tables, the idempotency constraint, the inbox index, undo statements in the header comment) and the posting half of `src/messaging.py`: mention parsing, recipient resolution, kind stamping, idempotent insert, audit entry
   **Contracts**: contracts/db/schema.sql
   **Design decisions**: D5, D6, D7, D13
   **Dependencies**: 4.1
   **Files**: agent-coordinator/database/migrations/048_agent_messages.sql, agent-coordinator/src/messaging.py
-- [ ] 4.3 (M) Write service tests for reading and limits: queued deliveries oldest first, a receipt, redelivery when no receipt arrives, a reply that acknowledges, the hop limit, a person's message resetting the hop count, release, the sender rate limit, expiry of an old queued delivery and of an acknowledged one, the audit entries, and events that carry ids and no body
+- [x] 4.3 (M) Write service tests for reading and limits: queued deliveries oldest first, a receipt, redelivery when no receipt arrives, a reply that acknowledges, the hop limit, a person's message resetting the hop count, release, the sender rate limit, expiry of an old queued delivery and of an acknowledged one, the audit entries, and events that carry ids and no body
   **Spec scenarios**: coordinator-messaging.14, coordinator-messaging.15, coordinator-messaging.16, coordinator-messaging.18, coordinator-messaging.19, coordinator-messaging.20, coordinator-messaging.21, coordinator-messaging.23, coordinator-messaging.24, coordinator-messaging.25, coordinator-messaging.26, coordinator-messaging.27, coordinator-messaging.28, coordinator-messaging.29
   **Contracts**: contracts/db/schema.sql, contracts/events/coordinator_message.schema.json
   **Design decisions**: D5, D10, D11
   **Dependencies**: 4.2
   **Files**: agent-coordinator/tests/test_messaging.py, agent-coordinator/tests/test_watchdog.py
-- [ ] 4.4 (M) Implement the rest of `src/messaging.py` (inbox, receipt, acknowledge, hold and release, rate limit, thread read) with the `coordinator_message` event, add the expiry check to the watchdog, and add the `BOARD_*` settings and `COORDINATOR_MESSAGING_ENABLED` to configuration
+- [x] 4.4 (M) Implement the rest of `src/messaging.py` (inbox, receipt, acknowledge, hold and release, rate limit, thread read) with the `coordinator_message` event, add the expiry check to the watchdog, and add the `BOARD_*` settings and `COORDINATOR_MESSAGING_ENABLED` to configuration
   **Contracts**: contracts/events/coordinator_message.schema.json
   **Design decisions**: D5, D10, D11, D13
   **Dependencies**: 4.3
   **Files**: agent-coordinator/src/messaging.py, agent-coordinator/src/watchdog.py, agent-coordinator/src/event_bus.py, agent-coordinator/src/config.py
-- [ ] Checkpoint: the service tests pass against the in-memory database double; nothing is reachable over HTTP yet
+- [x] Checkpoint: the service tests pass against the in-memory database double; nothing is reachable over HTTP yet
 - [x] 4.5 (S) Write tests for the board key: a valid key identifies its person, an unknown key is refused and not treated as an agent post, a board key with no coordinator key is refused, a board key on a route outside messaging changes nothing, a configured key for an unknown person stops startup, and no generated agent environment contains a board key or its digest
   **Spec scenarios**: agent-identity.1, agent-identity.2, agent-identity.3, agent-identity.4, agent-identity.5, agent-identity.7
   **Design decisions**: D7

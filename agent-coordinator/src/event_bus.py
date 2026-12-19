@@ -27,7 +27,12 @@ CHANNELS = (
     # New channel for audit_log NOTIFY (added by add-coordinator-kanban-viz).
     # The SSE /events/work handler subscribes to this alongside coordinator_task.
     "coordinator_audit",
+    # Message board lifecycle (add-coordinator-message-board D11). Payloads carry
+    # identifiers and states only, never a message body.
+    "coordinator_message",
 )
+
+MESSAGE_CHANNEL = "coordinator_message"
 
 # Max NOTIFY payload ~8KB; we leave 1KB margin
 _MAX_PAYLOAD_BYTES = 7 * 1024
@@ -306,7 +311,10 @@ class EventBusService:
     async def _dispatch(self, channel: str, payload: str) -> None:
         """Parse event and dispatch to registered callbacks."""
         try:
-            event = CoordinatorEvent.from_json(payload)
+            if channel == MESSAGE_CHANNEL:
+                event = _message_event_from_payload(payload)
+            else:
+                event = CoordinatorEvent.from_json(payload)
         except (json.JSONDecodeError, TypeError, KeyError) as exc:
             logger.error(
                 "EventBus: invalid payload on '%s': %s: %s",
@@ -333,6 +341,44 @@ class EventBusService:
             logger.error(
                 "EventBus: callback error for '%s': %s", event.event_type, exc
             )
+
+
+def _message_event_from_payload(raw: str) -> CoordinatorEvent:
+    """Wrap a ``coordinator_message`` payload (its own schema) for callbacks."""
+    data = json.loads(raw)
+    if not isinstance(data, dict):
+        raise TypeError("coordinator_message payload must be an object")
+    return CoordinatorEvent(
+        event_type=data["event_type"],
+        channel=MESSAGE_CHANNEL,
+        entity_id=data["message_id"],
+        agent_id=data["sender_id"],
+        urgency="low",
+        summary=data["event_type"],
+        timestamp=data.get("occurred_at", ""),
+        context=data,
+    )
+
+
+async def publish_message_event(payload: dict[str, Any]) -> bool:
+    """NOTIFY ``coordinator_message``. Best effort: returns False on any failure."""
+    bus = get_event_bus()
+    if not (bus.running and not bus.failed and bus._dsn):  # noqa: SLF001
+        return False
+    try:
+        import asyncpg
+
+        conn = await asyncpg.connect(dsn=bus._dsn)  # noqa: SLF001
+        try:
+            await conn.execute(
+                "SELECT pg_notify($1, $2)", MESSAGE_CHANNEL, json.dumps(payload)
+            )
+        finally:
+            await conn.close()
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("pg_notify failed for message event: %s", exc)
+        return False
+    return True
 
 
 # --- Singleton ---

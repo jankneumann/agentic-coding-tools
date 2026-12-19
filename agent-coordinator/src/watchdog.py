@@ -16,6 +16,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from .config import get_config
 from .db import DatabaseClient, get_db
 from .event_bus import CoordinatorEvent, get_event_bus
 
@@ -133,6 +134,7 @@ class WatchdogService:
         await self._check_aging_approvals()
         await self._check_expiring_locks()
         await self._cleanup_expired_tokens()
+        await self._expire_messages()
         await self._check_event_bus_health()
         await self._check_vendor_health()
         try:
@@ -412,6 +414,22 @@ class WatchdogService:
                 logger.info("Watchdog: cleaned up %d expired notification tokens", len(expired))
         except Exception as exc:
             logger.error("Watchdog: _cleanup_expired_tokens failed: %s", exc)
+
+    async def _expire_messages(self) -> None:
+        """Move board messages past their TTL to ``undeliverable`` (D5).
+
+        Does nothing while COORDINATOR_MESSAGING_ENABLED is off.
+        """
+        try:
+            if not get_config().board.messaging_enabled:
+                return
+            from .messaging import MessageService
+
+            expired = await MessageService(self.db).expire_stale()
+            if expired:
+                logger.info("Watchdog: expired %d undelivered messages", expired)
+        except Exception as exc:
+            logger.error("Watchdog: _expire_messages failed: %s", exc)
 
     async def _check_event_bus_health(self) -> None:
         """Check if event bus has failed, try restart."""

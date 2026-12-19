@@ -278,3 +278,49 @@ class TestEventBusHealthCheck:
             if "bus.connection_failed" in c.args[1].get("p_payload", "")
         ]
         assert len(bus_events) == 1
+
+
+class TestMessageExpiry:
+    """add-coordinator-message-board: stale deliveries become undeliverable."""
+
+    @patch("src.watchdog.get_event_bus")
+    async def test_flag_off_never_touches_message_tables(self, mock_get_bus, monkeypatch):
+        from src.config import reset_config
+
+        mock_get_bus.return_value = MagicMock(failed=False)
+        monkeypatch.delenv("COORDINATOR_MESSAGING_ENABLED", raising=False)
+        reset_config()
+        db = _make_mock_db()
+        await _make_service(db=db).run_once()
+        tables = [call.args[0] for call in db.query.call_args_list]
+        assert "agent_message_deliveries" not in tables
+
+    @patch("src.watchdog.get_event_bus")
+    async def test_flag_on_expires_old_deliveries_and_emits(self, mock_get_bus, monkeypatch):
+        from src.config import reset_config
+        from tests.test_messaging import Events, MemoryDb, MessageService, Sender
+
+        mock_get_bus.return_value = MagicMock(failed=False)
+        monkeypatch.setenv("COORDINATOR_MESSAGING_ENABLED", "true")
+        monkeypatch.setenv("BOARD_MESSAGE_TTL_SECONDS", "3600")
+        reset_config()
+        try:
+            mem = MemoryDb()
+            mem.add_session("s-alpha", "alpha")
+            events = Events()
+            svc = MessageService(mem, humans=lambda: ["jan"], emitter=events)
+            await svc.post(
+                Sender("human", "jan", via_board_key=True),
+                body="@alpha hi", request_id="req-wdg-00001", source="web",
+            )
+            mem.tables["agent_message_deliveries"][0]["created_at"] = datetime.now(UTC) - timedelta(
+                hours=2
+            )
+
+            watchdog = _make_service(db=mem)  # type: ignore[arg-type]
+            with patch("src.event_bus.publish_message_event", events):
+                await watchdog._expire_messages()
+            assert mem.tables["agent_message_deliveries"][0]["state"] == "undeliverable"
+            assert events.sent[-1]["event_type"] == "message.expired"
+        finally:
+            reset_config()
