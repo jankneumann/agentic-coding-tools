@@ -76,12 +76,12 @@ run in that order, because each one edits coordinator files the one before it ed
   **Design decisions**: D9
   **Dependencies**: None
   **Files**: openspec/changes/add-coordinator-message-board/design.md
-- [ ] 3.2 (S) Write tests for stage resolution in `board_status.py`: from the loop state file, from artifacts (planning, implementing with task counts, validating), none on a branch with no change, and an unreadable loop state file
+- [x] 3.2 (S) Write tests for stage resolution in `board_status.py`: from the loop state file, from artifacts (planning, implementing with task counts, validating), none on a branch with no change, and an unreadable loop state file
   **Spec scenarios**: agent-coordinator.21, agent-coordinator.22, agent-coordinator.23, agent-coordinator.24
   **Design decisions**: D3, D8
   **Dependencies**: None
   **Files**: skills/tests/session-bootstrap/test_board_status.py
-- [ ] 3.3 (S) Implement `board_status.py` beside `session_scope.py`: project, change id, stage, stage source and task counts, with no network call
+- [x] 3.3 (S) Implement `board_status.py` beside `session_scope.py`: project, change id, stage, stage source and task counts, with no network call
   **Design decisions**: D3, D8
   **Dependencies**: 3.2
   **Files**: skills/session-bootstrap/scripts/hooks/board_status.py
