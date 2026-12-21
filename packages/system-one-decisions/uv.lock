@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.12"
 
 [[package]]
@@ -365,7 +365,7 @@ wheels = [
 
 [[package]]
 name = "system-one-adapter"
-version = "0.2.0"
+version = "0.2.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "pydantic" },
@@ -374,9 +374,9 @@ dependencies = [
     { name = "typesafe-sdk" },
     { name = "typing-extensions" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/94/a6/6ada3c379ebfd4bf711cca703ea9ea754f2f6423d277dc8bdf7851becd37/system_one_adapter-0.2.0.tar.gz", hash = "sha256:f652edade5eb642e4daf5a3d4d42984e178e1211fe1c900444cbb2ee130c7ff2", size = 21672, upload-time = "2026-09-18T10:48:22.248Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/57/72/21dce51e8d79aca39852ebd2695007132bdd60354fe8cbaeff5b897bceca/system_one_adapter-0.2.1.tar.gz", hash = "sha256:8ff35a895351cf9f4ad080d878bac3955ddca463b3c69a159eff07c41a12a20a", size = 23209, upload-time = "2026-09-22T12:25:12.804Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/b1/d6/c78f2c72ff72a5a0ddad42bd849308d6db7b2890cb50eb95ab0a9a96accf/system_one_adapter-0.2.0-py3-none-any.whl", hash = "sha256:f74c33713f371895678c1d3b6353e22106b0aeb17d90b75127dcb55251cae46a", size = 28120, upload-time = "2026-09-18T10:48:20.82Z" },
+    { url = "https://files.pythonhosted.org/packages/66/cf/02fe7b96187f855789d566cefa86e3d14692ae4a6ff8bbfc0afff864784f/system_one_adapter-0.2.1-py3-none-any.whl", hash = "sha256:555b24c29096b8e7fd83105243e4a5367209f050f8de1bdedb829f64470bba84", size = 30743, upload-time = "2026-09-22T12:25:11.644Z" },
 ]
 
 [package.optional-dependencies]
@@ -404,7 +404,7 @@ test-adapter = [
 [package.metadata]
 requires-dist = [
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=7.0.0" },
-    { name = "system-one-adapter", extras = ["anthropic"], marker = "extra == 'test-adapter'", specifier = ">=0.2,<1" },
+    { name = "system-one-adapter", extras = ["anthropic"], marker = "extra == 'test-adapter'", specifier = ">=0.2.1,<1" },
     { name = "typesafe-sdk", marker = "extra == 'dev'", specifier = ">=0.7,<1" },
     { name = "typesafe-sdk", marker = "extra == 'live'", specifier = ">=0.7,<1" },
 ]
