@@ -5,6 +5,39 @@
 
 ---
 
+## 2026-12-24 — pin-verdict-binding-to-the-reviewed-diff
+
+### Phase: Implementation
+
+**Cheap path writes a legacy-shaped binding via bind_unreviewed** — The cheap path has no pinned revision and must not fetch; a record without merge_base_sha is current-or-stale, never rebased.
+
+- Status: `active`
+- Source: [openspec/changes/pin-verdict-binding-to-the-reviewed-diff/session-log.md](/openspec/changes/pin-verdict-binding-to-the-reviewed-diff/session-log.md) (D1)
+
+---
+
+## 2026-12-24 — pin-verdict-binding-to-the-reviewed-diff
+
+### Phase: Implementation
+
+**Fresh path refuses a review whose reviewed_head_sha differs from the pinned head** — Binding it would attach a verdict to a head the vendors were not shown.
+
+- Status: `active`
+- Source: [openspec/changes/pin-verdict-binding-to-the-reviewed-diff/session-log.md](/openspec/changes/pin-verdict-binding-to-the-reviewed-diff/session-log.md) (D2)
+
+---
+
+## 2026-12-24 — pin-verdict-binding-to-the-reviewed-diff
+
+### Phase: Implementation
+
+**Pin refs dropped after merge or close** — refs/merge-pr/pin/<n> only needs to live while a decision is pending.
+
+- Status: `active`
+- Source: [openspec/changes/pin-verdict-binding-to-the-reviewed-diff/session-log.md](/openspec/changes/pin-verdict-binding-to-the-reviewed-diff/session-log.md) (D3)
+
+---
+
 ## 2026-12-23 — pin-verdict-binding-to-the-reviewed-diff
 
 ### Phase: Plan

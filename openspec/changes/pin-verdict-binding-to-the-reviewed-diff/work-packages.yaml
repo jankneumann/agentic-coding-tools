@@ -57,6 +57,7 @@ packages:
         - "skills/merge-pull-requests/scripts/merge_evidence.py"
         - "skills/merge-pull-requests/scripts/merge_pr.py"
         - "skills/merge-pull-requests/scripts/stack_prefix.py"
+        - "skills/merge-pull-requests/scripts/execution_safety.py"
         - "skills/merge-pull-requests/scripts/tests/**"
         - "skills/merge-pull-requests/references/verdict-binding.md"
         - "skills/tests/merge-pull-requests/**"

@@ -37,3 +37,37 @@
 ### Context
 Follow-up to #703 vendor findings: every patch-id reader (now six, including the two #784 added) reads the PR unpinned, so a push race can bind head A to patch B and later reuse it as 'rebased'. Plan pins one revision (head, merge-base, patch-id) per decision and threads it through binding, currency, merge evidence, the stack prefix and the vendor prompt; identities are collected per commit.
 
+---
+
+## Phase: Implementation (2026-12-24)
+
+**Agent**: claude_code | **Session**: N/A
+
+### Decisions
+1. **Cheap path writes a legacy-shaped binding via bind_unreviewed** `architectural: merge-pull-requests` — The cheap path has no pinned revision and must not fetch; a record without merge_base_sha is current-or-stale, never rebased.
+2. **Fresh path refuses a review whose reviewed_head_sha differs from the pinned head** `architectural: merge-pull-requests` — Binding it would attach a verdict to a head the vendors were not shown.
+3. **Pin refs dropped after merge or close** `architectural: merge-pull-requests` — refs/merge-pr/pin/<n> only needs to live while a decision is pending.
+
+### Alternatives Considered
+- Separate commits for the signature change and execute_plan rewiring: rejected because The signature change alone breaks ~35 execute_plan tests, violating keep-it-compilable.
+
+### Trade-offs
+- Accepted verdict bindings hash the raw pinned diff (no bookkeeping exclusion) over sharing merge_pr's exclusion set because Preserves the pre-change binding semantics; merge evidence keeps its exclusions.
+
+### Open Questions
+- [ ] autopilot verified_head_context drops merge_base_sha, so autopilot evidence is always legacy (no rebased reuse) - follow-up?
+
+### Completed Work
+- tasks 1.1-6.3 across 5 commits; 348 + 592 tests pass
+
+### Next Steps
+- Vendor review (codex, grok) of the PR diff
+- Decide the autopilot merge_base_sha follow-up
+
+### Relevant Files
+- `skills/merge-pull-requests/scripts/verdict_binding.py` — PinnedRevision, pin_revision, currency, identities
+- `skills/tests/merge-pull-requests/test_pinned_revision_race.py` — race property test
+
+### Context
+Implemented D1-D8: PinnedRevision/pin_revision, new bind/currency/evidence signatures, per-commit identities with vendor co-authors, gate-before-refresh with re-pin, and vendors reviewing the pinned git diff. Deviations: execution_safety.py edited (vendor_review_block_reason lives there), bind_unreviewed added for the cheap path, revision threaded via dispatch_vendor_reviews since no review_pr exists.
+
