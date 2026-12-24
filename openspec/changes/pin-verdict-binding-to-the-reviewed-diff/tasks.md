@@ -94,7 +94,7 @@ unless they start with `skills/` or `openspec/`. Scenario IDs drop the
 
 ## 3. Author identities (D8)
 
-- [ ] 3.1 Write `derive_author` tests:
+- [x] 3.1 Write `derive_author` tests:
   - one commit with `Claude-Session` and `Codex-Session` yields both identities;
   - `Co-Authored-By: Codex <noreply@openai.com>` yields `(codex, None)`;
   - `Co-Authored-By` matching on a noreply email alone works;
@@ -115,14 +115,14 @@ unless they start with `skills/` or `openspec/`. Scenario IDs drop the
   **Files**: tests/test_verdict_binding.py,
   skills/tests/merge-pull-requests/test_vendor_review_identity.py
 
-- [ ] 3.2 Implement the multi-identity `_identity_from_commit`, the co-author vendor
+- [x] 3.2 Implement the multi-identity `_identity_from_commit`, the co-author vendor
   table, and the `derive_author` aggregation. Make sure the dispatch exclusion set is
   `{claude_code} ∪ authors' vendors`.
 
   **Dependencies**: 3.1
   **Files**: verdict_binding.py, vendor_review.py
 
-- [ ] Checkpoint: run tests, review diff, verify scope
+- [x] Checkpoint: run tests, review diff, verify scope
 
 ## 4. Execution ordering and the seam (D5, D6)
 

@@ -58,7 +58,21 @@ _SESSION_TRAILER_VENDOR: dict[str, str] = {
 }
 
 _SESSION_TRAILER = re.compile(r"^\s*([A-Za-z][A-Za-z0-9_]*)-Session:\s*(\S+)\s*$", re.IGNORECASE)
-_CLAUDE_COAUTHOR = re.compile(r"^\s*Co-Authored-By:\s*Claude\b", re.IGNORECASE)
+_COAUTHOR = re.compile(r"^\s*Co-Authored-By:\s*(?P<name>[^<]*?)\s*(?:<(?P<email>[^>]*)>)?\s*$",
+                       re.IGNORECASE)
+
+#: ``(vendor, name pattern, email domain)`` for agent co-authors. A name
+#: matches case-insensitively at a word start; ``pi`` matches only as the whole
+#: name, so ``Pierre`` or ``Pi Patel`` stay human. A co-author matching nothing
+#: here is a human and contributes no identity.
+_COAUTHOR_VENDORS: tuple[tuple[str, re.Pattern[str], str | None], ...] = (
+    ("claude_code", re.compile(r"\bClaude", re.IGNORECASE), "anthropic.com"),
+    ("codex", re.compile(r"\b(?:Codex|OpenAI)", re.IGNORECASE), "openai.com"),
+    ("grok", re.compile(r"\b(?:Grok|xAI)", re.IGNORECASE), "x.ai"),
+    ("gemini", re.compile(r"\bGemini", re.IGNORECASE), None),
+    ("antigravity", re.compile(r"\bAntigravity", re.IGNORECASE), None),
+    ("pi", re.compile(r"^Pi$", re.IGNORECASE), None),
+)
 _SHA = re.compile(r"^[0-9a-f]{40}$")
 _DIFF_HEADER = re.compile(r"^diff --git a/(.+?) b/(.+)$")
 
@@ -297,28 +311,50 @@ def _session_from_url(value: str) -> str | None:
     return segments[-1] if segments else None
 
 
-def _identity_from_commit(commit: Mapping[str, Any]) -> tuple[str, str | None] | None:
-    coauthored_by_claude = False
+def _coauthor_vendor(name: str, email: str | None) -> str | None:
+    domain = email.rsplit("@", 1)[-1].lower() if email and "@" in email else None
+    for vendor, pattern, vendor_domain in _COAUTHOR_VENDORS:
+        if pattern.search(name.strip()) or (vendor_domain and domain == vendor_domain):
+            return vendor
+    return None
+
+
+def _identities_from_commit(commit: Mapping[str, Any]) -> list[tuple[str, str | None]]:
+    """Every agent identity on one commit: session trailers, then co-authors.
+
+    A co-author yields ``(vendor, None)`` only when no session trailer of the
+    same vendor is on the commit.
+    """
+    sessions: list[tuple[str, str | None]] = []
+    coauthors: list[str] = []
     for line in _message_lines(commit):
         match = _SESSION_TRAILER.match(line)
         if match:
             vendor = _SESSION_TRAILER_VENDOR.get(match.group(1).lower())
             if vendor:
-                return vendor, _session_from_url(match.group(2))
-        if _CLAUDE_COAUTHOR.match(line):
-            coauthored_by_claude = True
-    if coauthored_by_claude:
-        return "claude_code", None
-    return None
+                sessions.append((vendor, _session_from_url(match.group(2))))
+            continue
+        coauthor = _COAUTHOR.match(line)
+        if coauthor:
+            vendor = _coauthor_vendor(coauthor.group("name") or "", coauthor.group("email"))
+            if vendor:
+                coauthors.append(vendor)
+    session_vendors = {vendor for vendor, _ in sessions}
+    identities = list(sessions)
+    for vendor in coauthors:
+        if vendor not in session_vendors and (vendor, None) not in identities:
+            identities.append((vendor, None))
+    return identities
 
 
 def derive_author(pr_view: Mapping[str, Any]) -> dict[str, Any]:
     """Derive the PR author from ``gh pr view --json author,commits``.
 
     Returns ``{login, vendor, session_id, authors}``. ``vendor`` and
-    ``session_id`` come from the latest commit carrying an agent trailer (for
-    display); ``authors`` lists every commit's agent identity, de-duplicated in
-    commit order, so independence is checked against all of them. A PR with no
+    ``session_id`` come from the latest commit carrying an agent trailer (its
+    first identity, for display); ``authors`` lists every identity on every
+    commit (each ``*-Session:`` trailer and each agent ``Co-Authored-By``),
+    de-duplicated in commit order, so independence is checked against all. A PR with no
     trailer is treated as human-authored (vendor and session null, no authors).
     """
     author = pr_view.get("author") if isinstance(pr_view, Mapping) else None
@@ -329,10 +365,10 @@ def derive_author(pr_view: Mapping[str, Any]) -> dict[str, Any]:
     for commit in commits or []:
         if not isinstance(commit, Mapping):
             continue
-        identity = _identity_from_commit(commit)
-        if identity:
-            result["vendor"], result["session_id"] = identity
-            identities.append(_identity(*identity))
+        commit_identities = _identities_from_commit(commit)
+        if commit_identities:
+            result["vendor"], result["session_id"] = commit_identities[0]
+            identities.extend(_identity(*identity) for identity in commit_identities)
     result["authors"] = _dedupe_identities(identities)
     return result
 

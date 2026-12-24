@@ -415,3 +415,78 @@ def test_validate_binding_rejects_malformed_authors() -> None:
     errors = validate_binding(_binding(authors=[{"session_id": "x"}]))
     assert any("authors" in error for error in errors)
     assert validate_binding(_binding(authors="codex"))
+
+
+# --- every identity on a commit counts (D8) ----------------------------------
+
+
+# Scenario ID: merge-pull-requests.multi-trailer-commit-all-identities
+def test_one_commit_with_two_session_trailers_yields_both_identities() -> None:
+    body = (
+        "Claude-Session: https://claude.ai/code/session_c\n"
+        "Codex-Session: https://example.test/sessions/codex-9\n"
+    )
+    author = derive_author({"author": {"login": "jan"}, "commits": [_commit(body)]})
+    assert author["authors"] == [
+        {"vendor": "claude_code", "session_id": "session_c"},
+        {"vendor": "codex", "session_id": "codex-9"},
+    ]
+    assert set(author) == {"login", "vendor", "session_id", "authors"}
+
+
+# Scenario ID: merge-pull-requests.vendor-coauthor-recognised
+@pytest.mark.parametrize(
+    ("line", "vendor"),
+    [
+        ("Co-Authored-By: Codex <noreply@openai.com>", "codex"),
+        ("Co-authored-by: OpenAI Agent <bot@example.test>", "codex"),
+        ("Co-Authored-By: Some Bot <agent@openai.com>", "codex"),
+        ("Co-Authored-By: Grok <bot@example.test>", "grok"),
+        ("Co-Authored-By: xAI agent <bot@example.test>", "grok"),
+        ("Co-Authored-By: Agent <noreply@x.ai>", "grok"),
+        ("Co-Authored-By: Gemini <bot@example.test>", "gemini"),
+        ("Co-Authored-By: Antigravity <bot@example.test>", "antigravity"),
+        ("Co-Authored-By: Agent <noreply@anthropic.com>", "claude_code"),
+        ("Co-Authored-By: Pi <bot@example.test>", "pi"),
+    ],
+)
+def test_vendor_coauthor_yields_a_sessionless_identity(line: str, vendor: str) -> None:
+    author = derive_author({"author": {"login": "jan"}, "commits": [_commit(line + "\n")]})
+    assert author["authors"] == [{"vendor": vendor, "session_id": None}]
+
+
+def test_session_trailer_and_coauthor_of_one_vendor_do_not_duplicate() -> None:
+    body = (
+        "Co-Authored-By: Codex <noreply@openai.com>\n"
+        "Codex-Session: https://example.test/sessions/codex-9\n"
+    )
+    author = derive_author({"author": {"login": "jan"}, "commits": [_commit(body)]})
+    assert author["authors"] == [{"vendor": "codex", "session_id": "codex-9"}]
+
+
+# Scenario ID: merge-pull-requests.human-coauthor-ignored
+@pytest.mark.parametrize(
+    "line",
+    [
+        "Co-Authored-By: Alice Example <alice@example.test>",
+        "Co-Authored-By: Pierre Dupont <pierre@example.test>",
+        "Co-Authored-By: Pi Patel <pi@example.test>",
+        "Co-Authored-By: Megrok Fan <m@example.test>",
+    ],
+)
+def test_human_coauthor_contributes_nothing(line: str) -> None:
+    author = derive_author({"author": {"login": "jan"}, "commits": [_commit(line + "\n")]})
+    assert author["authors"] == []
+    assert author["vendor"] is None
+
+
+# Scenario ID: merge-pull-requests.unknown-author-same-vendor-rejected
+def test_pi_coauthor_rejects_a_pi_reviewer_with_family_undetermined() -> None:
+    author = derive_author({
+        "author": {"login": "jan"},
+        "commits": [_commit("Co-Authored-By: Pi <bot@example.test>\n")],
+    })
+    review = {"vendors": [{"success": True, "vendor": "pi", "agent_id": "pi-local"}]}
+    binding = bind(review, revision=_live(), author=author)["binding"]
+    assert binding["same_family"] is None
+    assert "pi" in (independence_violation(binding) or "")

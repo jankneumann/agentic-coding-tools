@@ -178,3 +178,28 @@ def test_unreadable_head_around_dispatch_is_treated_as_moved(
 
     assert review["head_moved"] is True
     assert review["consensus"] is None
+
+
+# Scenario ID: merge-pull-requests.multi-trailer-commit-all-identities
+def test_codex_session_on_a_claude_commit_is_excluded_from_dispatch(
+    repo: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import vendor_review
+    from verdict_binding import author_identities, derive_author
+
+    author = derive_author({"author": {"login": "jan"}, "commits": [{
+        "oid": "c" * 40,
+        "messageHeadline": "feat: x",
+        "messageBody": (
+            "Claude-Session: https://claude.ai/code/session_c\n"
+            "Codex-Session: https://example.test/sessions/codex-9\n"
+        ),
+    }]})
+    seen = _install_fake(monkeypatch, [])
+    vendor_review.dispatch_vendor_reviews(
+        5, {"changed_lines": 100},
+        author_vendors=[identity["vendor"] for identity in author_identities(author)],
+    )
+
+    assert set(seen["dispatch"]) == {"claude_code", "codex"}
+    assert set(seen["discover"]) == {"claude_code", "codex"}
