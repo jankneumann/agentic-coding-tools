@@ -19,11 +19,13 @@ if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
 import merge_pr as merge_pr_module  # noqa: E402
-from merge_evidence import diff_patch_id  # noqa: E402
+from merge_evidence import bookkeeping_paths, diff_patch_id  # noqa: E402
+from verdict_binding import PinnedRevision, patch_id_from_diff, strip_paths  # noqa: E402
 
 CHANGE = "demo-change"
 AUTHORIZED = "a" * 40
 REBASED = "b" * 40
+MERGE_BASE = "9" * 40
 
 DIFF = """\
 diff --git a/app.py b/app.py
@@ -63,12 +65,23 @@ def _write_loop_state(tmp_path: Path, evidence: dict | None) -> Path:
 
 @pytest.fixture
 def pr(monkeypatch: pytest.MonkeyPatch) -> dict:
-    """A live PR whose head and diff each test sets; records merge calls."""
-    live = {"head": REBASED, "diff": DIFF, "merges": [], "diff_calls": 0}
+    """A live PR whose head and diff each test sets; records merges and pins."""
+    live = {"head": REBASED, "diff": DIFF, "merges": [], "diff_calls": 0, "pins": [],
+            "pinnable": True, "dropped": []}
 
-    def fake_diff(_n: int) -> str:
+    def fake_pin(pr_number, head_sha, *, base_ref, exclude=()):
         live["diff_calls"] += 1
-        return live["diff"]
+        live["pins"].append((pr_number, head_sha, base_ref, tuple(exclude)))
+        if not live["pinnable"]:
+            return None
+        return PinnedRevision(
+            head_sha=head_sha,
+            merge_base_sha=MERGE_BASE,
+            patch_id=patch_id_from_diff(strip_paths(live["diff"], exclude)),
+        )
+
+    def gh_diff(*_args, **_kwargs):
+        raise AssertionError("merge_pr must not read `gh pr diff`")
 
     def fake_merge(pr_number, strategy, is_fork, *, branch="", expected_head_sha=None):
         live["merges"].append(expected_head_sha)
@@ -76,7 +89,9 @@ def pr(monkeypatch: pytest.MonkeyPatch) -> dict:
 
     monkeypatch.setattr(merge_pr_module, "capture_head", lambda: {"branch": "main", "sha": "c" * 40})
     monkeypatch.setattr(merge_pr_module, "validate_pr", lambda _n: _validation(live["head"]))
-    monkeypatch.setattr(merge_pr_module, "_pr_diff", fake_diff)
+    monkeypatch.setattr(merge_pr_module, "pin_revision", fake_pin)
+    monkeypatch.setattr(merge_pr_module, "drop_pin", lambda n: live["dropped"].append(n))
+    monkeypatch.setattr(merge_pr_module, "run_gh", gh_diff)
     monkeypatch.setattr(merge_pr_module, "_try_merge", fake_merge)
     monkeypatch.setattr(merge_pr_module, "_record_merge_event", lambda *a, **k: None)
     return live
@@ -87,6 +102,7 @@ def _evidence() -> dict:
         "head_sha": AUTHORIZED,
         "patch_id": diff_patch_id(DIFF, CHANGE),
         "base": "d" * 40,
+        "merge_base_sha": MERGE_BASE,
         "bound_at": "2026-12-01T00:00:00Z",
     }
 
@@ -123,6 +139,62 @@ def test_rebased_head_with_same_diff_merges_pinned_to_live_head(tmp_path: Path, 
     assert result["verified_head"]["status"] == "match"
     assert result["verified_head"]["currency"] == "rebased"
     assert pr["merges"] == [REBASED]
+    # The live head itself is pinned, with the change's bookkeeping excluded.
+    assert pr["pins"] == [(7, REBASED, "main", bookkeeping_paths(CHANGE))]
+    assert pr["dropped"] == [7]
+
+
+def test_bookkeeping_only_changes_still_match(tmp_path: Path, pr: dict) -> None:
+    pr["diff"] = DIFF + (
+        f"diff --git a/openspec/changes/{CHANGE}/loop-state.json "
+        f"b/openspec/changes/{CHANGE}/loop-state.json\n+{{}}\n"
+    )
+    loop_state = _write_loop_state(tmp_path, _evidence())
+
+    result = merge_pr_module.merge_pr(7, "rebase", loop_state=str(loop_state))
+
+    assert result["verified_head"]["currency"] == "rebased"
+
+
+# Scenario ID: merge-pull-requests.pinned-revision-fails-closed
+def test_unpinnable_live_head_is_a_named_mismatch(tmp_path: Path, pr: dict) -> None:
+    pr["pinnable"] = False
+    loop_state = _write_loop_state(tmp_path, _evidence())
+
+    result = merge_pr_module.merge_pr(7, "rebase", force=True, loop_state=str(loop_state))
+
+    assert result["success"] is False
+    assert result["verified_head"]["status"] == "mismatch"
+    assert result["reason"].startswith("verified head mismatch")
+    assert "pinned revision unavailable" in result["reason"]
+    assert pr["merges"] == []
+    assert pr["dropped"] == []
+
+
+# Scenario ID: merge-pull-requests.legacy-record-never-rebased
+def test_legacy_evidence_on_a_moved_head_refuses_even_with_the_same_diff(
+    tmp_path: Path, pr: dict,
+) -> None:
+    evidence = _evidence()
+    del evidence["merge_base_sha"]
+    loop_state = _write_loop_state(tmp_path, evidence)
+
+    result = merge_pr_module.merge_pr(7, "rebase", loop_state=str(loop_state))
+
+    assert result["success"] is False
+    assert result["verified_head"]["status"] == "mismatch"
+    assert pr["merges"] == []
+
+
+def test_close_drops_the_pin_ref(monkeypatch: pytest.MonkeyPatch) -> None:
+    dropped: list[int] = []
+    monkeypatch.setattr(merge_pr_module, "drop_pin", dropped.append)
+    monkeypatch.setattr(
+        merge_pr_module, "run_gh_unchecked",
+        lambda *_a, **_k: type("R", (), {"returncode": 0, "stderr": ""})(),
+    )
+    assert merge_pr_module.close_pr(7, "superseded")["success"] is True
+    assert dropped == [7]
 
 
 def test_unchanged_head_pins_without_reading_the_diff(tmp_path: Path, pr: dict) -> None:

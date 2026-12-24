@@ -48,7 +48,7 @@ unless they start with `skills/` or `openspec/`. Scenario IDs drop the
 
 ## 2. Binding and currency (D3, D4)
 
-- [ ] 2.1 Rewrite the currency tests in `test_verdict_binding.py` to the new signature
+- [x] 2.1 Rewrite the currency tests in `test_verdict_binding.py` to the new signature
   and add:
   - a live revision whose head differs from `live_head_sha` is never `rebased`;
   - a legacy binding (no `merge_base_sha`) is `current` on an equal head and `stale`
@@ -65,7 +65,7 @@ unless they start with `skills/` or `openspec/`. Scenario IDs drop the
   **Dependencies**: 1.2
   **Files**: tests/test_verdict_binding.py
 
-- [ ] 2.2 Implement the new `bind(review, *, revision, author, now)`,
+- [x] 2.2 Implement the new `bind(review, *, revision, author, now)`,
   `verdict_currency(binding, live_head_sha, live_revision)`,
   `vendor_review_block_reason(..., live_head_sha, live_revision)`, and the
   `validate_binding` change. Delete `patch_id(repo, base, head)` if `pin_revision`
@@ -74,7 +74,7 @@ unless they start with `skills/` or `openspec/`. Scenario IDs drop the
   **Dependencies**: 2.1
   **Files**: verdict_binding.py
 
-- [ ] 2.3 Update the tests for `check_evidence`, the stack-prefix predicate, and the
+- [x] 2.3 Update the tests for `check_evidence`, the stack-prefix predicate, and the
   total review predicate to pass `live_revision`. Add a legacy-evidence case: an
   unchanged head matches, and a moved head is a mismatch even with an equal patch-id.
 
@@ -85,12 +85,12 @@ unless they start with `skills/` or `openspec/`. Scenario IDs drop the
   skills/tests/merge-pull-requests/test_stack_prefix.py,
   skills/tests/merge-pull-requests/test_review_predicate_total.py
 
-- [ ] 2.4 Update `check_evidence` and `stack_prefix` to the new signatures.
+- [x] 2.4 Update `check_evidence` and `stack_prefix` to the new signatures.
 
   **Dependencies**: 2.3, 1.4
   **Files**: merge_evidence.py, stack_prefix.py
 
-- [ ] Checkpoint: run tests, review diff, verify scope
+- [x] Checkpoint: run tests, review diff, verify scope
 
 ## 3. Author identities (D8)
 
@@ -126,7 +126,7 @@ unless they start with `skills/` or `openspec/`. Scenario IDs drop the
 
 ## 4. Execution ordering and the seam (D5, D6)
 
-- [ ] 4.1 Replace the fakes' `pr_diff` with a `pin_revision` fake whose result is keyed
+- [x] 4.1 Replace the fakes' `pr_diff` with a `pin_revision` fake whose result is keyed
   by head SHA, then add these tests:
   - no `refresh_branch` call when the live head is missing or not 40-hex;
   - after a refresh from `A` to `R`, the reuse path and the bind both use the revision
@@ -149,7 +149,7 @@ unless they start with `skills/` or `openspec/`. Scenario IDs drop the
   **Files**: tests/test_execute_plan.py,
   skills/tests/merge-pull-requests/test_execute_plan_review_evidence.py
 
-- [ ] 4.2 Write the race property test, `test_pinned_revision_race.py`. It uses a fake
+- [x] 4.2 Write the race property test, `test_pinned_revision_race.py`. It uses a fake
   PR whose head advances on every `get_live_status` and every `pin_revision` call.
   Across the fresh, reuse, and stack-prefix paths it asserts that every stored binding
   equals `pin_revision(binding.head_sha)` recomputed, and that nothing merges with a
@@ -160,7 +160,7 @@ unless they start with `skills/` or `openspec/`. Scenario IDs drop the
   **Dependencies**: 4.1
   **Files**: skills/tests/merge-pull-requests/test_pinned_revision_race.py
 
-- [ ] 4.3 Implement the changes in `execute_plan.py`:
+- [x] 4.3 Implement the changes in `execute_plan.py`:
   - `Dependencies.pin_revision` replaces `pr_diff`, and its default is bound to the
     node's base ref;
   - the live-head gate moves before the refresh;
@@ -173,7 +173,7 @@ unless they start with `skills/` or `openspec/`. Scenario IDs drop the
   **Dependencies**: 4.1, 4.2
   **Files**: execute_plan.py
 
-- [ ] 4.4 Write tests in which `_verified_head_check` pins `live_head_sha` with the
+- [x] 4.4 Write tests in which `_verified_head_check` pins `live_head_sha` with the
   bookkeeping exclusions and never calls `gh pr diff`. Cover two outcomes: a pin
   failure is a mismatch with a named reason, and a rebased identical head is a match.
 
@@ -183,13 +183,13 @@ unless they start with `skills/` or `openspec/`. Scenario IDs drop the
   **Dependencies**: 2.4
   **Files**: skills/tests/merge-pull-requests/test_verified_head_merge.py
 
-- [ ] 4.5 Implement the `merge_pr._verified_head_check` change. Delete `_pr_diff` if
+- [x] 4.5 Implement the `merge_pr._verified_head_check` change. Delete `_pr_diff` if
   nothing else uses it. After a merge or close, delete `refs/merge-pr/pin/<n>`.
 
   **Dependencies**: 4.4
   **Files**: merge_pr.py
 
-- [ ] Checkpoint: run tests, review diff, verify scope
+- [x] Checkpoint: run tests, review diff, verify scope
 
 ## 5. Vendors review the pinned diff (D7)
 

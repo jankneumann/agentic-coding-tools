@@ -23,7 +23,8 @@ import execute_plan  # noqa: E402
 from execute_plan import STACK_NO_DISPATCH_ERROR, land_stack  # noqa: E402
 from plan_storage import FilePlanStore  # noqa: E402
 from test_execute_plan import dependencies, passing_status, persisted_plan  # noqa: E402
-from test_stack_prefix import HEADS, MOVED, stack_plan, verdict  # noqa: E402
+from test_stack_prefix import HEADS, MOVED, revision, stack_plan, verdict  # noqa: E402
+from verdict_binding import patch_id_from_diff  # noqa: E402
 
 
 class Recorder:
@@ -148,7 +149,8 @@ def test_a_verdict_that_goes_stale_during_the_walk_blocks_without_dispatch(
         path, 12, approve_gate=True,
         dependencies=recorder.deps(
             get_live_status=live, merge=merge, review_vendor=execute_plan._stack_review_refusal,
-            pr_diff=lambda _pr: "diff --git a/y b/y\n+changed\n",
+            pin_revision=lambda _pr, head: revision(head, patch_id_from_diff(
+                "diff --git a/y b/y\n+changed\n")),
         ),
         claim_id="stack-3",
     )

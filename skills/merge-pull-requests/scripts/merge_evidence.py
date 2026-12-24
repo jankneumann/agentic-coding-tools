@@ -29,6 +29,7 @@ if _SCRIPTS_DIR not in sys.path:
     sys.path.append(_SCRIPTS_DIR)
 
 from verdict_binding import (  # noqa: E402
+    PinnedRevision,
     _pinned_patch_id,
     patch_id_from_diff,
     strip_paths,
@@ -111,15 +112,18 @@ def head_evidence(
 def check_evidence(
     evidence: Any,
     live_head_sha: str | None,
-    live_patch_id: str | None,
+    live_revision: PinnedRevision | None,
 ) -> dict[str, Any]:
     """Classify the live PR against recorded evidence.
 
-    Returns ``{status, currency, reason}``. ``status`` is ``match`` for a
+    ``live_revision`` is the pinned revision of ``live_head_sha`` (None when it
+    could not be pinned). Evidence without ``merge_base_sha`` is a legacy
+    record: it matches an unchanged head only. Returns ``{status, currency, reason}``. ``status`` is ``match`` for a
     ``current`` or ``rebased`` head and ``mismatch`` otherwise; ``reason`` is
     set only on a mismatch.
     """
-    currency = verdict_currency(evidence, live_head_sha, live_patch_id)
+    currency = verdict_currency(evidence, live_head_sha, live_revision)
+    live_patch_id = live_revision.patch_id if isinstance(live_revision, PinnedRevision) else None
     if currency != "stale":
         return {"status": "match", "currency": currency, "reason": None}
     stored = evidence if isinstance(evidence, Mapping) else {}

@@ -68,6 +68,15 @@ PIN_REF_PREFIX = "refs/merge-pr/pin/"
 _AUTHOR_KEYS = ("login", "vendor", "session_id")
 
 
+@dataclass(frozen=True)
+class PinnedRevision:
+    """One PR head, the merge-base it was diffed against, and that diff's patch-id."""
+
+    head_sha: str
+    merge_base_sha: str
+    patch_id: str | None
+
+
 def family_of(*, vendor: str | None, model: str | None) -> str | None:
     """Return the model family for a reviewer, or None when it is unknown.
 
@@ -130,16 +139,20 @@ def _same_family(reviewers: list[dict[str, Any]], author: dict[str, Any]) -> boo
 def bind(
     review: Mapping[str, Any],
     *,
-    head_sha: str | None,
-    patch_id: str | None,
+    revision: PinnedRevision,
     author: Mapping[str, Any] | None,
     now: str | None = None,
 ) -> dict[str, Any]:
     """Return a copy of ``review`` carrying a ``binding`` block.
 
-    Only reviewers whose dispatch succeeded are recorded: a failed lane saw
-    nothing and vouches for nothing. The input is not modified.
+    ``revision`` is the pinned revision the reviewers were shown; the binding
+    takes its head, merge-base and patch-id together, so it can never pair one
+    head with another head's patch-id. Only reviewers whose dispatch succeeded
+    are recorded: a failed lane saw nothing and vouches for nothing. The input
+    is not modified.
     """
+    if not isinstance(revision, PinnedRevision):
+        raise TypeError(f"bind() needs a PinnedRevision, got {type(revision).__name__}")
     reviewers: list[dict[str, Any]] = []
     for entry in review.get("vendors") or []:
         if not isinstance(entry, Mapping) or not entry.get("success"):
@@ -155,8 +168,9 @@ def bind(
     normalized_author = _normalize_author(author)
     bound = dict(review)
     bound["binding"] = {
-        "head_sha": head_sha,
-        "patch_id": patch_id,
+        "head_sha": revision.head_sha,
+        "merge_base_sha": revision.merge_base_sha,
+        "patch_id": revision.patch_id,
         "reviewers": reviewers,
         "author": normalized_author,
         "authors": author_identities(author),
@@ -166,16 +180,42 @@ def bind(
     return bound
 
 
+def bind_unreviewed(
+    review: Mapping[str, Any],
+    *,
+    head_sha: str | None,
+    now: str | None = None,
+) -> dict[str, Any]:
+    """Record the head a policy-waived (never reviewed) result was taken at.
+
+    No revision is pinned, so the record has no merge-base: it is a legacy
+    shape that can only ever be ``current`` or ``stale``, never ``rebased``,
+    and it names no reviewer, so it never passes ``validate_binding``.
+    """
+    bound = dict(review)
+    bound["binding"] = {
+        "head_sha": head_sha,
+        "patch_id": None,
+        "reviewers": [],
+        "author": _normalize_author(None),
+        "authors": [],
+        "same_family": None,
+        "bound_at": now or _now(),
+    }
+    return bound
+
+
 def verdict_currency(
     binding: Any,
     live_head_sha: str | None,
-    live_patch_id: str | None,
+    live_revision: PinnedRevision | None,
 ) -> Currency:
     """Classify a stored binding against the live PR.
 
-    ``current`` when the head is unchanged, ``rebased`` when the head moved but
-    both patch-ids are known and equal, ``stale`` otherwise (including when the
-    verdict was never bound).
+    ``current`` when the head is unchanged. ``rebased`` only when the binding
+    records a merge-base (legacy records never rebase), ``live_revision``
+    describes exactly ``live_head_sha``, and both patch-ids are known and
+    equal. ``stale`` otherwise, including when the verdict was never bound.
     """
     if not isinstance(binding, Mapping):
         return "stale"
@@ -184,8 +224,12 @@ def verdict_currency(
         return "stale"
     if live_head_sha and stored_head == live_head_sha:
         return "current"
+    if not binding.get("merge_base_sha"):
+        return "stale"
+    if not isinstance(live_revision, PinnedRevision) or live_revision.head_sha != live_head_sha:
+        return "stale"
     stored_patch = binding.get("patch_id")
-    if stored_patch and live_patch_id and stored_patch == live_patch_id:
+    if stored_patch and live_revision.patch_id and stored_patch == live_revision.patch_id:
         return "rebased"
     return "stale"
 
@@ -305,6 +349,10 @@ def validate_binding(binding: Any) -> list[str]:
     head_sha = binding.get("head_sha")
     if not isinstance(head_sha, str) or not _SHA.match(head_sha):
         errors.append("binding.head_sha must be a 40-character hex sha")
+    if "merge_base_sha" in binding and (
+        not isinstance(binding["merge_base_sha"], str) or not _SHA.match(binding["merge_base_sha"])
+    ):
+        errors.append("binding.merge_base_sha must be a 40-character hex sha when present")
     if "patch_id" not in binding:
         errors.append("binding.patch_id is missing")
     elif binding["patch_id"] is not None and not isinstance(binding["patch_id"], str):
@@ -354,26 +402,6 @@ def patch_id_from_diff(diff_text: str) -> str | None:
     return fields[0] if fields else None
 
 
-def patch_id(repo: str | Path, base: str, head: str) -> str | None:
-    """Return the stable patch-id of ``head`` against its merge-base with ``base``."""
-    try:
-        merge_base = subprocess.run(
-            ["git", "-C", str(repo), "merge-base", base, head],
-            capture_output=True, text=True, check=False,
-        )
-        if merge_base.returncode != 0:
-            return None
-        diff = subprocess.run(
-            ["git", "-C", str(repo), "diff", merge_base.stdout.strip(), head],
-            capture_output=True, text=True, check=False,
-        )
-    except OSError:
-        return None
-    if diff.returncode != 0:
-        return None
-    return patch_id_from_diff(diff.stdout)
-
-
 def _excluded(path: str, patterns: tuple[str, ...]) -> bool:
     return any(
         path.startswith(pattern) if pattern.endswith("/") else path == pattern
@@ -403,15 +431,6 @@ def strip_paths(diff_text: str, patterns: tuple[str, ...]) -> str:
     return "".join(kept)
 
 
-@dataclass(frozen=True)
-class PinnedRevision:
-    """One PR head, the merge-base it was diffed against, and that diff's patch-id."""
-
-    head_sha: str
-    merge_base_sha: str
-    patch_id: str | None
-
-
 GitRunner = Callable[..., str]
 
 
@@ -426,6 +445,18 @@ def _git(repo: str | Path, *args: str) -> str:
 def pin_ref(pr: int) -> str:
     """The private ref that keeps PR ``pr``'s fetched head reachable."""
     return f"{PIN_REF_PREFIX}{int(pr)}"
+
+
+def drop_pin(pr: int, *, repo: str | Path = ".", git: GitRunner | None = None) -> bool:
+    """Delete ``refs/merge-pr/pin/<pr>`` once the PR is merged or closed.
+
+    Best effort: a missing ref or a git failure returns ``False``.
+    """
+    try:
+        (git or _git)(repo, "update-ref", "-d", pin_ref(pr))
+    except (subprocess.CalledProcessError, OSError, ValueError):
+        return False
+    return True
 
 
 def _pinned_patch_id(

@@ -21,7 +21,7 @@ from execute_plan import (  # noqa: E402
 )
 from plan_storage import FilePlanStore  # noqa: E402
 from test_merge_plan_contract import valid_plan  # noqa: E402
-from verdict_binding import bind, patch_id_from_diff  # noqa: E402
+from verdict_binding import PinnedRevision, bind, patch_id_from_diff  # noqa: E402
 
 HEAD = "c" * 40
 MOVED = "e" * 40
@@ -35,6 +35,15 @@ DIFF = (
     "+new\n"
 )
 HUMAN = {"login": "human", "vendor": None, "session_id": None}
+MB = "9" * 40
+PID = patch_id_from_diff(DIFF)
+
+
+def pin(_pr: int, head_sha: str) -> PinnedRevision | None:
+    """Fake ``pin_revision``: every well-formed head pins to DIFF's patch-id."""
+    if not isinstance(head_sha, str) or len(head_sha) != 40:
+        return None
+    return PinnedRevision(head_sha=head_sha, merge_base_sha=MB, patch_id=PID)
 
 
 def clean_review() -> dict:
@@ -75,9 +84,9 @@ def dependencies(**overrides) -> ExecutionDependencies:
             "unresolved_count": 0,
             "unresolved_threads": [],
         },
-        "review_vendor": lambda _pr, _origin, _comments, _author: clean_review(),
+        "review_vendor": lambda _pr, _origin, _comments, _author, _revision: clean_review(),
         "merge": lambda _pr, _strategy, _head, _waiver: {"success": True, "status": "merged"},
-        "pr_diff": lambda _pr: DIFF,
+        "pin_revision": pin,
         "pr_author": lambda _pr: dict(HUMAN),
     }
     values.update(overrides)
@@ -609,7 +618,8 @@ def _gated_implementation_plan(stored_verdict: dict | None = None) -> dict:
 
 
 def _stored(head_sha: str, patch_id: str | None) -> dict:
-    return bind(clean_review(), head_sha=head_sha, patch_id=patch_id, author=HUMAN)
+    revision = PinnedRevision(head_sha=head_sha, merge_base_sha=MB, patch_id=patch_id)
+    return bind(clean_review(), revision=revision, author=HUMAN)
 
 
 def test_current_stored_verdict_skips_vendor_review(tmp_path: Path) -> None:
@@ -623,7 +633,7 @@ def test_current_stored_verdict_skips_vendor_review(tmp_path: Path) -> None:
             review_vendor=lambda pr, *_rest: pytest.fail(
                 "a current verdict must skip vendor_review.py"
             ),
-            pr_diff=lambda _pr: pytest.fail("a current head needs no patch-id"),
+            pin_revision=lambda *_args: pytest.fail("a current head needs no pinned revision"),
         ),
     )
     assert result["outcome"] == "merged"
@@ -700,7 +710,7 @@ def test_every_stored_review_is_bound_to_the_live_head(tmp_path: Path) -> None:
         approve_gate=True,
         dependencies=dependencies(
             pr_author=lambda _pr: dict(author),
-            review_vendor=lambda _pr, _origin, _comments, who: (
+            review_vendor=lambda _pr, _origin, _comments, who, _revision: (
                 authors.append(who) or clean_review()
             ),
         ),
@@ -816,7 +826,7 @@ def _failing_dependencies() -> ExecutionDependencies:
     return ExecutionDependencies(
         guard_sync_point=fail, get_live_status=fail, check_staleness=fail,
         refresh_branch=fail, analyze_comments=fail, review_vendor=fail,
-        merge=fail, pr_diff=fail, pr_author=fail,
+        merge=fail, pin_revision=fail, pr_author=fail,
     )
 
 
@@ -905,6 +915,18 @@ def test_execute_plan_source_does_not_checkout_or_commit_pr_branch() -> None:
     assert "git checkout" not in source
     assert "git commit" not in source
     assert "git push" not in source
+    assert "pin_revision" in source
+
+
+def test_pin_revision_source_does_not_checkout_commit_or_push() -> None:
+    import inspect
+
+    import verdict_binding
+
+    source = inspect.getsource(verdict_binding.pin_revision)
+    for verb in ('"checkout"', '"commit"', '"push"', '"switch"', '"reset"'):
+        assert verb not in source
+    assert "refs/merge-pr/pin/" in verdict_binding.PIN_REF_PREFIX
 
 
 def test_proposal_accepted_allows_openspec_merge_after_dedicated_workflow(
@@ -1237,7 +1259,42 @@ def test_head_moved_during_review_is_not_bound_and_blocks(tmp_path: Path) -> Non
     assert not (verdict or {}).get("binding")
 
 
-def test_fresh_review_binds_the_pre_dispatch_head(tmp_path: Path) -> None:
+# Scenario ID: merge-pull-requests.push-race-cannot-launder-a-review
+def test_fresh_review_binds_the_pre_dispatch_revision(tmp_path: Path) -> None:
+    # The PR's content changes while the vendors run. A post-dispatch read
+    # would hand the binding the new content's patch-id; the binding must
+    # carry the pre-dispatch revision the vendors were shown.
+    path = persisted_plan(tmp_path, _gated_implementation_plan())
+    remote = {"pid": PID}
+    pins: list[str] = []
+    shown: list[PinnedRevision] = []
+
+    def pin_live(_pr: int, head_sha: str) -> PinnedRevision:
+        pins.append(head_sha)
+        return PinnedRevision(head_sha=head_sha, merge_base_sha=MB, patch_id=remote["pid"])
+
+    def review_while_pushing(_pr, _origin, _comments, _author, revision) -> dict:
+        shown.append(revision)
+        remote["pid"] = "f" * 40
+        review = clean_review()
+        review["reviewed_head_sha"] = revision.head_sha
+        review["head_moved"] = False
+        return review
+
+    result = execute_node(
+        path,
+        11,
+        approve_gate=True,
+        dependencies=dependencies(pin_revision=pin_live, review_vendor=review_while_pushing),
+    )
+    assert result["outcome"] == "merged"
+    assert pins == [HEAD]
+    assert shown == [PinnedRevision(HEAD, MB, PID)]
+    binding = FilePlanStore(path).load()["nodes"][1]["state"]["vendor_verdict"]["binding"]
+    assert (binding["head_sha"], binding["merge_base_sha"], binding["patch_id"]) == (HEAD, MB, PID)
+
+
+def test_review_reporting_another_head_is_not_bound(tmp_path: Path) -> None:
     path = persisted_plan(tmp_path, _gated_implementation_plan())
 
     def review_of_older_head(*_args) -> dict:
@@ -1256,8 +1313,133 @@ def test_fresh_review_binds_the_pre_dispatch_head(tmp_path: Path) -> None:
         ),
     )
     assert result["outcome"] == "pending"
+    assert result["reason"] == "head moved during review"
+    verdict = FilePlanStore(path).load()["nodes"][1]["state"]["vendor_verdict"]
+    assert not (verdict or {}).get("binding")
+
+
+def test_final_predicate_receives_the_pre_dispatch_revision(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    path = persisted_plan(tmp_path, _gated_implementation_plan())
+    calls: list[dict] = []
+    real = execute_plan.vendor_review_block_reason
+
+    def recording(review, **kwargs):
+        calls.append(kwargs)
+        return real(review, **kwargs)
+
+    monkeypatch.setattr(execute_plan, "vendor_review_block_reason", recording)
+    result = execute_node(path, 11, approve_gate=True, dependencies=dependencies())
+
+    assert result["outcome"] == "merged"
+    assert calls[-1]["live_head_sha"] == HEAD
+    assert calls[-1]["live_revision"] == PinnedRevision(HEAD, MB, PID)
+
+
+# Scenario ID: merge-pull-requests.unpinnable-head-no-dispatch
+def test_unpinnable_pre_dispatch_revision_prevents_dispatch(tmp_path: Path) -> None:
+    path = persisted_plan(tmp_path, _gated_implementation_plan())
+
+    result = execute_node(
+        path,
+        11,
+        approve_gate=True,
+        dependencies=dependencies(
+            pin_revision=lambda _pr, _head: None,
+            review_vendor=lambda *_args: pytest.fail("an unpinnable head must not be reviewed"),
+            merge=lambda *_args: pytest.fail("an unpinnable head must not merge"),
+        ),
+    )
+    assert result["action"] == "vendor_review_gate"
+    assert result["outcome"] == "pending"
+    assert result["reason"] == f"pinned revision unavailable for head {HEAD[:7]}"
+    state = FilePlanStore(path).load()["nodes"][1]["state"]
+    assert state["blocking_reason"] == result["reason"]
+    assert not (state.get("vendor_verdict") or {}).get("binding")
+
+
+# Scenario ID: merge-pull-requests.head-gate-before-refresh
+@pytest.mark.parametrize("head_sha", [None, "not-a-sha", "c" * 39])
+def test_no_refresh_when_the_live_head_is_missing_or_malformed(
+    tmp_path: Path, head_sha: str | None,
+) -> None:
+    plan = _gated_implementation_plan()
+    plan["nodes"][1]["state"]["needs_revalidation"] = True
+    path = persisted_plan(tmp_path, plan)
+
+    result = execute_node(
+        path,
+        11,
+        approve_gate=True,
+        dependencies=dependencies(
+            get_live_status=lambda _pr: passing_status(head_sha=head_sha),
+            refresh_branch=lambda _pr: pytest.fail("an unknown head must not be refreshed"),
+            check_staleness=lambda *_args: {"staleness": "stale", "ci_merge_base_stale": False},
+        ),
+    )
+    assert result["outcome"] == "pending"
+    assert result["reason"] == "live head sha unavailable"
+
+
+def _refreshing_live(heads: list[str]):
+    sequence = iter(heads)
+    last = {"head": heads[0]}
+
+    def live(_pr: int) -> dict:
+        last["head"] = next(sequence, last["head"])
+        return passing_status(head_sha=last["head"])
+
+    return live
+
+
+# Scenario ID: merge-pull-requests.refresh-repins-revision
+def test_refresh_repins_the_reuse_path_to_the_refreshed_head(tmp_path: Path) -> None:
+    refreshed = "d" * 40
+    plan = _gated_implementation_plan(_stored(MOVED, PID))
+    plan["nodes"][1]["state"]["needs_revalidation"] = True
+    path = persisted_plan(tmp_path, plan)
+    pins: list[str] = []
+
+    result = execute_node(
+        path,
+        11,
+        approve_gate=True,
+        dependencies=dependencies(
+            get_live_status=_refreshing_live([HEAD, refreshed]),
+            pin_revision=lambda pr, head: pins.append(head) or pin(pr, head),
+            review_vendor=lambda *_args: pytest.fail("a rebased verdict must be reused"),
+            merge=lambda pr, strategy, head, waiver: {"success": True, "status": "merged",
+                                                      "head": head},
+        ),
+    )
+    assert result["outcome"] == "merged"
+    assert result["vendor_review"]["reused_stored_verdict"] is True
+    assert pins == [refreshed]
+    assert result["merge"]["head"] == refreshed
+
+
+def test_refresh_repins_the_fresh_bind_to_the_refreshed_head(tmp_path: Path) -> None:
+    refreshed = "d" * 40
+    plan = _gated_implementation_plan()
+    plan["nodes"][1]["state"]["needs_revalidation"] = True
+    path = persisted_plan(tmp_path, plan)
+    shown: list[str] = []
+
+    result = execute_node(
+        path,
+        11,
+        approve_gate=True,
+        dependencies=dependencies(
+            get_live_status=_refreshing_live([HEAD, refreshed]),
+            review_vendor=lambda _pr, _o, _c, _a, revision: shown.append(revision.head_sha)
+            or clean_review(),
+        ),
+    )
+    assert result["outcome"] == "merged"
+    assert shown == [refreshed]
     binding = FilePlanStore(path).load()["nodes"][1]["state"]["vendor_verdict"]["binding"]
-    assert binding["head_sha"] == MOVED
+    assert binding["head_sha"] == refreshed
 
 
 # Scenario ID: merge-pull-requests.earlier-commit-author-rejected

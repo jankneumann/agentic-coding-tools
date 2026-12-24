@@ -19,16 +19,22 @@ if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
 from execution_safety import vendor_review_block_reason  # noqa: E402
-from verdict_binding import POLICY_WAIVABLE_REASONS  # noqa: E402
+from verdict_binding import POLICY_WAIVABLE_REASONS, PinnedRevision  # noqa: E402
 
 HEAD = "a" * 40
 MOVED = "b" * 40
 PID = "1" * 40
+MB = "9" * 40
+
+
+def _rev(head: str, pid: str | None = PID) -> PinnedRevision:
+    return PinnedRevision(head_sha=head, merge_base_sha=MB, patch_id=pid)
 
 
 def _binding(**overrides) -> dict:
     binding = {
         "head_sha": HEAD,
+        "merge_base_sha": MB,
         "patch_id": PID,
         "reviewers": [{"vendor": "codex", "family": "openai", "model": "gpt-5", "agent_id": "codex-local"}],
         "author": {"login": "bot", "vendor": "claude_code", "session_id": "session_1"},
@@ -76,11 +82,29 @@ def test_bound_current_independent_clean_verdict_passes() -> None:
 
 
 def test_rebased_verdict_passes() -> None:
-    assert vendor_review_block_reason(_verified(), live_head_sha=MOVED, live_patch_id=PID) is None
+    assert vendor_review_block_reason(_verified(), live_head_sha=MOVED, live_revision=_rev(MOVED)) is None
 
 
 def test_stale_verdict_blocks_naming_both_heads() -> None:
-    reason = vendor_review_block_reason(_verified(), live_head_sha=MOVED, live_patch_id="2" * 40)
+    reason = vendor_review_block_reason(_verified(), live_head_sha=MOVED, live_revision=_rev(MOVED, "2" * 40))
+    assert reason == f"stale verdict: reviewed {HEAD[:7]}, live {MOVED[:7]}"
+
+
+# Scenario ID: merge-pull-requests.live-revision-for-other-head-stale
+def test_revision_of_another_head_is_stale_even_with_equal_patch_id() -> None:
+    reason = vendor_review_block_reason(
+        _verified(), live_head_sha=MOVED, live_revision=_rev("c" * 40),
+    )
+    assert reason == f"stale verdict: reviewed {HEAD[:7]}, live {MOVED[:7]}"
+
+
+# Scenario ID: merge-pull-requests.legacy-record-never-rebased
+def test_legacy_binding_on_a_moved_head_blocks_even_with_equal_patch_id() -> None:
+    legacy = {k: v for k, v in _binding().items() if k != "merge_base_sha"}
+    assert vendor_review_block_reason(_verified(binding=legacy), live_head_sha=HEAD) is None
+    reason = vendor_review_block_reason(
+        _verified(binding=legacy), live_head_sha=MOVED, live_revision=_rev(MOVED),
+    )
     assert reason == f"stale verdict: reviewed {HEAD[:7]}, live {MOVED[:7]}"
 
 
@@ -235,7 +259,7 @@ def test_malformed_binding_blocks_even_when_head_matches(binding: dict) -> None:
     # A truncated or hand-edited binding must not pass the currency check and
     # then read "no independence violation" because its author is missing.
     reason = vendor_review_block_reason(
-        _verified(binding=binding), live_head_sha=HEAD, live_patch_id=PID,
+        _verified(binding=binding), live_head_sha=HEAD, live_revision=_rev(HEAD),
     )
     assert reason is not None and reason.startswith("vendor verdict binding is malformed")
 
@@ -244,7 +268,7 @@ def test_binding_reviewer_without_a_successful_result_blocks() -> None:
     review = _verified(binding=_binding(reviewers=[
         {"vendor": "gemini", "family": "google", "model": None, "agent_id": "gemini-local"},
     ]))
-    reason = vendor_review_block_reason(review, live_head_sha=HEAD, live_patch_id=PID)
+    reason = vendor_review_block_reason(review, live_head_sha=HEAD, live_revision=_rev(HEAD))
     assert reason == "vendor verdict binding names reviewers with no successful result: gemini"
 
 
@@ -255,5 +279,5 @@ def test_same_vendor_reviewer_with_unknown_agent_id_blocks() -> None:
             {"vendor": "claude_code", "family": "anthropic", "model": None, "agent_id": None},
         ]),
     )
-    reason = vendor_review_block_reason(review, live_head_sha=HEAD, live_patch_id=PID)
+    reason = vendor_review_block_reason(review, live_head_sha=HEAD, live_revision=_rev(HEAD))
     assert reason is not None and "agent id is unknown" in reason
