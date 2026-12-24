@@ -1495,3 +1495,28 @@ def test_stored_verdict_from_an_earlier_commit_author_is_not_reused(tmp_path: Pa
     )
     assert dispatched == [11]
     assert result["outcome"] == "pending"
+
+
+# Scenario ID: merge-pull-requests.vendor-prompt-pinned-diff
+def test_default_vendor_review_sizes_and_dispatches_the_pinned_revision(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    revision = PinnedRevision(HEAD, MB, PID)
+    seen: dict = {}
+
+    def size(pr, revision=None):
+        seen["size"] = revision
+        return {"changed_lines": 10}
+
+    def dispatch(**kwargs):
+        seen["dispatch"] = kwargs.get("revision")
+        return {"dispatched": True, "vendors": [], "consensus": None}
+
+    monkeypatch.setattr(execute_plan, "compute_pr_size", size)
+    monkeypatch.setattr(execute_plan, "check_review_eligibility",
+                        lambda *_a, **_k: {"eligible": True, "reason": "needs_review"})
+    monkeypatch.setattr(execute_plan, "dispatch_vendor_reviews", dispatch)
+
+    execute_plan._default_vendor_review(11, "other", {}, HUMAN, revision)
+
+    assert seen == {"size": revision, "dispatch": revision}

@@ -193,7 +193,7 @@ unless they start with `skills/` or `openspec/`. Scenario IDs drop the
 
 ## 5. Vendors review the pinned diff (D7)
 
-- [ ] 5.1 Write prompt and dispatch tests:
+- [x] 5.1 Write prompt and dispatch tests:
   - when a revision is given, the prompt contains `git diff <mb> <head>` and no
     `gh pr diff`;
   - the file list and size come from `--name-only` / `--numstat` over the same pair;
@@ -206,13 +206,13 @@ unless they start with `skills/` or `openspec/`. Scenario IDs drop the
   **Files**: skills/tests/merge-pull-requests/test_vendor_review_prompt.py,
   skills/tests/merge-pull-requests/test_vendor_review_identity.py
 
-- [ ] 5.2 Implement `review_pr(..., revision=None)` and the pinned size and file list,
+- [x] 5.2 Implement `review_pr(..., revision=None)` and the pinned size and file list,
   and pass the revision from `execute_plan`'s fresh path.
 
   **Dependencies**: 5.1, 4.3
   **Files**: vendor_review.py, execute_plan.py
 
-- [ ] Checkpoint: run tests, review diff, verify scope
+- [x] Checkpoint: run tests, review diff, verify scope
 
 ## 6. Coordination, docs, and gates
 

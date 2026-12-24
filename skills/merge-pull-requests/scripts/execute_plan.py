@@ -101,7 +101,7 @@ def _default_vendor_review(
     author: dict[str, Any],
     revision: PinnedRevision | None = None,
 ) -> dict[str, Any]:
-    size = compute_pr_size(pr_number)
+    size = compute_pr_size(pr_number, revision=revision)
     eligibility = check_review_eligibility(
         pr_number,
         origin,
@@ -117,6 +117,7 @@ def _default_vendor_review(
             author_vendors=[
                 identity["vendor"] for identity in author_identities(author)
             ],
+            revision=revision,
         )
     except Exception as exc:  # noqa: BLE001 - boundary must fail closed
         return {
