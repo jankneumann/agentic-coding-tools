@@ -5,6 +5,83 @@
 
 ---
 
+## 2026-12-24 — pin-verdict-binding-to-the-reviewed-diff
+
+### Phase: Implementation
+
+**Cheap path writes a legacy-shaped binding via bind_unreviewed** — The cheap path has no pinned revision and must not fetch; a record without merge_base_sha is current-or-stale, never rebased.
+
+- Status: `active`
+- Source: [openspec/changes/pin-verdict-binding-to-the-reviewed-diff/session-log.md](/openspec/changes/pin-verdict-binding-to-the-reviewed-diff/session-log.md) (D1)
+
+---
+
+## 2026-12-24 — pin-verdict-binding-to-the-reviewed-diff
+
+### Phase: Implementation
+
+**Fresh path refuses a review whose reviewed_head_sha differs from the pinned head** — Binding it would attach a verdict to a head the vendors were not shown.
+
+- Status: `active`
+- Source: [openspec/changes/pin-verdict-binding-to-the-reviewed-diff/session-log.md](/openspec/changes/pin-verdict-binding-to-the-reviewed-diff/session-log.md) (D2)
+
+---
+
+## 2026-12-24 — pin-verdict-binding-to-the-reviewed-diff
+
+### Phase: Implementation
+
+**Pin refs dropped after merge or close** — refs/merge-pr/pin/<n> only needs to live while a decision is pending.
+
+- Status: `active`
+- Source: [openspec/changes/pin-verdict-binding-to-the-reviewed-diff/session-log.md](/openspec/changes/pin-verdict-binding-to-the-reviewed-diff/session-log.md) (D3)
+
+---
+
+## 2026-12-23 — pin-verdict-binding-to-the-reviewed-diff
+
+### Phase: Plan
+
+**Pin a revision object instead of re-reading gh pr diff** — A PinnedRevision computed locally from fetch + merge-base + git diff names the head it describes, so currency can refuse a revision for a different head; Gate 1 Approach 1.
+
+- Status: `active`
+- Source: [openspec/changes/pin-verdict-binding-to-the-reviewed-diff/session-log.md](/openspec/changes/pin-verdict-binding-to-the-reviewed-diff/session-log.md) (D1)
+
+---
+
+## 2026-12-23 — pin-verdict-binding-to-the-reviewed-diff
+
+### Phase: Plan
+
+**Legacy bindings are current-or-stale, never rebased** — Records without merge_base_sha cannot prove which diff their patch-id hashed; equal head still proves identity.
+
+- Status: `active`
+- Source: [openspec/changes/pin-verdict-binding-to-the-reviewed-diff/session-log.md](/openspec/changes/pin-verdict-binding-to-the-reviewed-diff/session-log.md) (D2)
+
+---
+
+## 2026-12-23 — pin-verdict-binding-to-the-reviewed-diff
+
+### Phase: Plan
+
+**Collect every author identity per commit, including vendor co-authors** — First-trailer-wins let Codex review a Claude+Codex commit; pi gets no family entry because pi is multi-family.
+
+- Status: `active`
+- Source: [openspec/changes/pin-verdict-binding-to-the-reviewed-diff/session-log.md](/openspec/changes/pin-verdict-binding-to-the-reviewed-diff/session-log.md) (D3)
+
+---
+
+## 2026-12-23 — pin-verdict-binding-to-the-reviewed-diff
+
+### Phase: Plan
+
+**Gate the live head before refresh_branch and re-pin after it** — Gate-then-mutate; a refresh changes the head so any earlier pin is void.
+
+- Status: `active`
+- Source: [openspec/changes/pin-verdict-binding-to-the-reviewed-diff/session-log.md](/openspec/changes/pin-verdict-binding-to-the-reviewed-diff/session-log.md) (D4)
+
+---
+
 ## 2026-10-15 — 2026-11-28-bind-merge-verdicts-to-head-sha-and-patch-id
 
 ### Phase: Plan

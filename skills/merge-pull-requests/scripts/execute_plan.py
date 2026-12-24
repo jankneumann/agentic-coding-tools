@@ -58,7 +58,9 @@ from verdict_binding import (  # noqa: E402
     author_identities,
     derive_author,
     independence_violation,
-    patch_id_from_diff,
+    PinnedRevision,
+    bind_unreviewed,
+    pin_revision,
     stale_reason,
     validate_binding,
     verdict_currency,
@@ -77,11 +79,17 @@ class ExecutionDependencies:
     check_staleness: Callable[[int, str], dict[str, Any]]
     refresh_branch: Callable[[int], dict[str, Any]]
     analyze_comments: Callable[[int], dict[str, Any]]
-    review_vendor: Callable[[int, str, dict[str, Any], dict[str, Any]], dict[str, Any]]
+    #: ``review_vendor(pr, origin, comments, author, revision)``; the vendors
+    #: review exactly ``revision``'s merge-base..head diff.
+    review_vendor: Callable[
+        [int, str, dict[str, Any], dict[str, Any], PinnedRevision | None], dict[str, Any]
+    ]
     #: ``merge(pr, strategy, expected_head_sha, review_waiver)``
     merge: Callable[[int, str, str | None, dict[str, Any] | None], dict[str, Any]]
-    #: Unified diff of the PR, read from GitHub without checking the branch out.
-    pr_diff: Callable[[int], str]
+    #: ``pin_revision(pr, head_sha)``: the PR's content at exactly that head,
+    #: fetched into ``refs/merge-pr/pin/<pr>`` without a checkout; ``None``
+    #: when it cannot be pinned.
+    pin_revision: Callable[[int, str], PinnedRevision | None]
     #: ``{login, vendor, session_id}`` of the PR author.
     pr_author: Callable[[int], dict[str, Any]]
 
@@ -91,8 +99,9 @@ def _default_vendor_review(
     origin: str,
     comments: dict[str, Any],
     author: dict[str, Any],
+    revision: PinnedRevision | None = None,
 ) -> dict[str, Any]:
-    size = compute_pr_size(pr_number)
+    size = compute_pr_size(pr_number, revision=revision)
     eligibility = check_review_eligibility(
         pr_number,
         origin,
@@ -108,6 +117,7 @@ def _default_vendor_review(
             author_vendors=[
                 identity["vendor"] for identity in author_identities(author)
             ],
+            revision=revision,
         )
     except Exception as exc:  # noqa: BLE001 - boundary must fail closed
         return {
@@ -121,8 +131,15 @@ def _default_vendor_review(
     return result
 
 
-def _default_pr_diff(pr_number: int) -> str:
-    return run_gh(["pr", "diff", str(pr_number)])
+def _default_pin_revision(pr_number: int, head_sha: str) -> PinnedRevision | None:
+    try:
+        view = json.loads(run_gh(["pr", "view", str(pr_number), "--json", "baseRefName"]))
+    except (OSError, RuntimeError, subprocess.SubprocessError, ValueError):
+        return None
+    base_ref = view.get("baseRefName") if isinstance(view, dict) else None
+    if not isinstance(base_ref, str) or not base_ref:
+        return None
+    return pin_revision(pr_number, head_sha, base_ref=base_ref)
 
 
 def _default_pr_author(pr_number: int) -> dict[str, Any]:
@@ -143,12 +160,13 @@ DEFAULT_DEPENDENCIES = ExecutionDependencies(
         expected_head_sha=head_sha,
         review_waiver=review_waiver,
     ),
-    pr_diff=_default_pr_diff,
+    pin_revision=_default_pin_revision,
     pr_author=_default_pr_author,
 )
 
 CHEAP_PATH_REASON = "automation_cheap_path"
 HEAD_MOVED_REASON = "head moved during review"
+LIVE_HEAD_UNAVAILABLE = "live head sha unavailable"
 
 
 def _now() -> str:
@@ -510,6 +528,13 @@ def execute_node(
         }
 
     state["ci_state"] = _ci_state(live)
+    live_head = live.get("head_sha")
+    if not _is_full_sha(live_head):
+        # Every waiver and binding is pinned to this SHA; without a well-formed
+        # one nothing can be pinned, so nothing is refreshed or merged.
+        reason = LIVE_HEAD_UNAVAILABLE
+        _persist_pending(store, plan, state, reason)
+        return {"action": "live_state_gate", "outcome": "pending", "pr": pr_number, "reason": reason}
     try:
         staleness = dependencies.check_staleness(pr_number, node["origin"])
     except Exception as exc:  # noqa: BLE001 - live safety signal must fail closed
@@ -545,6 +570,12 @@ def execute_node(
         if terminal is not None:
             return _reconcile_terminal(store, plan, state, pr_number, terminal)
         state["ci_state"] = _ci_state(live)
+        live_head = live.get("head_sha")
+        if not _is_full_sha(live_head):
+            reason = LIVE_HEAD_UNAVAILABLE
+            _persist_pending(store, plan, state, reason)
+            return {"action": "live_state_gate", "outcome": "pending", "pr": pr_number,
+                    "reason": reason}
         refreshed_staleness = dependencies.check_staleness(pr_number, node["origin"])
         state["staleness"] = str(refreshed_staleness.get("staleness", "unknown"))
         refresh_reason = refreshed_branch_block_reason(
@@ -599,40 +630,32 @@ def execute_node(
             "delegation": _delegation_commands(node, str(live.get("branch", ""))),
         }
 
-    live_head = live.get("head_sha")
-    if not _is_full_sha(live_head):
-        # Every waiver and binding is pinned to this SHA; without a well-formed
-        # one nothing can be pinned, so nothing merges.
-        reason = "live head sha unavailable"
-        _persist_pending(store, plan, state, reason)
-        return {"action": "live_state_gate", "outcome": "pending", "pr": pr_number, "reason": reason}
+    revisions: dict[str, PinnedRevision | None] = {}
 
-    patch_ids: dict[str, str | None] = {}
-
-    def live_patch_id() -> str | None:
-        if "live" not in patch_ids:
+    def live_revision() -> PinnedRevision | None:
+        # Pinned at most once per head; a refresh replaces ``live_head`` before
+        # anything here runs, so the memo always describes the merged head.
+        if live_head not in revisions:
             try:
-                patch_ids["live"] = patch_id_from_diff(dependencies.pr_diff(pr_number))
+                revisions[live_head] = dependencies.pin_revision(pr_number, live_head)
             except (OSError, RuntimeError, subprocess.SubprocessError, ValueError):
-                patch_ids["live"] = None
-        return patch_ids["live"]
+                revisions[live_head] = None
+        return revisions[live_head]
 
     waiver: dict[str, Any] | None = None
-    review_patch_id: str | None = None
+    review_revision: PinnedRevision | None = None
     cheap_path = (
         definition.get("kind") == "automation"
         or definition.get("remediation_skill") == "none"
     )
     if cheap_path:
-        review = bind(
+        review = bind_unreviewed(
             {
                 "eligibility": {"eligible": False, "reason": CHEAP_PATH_REASON},
                 "consensus": None,
                 "skipped": True,
             },
             head_sha=live_head,
-            patch_id=None,
-            author=None,
         )
         waiver = _policy_waiver(
             CHEAP_PATH_REASON,
@@ -655,12 +678,12 @@ def execute_node(
         if binding_errors:
             superseded = "malformed stored verdict binding: " + "; ".join(binding_errors)
         elif isinstance(binding, dict):
-            stored_pid = None if binding.get("head_sha") == live_head else live_patch_id()
-            if verdict_currency(binding, live_head, stored_pid) == "stale":
+            stored_rev = None if binding.get("head_sha") == live_head else live_revision()
+            if verdict_currency(binding, live_head, stored_rev) == "stale":
                 superseded = stale_reason(binding, live_head)
             elif (
                 vendor_review_block_reason(
-                    stored, live_head_sha=live_head, live_patch_id=stored_pid,
+                    stored, live_head_sha=live_head, live_revision=stored_rev,
                 ) is None
                 and independence_violation({
                     **binding,
@@ -670,11 +693,22 @@ def execute_node(
             ):
                 review = dict(stored)
                 review["reused_stored_verdict"] = True
-                review_patch_id = stored_pid
+                review_revision = stored_rev
 
         if review is None:
+            # Pin before dispatch: the vendors are shown this revision and the
+            # binding records it, so a push during the review cannot change
+            # what the verdict is said to describe.
+            revision = live_revision()
+            if revision is None:
+                reason = f"pinned revision unavailable for head {live_head[:7]}"
+                _persist_pending(store, plan, state, reason)
+                return {"action": "vendor_review_gate", "outcome": "pending", "pr": pr_number,
+                        "reason": reason}
             try:
-                fresh = dependencies.review_vendor(pr_number, node["origin"], comments, author)
+                fresh = dependencies.review_vendor(
+                    pr_number, node["origin"], comments, author, revision,
+                )
             except Exception as exc:  # noqa: BLE001 - dispatch failures block
                 fresh = {
                     "eligibility": {"eligible": True, "reason": "review_required"},
@@ -687,7 +721,10 @@ def execute_node(
                 fresh = {"eligibility": None, "consensus": None}
             if superseded:
                 fresh["superseded_verdict"] = superseded
-            if fresh.get("head_moved"):
+            reviewed_head = fresh.get("reviewed_head_sha")
+            if fresh.get("head_moved") or (
+                _is_full_sha(reviewed_head) and reviewed_head != revision.head_sha
+            ):
                 # The vendors may have reviewed a commit that is no longer the
                 # head: keep the record for evidence but never bind it.
                 reason = HEAD_MOVED_REASON
@@ -701,13 +738,8 @@ def execute_node(
                     "reason": reason,
                     "vendor_review": _review_evidence(fresh, None),
                 }
-            reviewed_head = fresh.get("reviewed_head_sha")
-            review = bind(
-                fresh,
-                head_sha=reviewed_head if _is_full_sha(reviewed_head) else live_head,
-                patch_id=live_patch_id(),
-                author=author,
-            )
+            review = bind(fresh, revision=revision, author=author)
+            review_revision = revision
             ineligible = _ineligible_reason(review)
             if ineligible in POLICY_WAIVABLE_REASONS:
                 waiver = _policy_waiver(
@@ -737,7 +769,7 @@ def execute_node(
         review,
         waiver=waiver,
         live_head_sha=live_head,
-        live_patch_id=review_patch_id,
+        live_revision=review_revision,
     )
     if vendor_reason:
         _persist_pending(store, plan, state, vendor_reason)
@@ -820,7 +852,11 @@ STACK_NO_DISPATCH_ERROR = (
 
 
 def _stack_review_refusal(
-    _pr_number: int, _origin: str, _comments: dict[str, Any], _author: dict[str, Any],
+    _pr_number: int,
+    _origin: str,
+    _comments: dict[str, Any],
+    _author: dict[str, Any],
+    _revision: PinnedRevision | None = None,
 ) -> dict[str, Any]:
     """Stand-in reviewer for stack mode: a node lands on its stored verdict or not at all."""
 
@@ -867,9 +903,13 @@ class _LiveStack(Mapping):
                 entry["author"] = None
         return entry
 
-    def patch_id(self, pr_number: int) -> str | None:
+    def revision(self, pr_number: int) -> PinnedRevision | None:
+        """Pin the head captured in ``_fetch``, never a fresh read of the PR."""
+        head = self[pr_number].get("head_sha")
+        if not _is_full_sha(head):
+            return None
         try:
-            return patch_id_from_diff(self._dependencies.pr_diff(pr_number))
+            return self._dependencies.pin_revision(pr_number, head)
         except (OSError, RuntimeError, subprocess.SubprocessError, ValueError):
             return None
 
@@ -897,7 +937,7 @@ def land_stack(
     store = store or FilePlanStore(plan_path)
     plan = store.load()
     live = _LiveStack(plan, dependencies)
-    prefix = plan_stack_prefix(plan, top_pr, live, patch_id_for=live.patch_id)
+    prefix = plan_stack_prefix(plan, top_pr, live, revision_for=live.revision)
     result: dict[str, Any] = {
         "action": "land_stack",
         "dry_run": dry_run,

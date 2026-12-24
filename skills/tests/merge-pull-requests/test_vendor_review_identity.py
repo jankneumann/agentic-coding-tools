@@ -53,15 +53,16 @@ def _install_fake(monkeypatch: pytest.MonkeyPatch, results: list) -> dict:
             seen["discover"] = exclude_vendor
             return [SimpleNamespace(available=True)]
 
-        def dispatch_and_wait(self, *, exclude_vendor=None, **_kwargs):
+        def dispatch_and_wait(self, *, exclude_vendor=None, **kwargs):
             seen["dispatch"] = exclude_vendor
+            seen["prompt"] = kwargs.get("prompt")
             return results
 
     fake = ModuleType("review_dispatcher")
     fake.ReviewOrchestrator = FakeOrchestrator
     fake.ReviewResult = object
     monkeypatch.setitem(sys.modules, "review_dispatcher", fake)
-    monkeypatch.setattr(vendor_review, "build_review_prompt", lambda *_a: "prompt")
+    monkeypatch.setattr(vendor_review, "build_review_prompt", lambda *_a, **_k: "prompt")
     monkeypatch.setattr(vendor_review, "_read_head_sha", lambda _pr: HEAD_A, raising=False)
     return seen
 
@@ -178,3 +179,138 @@ def test_unreadable_head_around_dispatch_is_treated_as_moved(
 
     assert review["head_moved"] is True
     assert review["consensus"] is None
+
+
+# Scenario ID: merge-pull-requests.multi-trailer-commit-all-identities
+def test_codex_session_on_a_claude_commit_is_excluded_from_dispatch(
+    repo: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import vendor_review
+    from verdict_binding import author_identities, derive_author
+
+    author = derive_author({"author": {"login": "jan"}, "commits": [{
+        "oid": "c" * 40,
+        "messageHeadline": "feat: x",
+        "messageBody": (
+            "Claude-Session: https://claude.ai/code/session_c\n"
+            "Codex-Session: https://example.test/sessions/codex-9\n"
+        ),
+    }]})
+    seen = _install_fake(monkeypatch, [])
+    vendor_review.dispatch_vendor_reviews(
+        5, {"changed_lines": 100},
+        author_vendors=[identity["vendor"] for identity in author_identities(author)],
+    )
+
+    assert set(seen["dispatch"]) == {"claude_code", "codex"}
+    assert set(seen["discover"]) == {"claude_code", "codex"}
+
+
+# --- vendors review the pinned diff (D7) ------------------------------------
+
+MERGE_BASE = "9" * 40
+SIZE = {"changed_lines": 100, "changed_files": 1, "additions": 90, "deletions": 10,
+        "files": ["a.py"]}
+
+
+def _pinned(head: str = HEAD_A):
+    from verdict_binding import PinnedRevision
+
+    return PinnedRevision(head_sha=head, merge_base_sha=MERGE_BASE, patch_id="1" * 40)
+
+
+# Scenario ID: merge-pull-requests.vendor-prompt-pinned-diff
+def test_pinned_revision_prompt_names_the_exact_diff(
+    repo: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import vendor_review
+
+    real_prompt = vendor_review.build_review_prompt
+    seen = _install_fake(monkeypatch, [])
+    monkeypatch.setattr(vendor_review, "build_review_prompt", real_prompt)
+    monkeypatch.setattr(vendor_review, "_read_head_sha", lambda _pr: HEAD_B)
+
+    review = vendor_review.dispatch_vendor_reviews(
+        5, SIZE, revision=_pinned(),
+    )
+
+    assert f"git diff {MERGE_BASE} {HEAD_A}" in seen["prompt"]
+    assert "gh pr diff" not in seen["prompt"]
+    # The endpoint guard still runs: the live head moved off the pinned one.
+    assert review["reviewed_head_sha"] == HEAD_A
+    assert review["head_moved"] is True
+
+
+def test_without_a_revision_the_prompt_is_unchanged(
+    repo: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import vendor_review
+
+    real_prompt = vendor_review.build_review_prompt
+    seen = _install_fake(monkeypatch, [])
+    monkeypatch.setattr(vendor_review, "build_review_prompt", real_prompt)
+    size = SIZE
+
+    vendor_review.dispatch_vendor_reviews(5, size)
+
+    assert seen["prompt"] == real_prompt(5, size)
+    assert "Use `gh pr diff 5` to read the actual diff" in seen["prompt"]
+
+
+def test_pinned_review_of_an_unmoved_head_keeps_its_consensus(
+    repo: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import vendor_review
+
+    _install_fake(monkeypatch, [_result("codex", "codex-local", "gpt-5")])
+    monkeypatch.setattr(vendor_review, "_read_head_sha", lambda _pr: HEAD_A)
+
+    review = vendor_review.dispatch_vendor_reviews(
+        5, {"changed_lines": 100}, revision=_pinned(),
+    )
+
+    assert review["head_moved"] is False
+    assert review["reviewed_head_sha"] == HEAD_A
+    assert review["consensus"] is not None
+
+
+def _git(repo: Path, *args: str) -> str:
+    return subprocess.run(
+        ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", *args],
+        capture_output=True, text=True, check=True,
+    ).stdout.strip()
+
+
+def test_pinned_size_and_file_list_come_from_the_same_pair(
+    repo: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import vendor_review
+    from verdict_binding import PinnedRevision
+
+    base = _git(repo, "rev-parse", "HEAD")
+    (repo / "a.py").write_text("one\ntwo\nthree\n")
+    (repo / "b.py").write_text("x\n")
+    _git(repo, "add", "a.py", "b.py")
+    _git(repo, "commit", "-q", "-m", "pinned")
+    pinned = _git(repo, "rev-parse", "HEAD")
+    (repo / "c.py").write_text("later push\n")
+    _git(repo, "add", "c.py")
+    _git(repo, "commit", "-q", "-m", "pushed after the pin")
+
+    calls: list[list[str]] = []
+
+    def gh(args, **_kwargs):
+        calls.append(list(args))
+        if "--name-only" in args or args[:2] == ["pr", "diff"]:
+            raise AssertionError("the pinned size must not read gh pr diff")
+        return '{"title": "T", "body": "B", "additions": 999, "deletions": 999}'
+
+    monkeypatch.setattr(vendor_review, "run_gh", gh)
+    size = vendor_review.compute_pr_size(
+        5, revision=PinnedRevision(head_sha=pinned, merge_base_sha=base, patch_id=None),
+    )
+
+    assert size["files"] == ["a.py", "b.py"]
+    assert size["changed_files"] == 2
+    assert (size["additions"], size["deletions"], size["changed_lines"]) == (4, 0, 4)
+    assert (size["title"], size["body"]) == ("T", "B")

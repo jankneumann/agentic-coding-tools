@@ -8,8 +8,8 @@ and keeps the longest contiguous run of nodes that are landable *now*:
 * its live head is a full SHA;
 * it is a cheap-path automation node (review waived by policy, exactly as
   ``execute_plan.execute_node`` waives it), or its stored ``vendor_verdict``
-  passes the total review predicate against the live head and patch-id and is
-  independent of the live author.
+  passes the total review predicate against the live head and its pinned
+  revision and is independent of the live author.
 
 The first node that fails is ``blocked`` with its reason and every later node
 is ``unreached``. Stored waivers are not consulted for reviewed nodes:
@@ -26,7 +26,7 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from execution_safety import vendor_review_block_reason
-from verdict_binding import author_identities, independence_violation
+from verdict_binding import PinnedRevision, author_identities, independence_violation
 
 LANDABLE_OUTCOMES = frozenset({"pending", "in_progress"})
 CHEAP_PATH_LANDING = "policy waiver: automation cheap path"
@@ -90,13 +90,13 @@ def stack_order(plan: Mapping[str, Any], top_pr: int) -> list[dict[str, Any]]:
 def node_block_reason(
     node: Mapping[str, Any],
     live: Mapping[str, Any] | None,
-    patch_id_for: Callable[[], str | None],
+    revision_for: Callable[[], PinnedRevision | None],
 ) -> tuple[str | None, str]:
     """Return ``(block_reason, landing_basis)`` for one node.
 
     ``block_reason`` is ``None`` when the node is landable; ``landing_basis``
-    then says why. ``patch_id_for`` is called only when the head moved since
-    the verdict was bound.
+    then says why. ``revision_for`` pins the live head and is called only when
+    the head moved since the verdict was bound.
     """
     state = node["state"]
     outcome = state.get("outcome")
@@ -111,11 +111,11 @@ def node_block_reason(
 
     stored = state.get("vendor_verdict")
     binding = stored.get("binding") if isinstance(stored, Mapping) else None
-    live_pid: str | None = None
+    live_revision: PinnedRevision | None = None
     if isinstance(binding, Mapping) and binding.get("head_sha") != live_head:
-        live_pid = live["patch_id"] if "patch_id" in live else patch_id_for()
+        live_revision = live["revision"] if "revision" in live else revision_for()
     reason = vendor_review_block_reason(
-        stored, live_head_sha=live_head, live_patch_id=live_pid,
+        stored, live_head_sha=live_head, live_revision=live_revision,
     )
     if reason:
         return reason, ""
@@ -139,12 +139,13 @@ def plan_stack_prefix(
     top_pr: int,
     live: Mapping[int, Mapping[str, Any]],
     *,
-    patch_id_for: Callable[[int], str | None] | None = None,
+    revision_for: Callable[[int], PinnedRevision | None] | None = None,
 ) -> dict[str, Any]:
     """Return ``{top, stack, merged, land, blocked, unreached}`` for a stack.
 
-    ``live`` maps a PR number to ``{head_sha, patch_id?, author}``. A missing
-    ``patch_id`` is fetched through ``patch_id_for(pr)`` only when needed.
+    ``live`` maps a PR number to ``{head_sha, revision?, author}``. A missing
+    ``revision`` is pinned through ``revision_for(pr)`` only when needed; it
+    must describe that live ``head_sha``.
     """
     stack = stack_order(plan, top_pr)
     merged: list[int] = []
@@ -163,7 +164,7 @@ def plan_stack_prefix(
         reason, basis = node_block_reason(
             node,
             live.get(pr),
-            lambda pr=pr: patch_id_for(pr) if patch_id_for else None,
+            lambda pr=pr: revision_for(pr) if revision_for else None,
         )
         if reason:
             blocked = {"pr": pr, "reason": reason}

@@ -1,0 +1,52 @@
+{
+  "schema_version": 1,
+  "written_at": "2026-12-24T01:56:28.277372+00:00",
+  "coordinator_error": {
+    "error_type": "rpc_failed",
+    "message": "rpc_failed: gaierror: [Errno -2] Name or service not known (HTTP 200)",
+    "http_status": null
+  },
+  "payload": {
+    "agent_name": "claude_code",
+    "session_id": null,
+    "summary": "Implemented D1-D8: PinnedRevision/pin_revision, new bind/currency/evidence signatures, per-commit identities with vendor co-authors, gate-before-refresh with re-pin, and vendors reviewing the pinned git diff. Deviations: execution_safety.py edited (vendor_review_block_reason lives there), bind_unreviewed added for the cheap path, revision threaded via dispatch_vendor_reviews since no review_pr exists.",
+    "completed_work": [
+      "tasks 1.1-6.3 across 5 commits; 348 + 592 tests pass"
+    ],
+    "in_progress": [],
+    "decisions": [
+      {
+        "title": "Cheap path writes a legacy-shaped binding via bind_unreviewed",
+        "rationale": "The cheap path has no pinned revision and must not fetch; a record without merge_base_sha is current-or-stale, never rebased.",
+        "capability": "merge-pull-requests",
+        "supersedes": null
+      },
+      {
+        "title": "Fresh path refuses a review whose reviewed_head_sha differs from the pinned head",
+        "rationale": "Binding it would attach a verdict to a head the vendors were not shown.",
+        "capability": "merge-pull-requests",
+        "supersedes": null
+      },
+      {
+        "title": "Pin refs dropped after merge or close",
+        "rationale": "refs/merge-pr/pin/<n> only needs to live while a decision is pending.",
+        "capability": "merge-pull-requests",
+        "supersedes": null
+      }
+    ],
+    "next_steps": [
+      "Vendor review (codex, grok) of the PR diff",
+      "Decide the autopilot merge_base_sha follow-up"
+    ],
+    "relevant_files": [
+      {
+        "path": "skills/merge-pull-requests/scripts/verdict_binding.py",
+        "description": "PinnedRevision, pin_revision, currency, identities"
+      },
+      {
+        "path": "skills/tests/merge-pull-requests/test_pinned_revision_race.py",
+        "description": "race property test"
+      }
+    ]
+  }
+}

@@ -9,6 +9,7 @@ from typing import Any
 from plan_storage import FilePlanStore, PlanWriteConflict
 from verdict_binding import (
     POLICY_WAIVABLE_REASONS,
+    PinnedRevision,
     independence_violation,
     stale_reason,
     validate_binding,
@@ -99,13 +100,14 @@ def vendor_review_block_reason(
     *,
     waiver: dict[str, Any] | None = None,
     live_head_sha: str | None = None,
-    live_patch_id: str | None = None,
+    live_revision: PinnedRevision | None = None,
 ) -> str | None:
     """Return why a merge must not proceed on this review, or ``None``.
 
     The predicate is total: ``None`` comes back on exactly two paths, a valid
     recorded waiver, or a bound, current-or-rebased, independent consensus
-    verdict with zero blocking findings. Unresolved change requests block even
+    verdict with zero blocking findings. ``live_revision`` is the pinned
+    revision of ``live_head_sha``; without it a moved head is never rebased. Unresolved change requests block even
     under a waiver. Every other input, including a missing, skipped or
     malformed review, blocks with a reason.
     """
@@ -162,7 +164,7 @@ def vendor_review_block_reason(
             "vendor verdict binding names reviewers with no successful result: "
             + ", ".join(unbacked)
         )
-    if verdict_currency(binding, live_head_sha, live_patch_id) == "stale":
+    if verdict_currency(binding, live_head_sha, live_revision) == "stale":
         return stale_reason(binding, live_head_sha)
     return independence_violation(binding)
 

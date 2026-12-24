@@ -1,0 +1,67 @@
+{
+  "schema_version": 1,
+  "written_at": "2026-12-23T03:09:15.292715+00:00",
+  "coordinator_error": {
+    "error_type": "rpc_failed",
+    "message": "rpc_failed: gaierror: [Errno -2] Name or service not known (HTTP 200)",
+    "http_status": null
+  },
+  "payload": {
+    "agent_name": "claude_code",
+    "session_id": null,
+    "summary": "Follow-up to #703 vendor findings: every patch-id reader (now six, including the two #784 added) reads the PR unpinned, so a push race can bind head A to patch B and later reuse it as 'rebased'. Plan pins one revision (head, merge-base, patch-id) per decision and threads it through binding, currency, merge evidence, the stack prefix and the vendor prompt; identities are collected per commit.",
+    "completed_work": [],
+    "in_progress": [],
+    "decisions": [
+      {
+        "title": "Pin a revision object instead of re-reading gh pr diff",
+        "rationale": "A PinnedRevision computed locally from fetch + merge-base + git diff names the head it describes, so currency can refuse a revision for a different head; Gate 1 Approach 1.",
+        "capability": "merge-pull-requests",
+        "supersedes": null
+      },
+      {
+        "title": "Legacy bindings are current-or-stale, never rebased",
+        "rationale": "Records without merge_base_sha cannot prove which diff their patch-id hashed; equal head still proves identity.",
+        "capability": "merge-pull-requests",
+        "supersedes": null
+      },
+      {
+        "title": "Collect every author identity per commit, including vendor co-authors",
+        "rationale": "First-trailer-wins let Codex review a Claude+Codex commit; pi gets no family entry because pi is multi-family.",
+        "capability": "merge-pull-requests",
+        "supersedes": null
+      },
+      {
+        "title": "Gate the live head before refresh_branch and re-pin after it",
+        "rationale": "Gate-then-mutate; a refresh changes the head so any earlier pin is void.",
+        "capability": "merge-pull-requests",
+        "supersedes": null
+      }
+    ],
+    "next_steps": [
+      "Task 1.1: pin_revision tests against a throwaway git repo with refs/pull/<n>/head."
+    ],
+    "relevant_files": [
+      {
+        "path": "openspec/changes/pin-verdict-binding-to-the-reviewed-diff/proposal.md",
+        "description": "approved direction"
+      },
+      {
+        "path": "openspec/changes/pin-verdict-binding-to-the-reviewed-diff/design.md",
+        "description": "D1-D8"
+      },
+      {
+        "path": "openspec/changes/pin-verdict-binding-to-the-reviewed-diff/tasks.md",
+        "description": "TDD plan"
+      },
+      {
+        "path": "openspec/changes/pin-verdict-binding-to-the-reviewed-diff/work-packages.yaml",
+        "description": "single wp-main"
+      },
+      {
+        "path": "openspec/changes/pin-verdict-binding-to-the-reviewed-diff/contracts/README.md",
+        "description": "interface changes"
+      }
+    ]
+  }
+}

@@ -1,0 +1,124 @@
+schema_version: 1
+
+feature:
+  id: pin-verdict-binding-to-the-reviewed-diff
+  title: "Pin verdict binding to the reviewed diff"
+  plan_revision: 1
+  created_by: claude_code
+  created_at: "2026-12-22T00:00:00Z"
+  deployable: false
+
+contracts:
+  revision: 1
+  openapi:
+    primary: "openspec/changes/pin-verdict-binding-to-the-reviewed-diff/contracts/README.md"
+    files:
+      - "openspec/changes/pin-verdict-binding-to-the-reviewed-diff/contracts/README.md"
+
+defaults:
+  priority: 5
+  lock_ttl_minutes: 120
+  timeout_minutes: 90
+  retry_budget: 1
+  verification_tier_required: B
+  min_trust_level: 2
+
+packages:
+  - package_id: wp-main
+    title: "Pinned revision, binding, identities, ordering, vendor prompt"
+    task_type: implement
+    role: implementer
+    description: >-
+      Tasks 1.1-6.3, sequential tier. One package because every task funnels
+      through verdict_binding.py's new signatures (D1-D8); splitting would only
+      add a serial dependency chain over the same files.
+    priority: 1
+    depends_on: []
+    timeout_minutes: 180
+    retry_budget: 1
+    min_trust_level: 2
+    locks:
+      files:
+        - "skills/merge-pull-requests/scripts/verdict_binding.py"
+        - "skills/merge-pull-requests/scripts/execute_plan.py"
+        - "skills/merge-pull-requests/scripts/vendor_review.py"
+        - "skills/merge-pull-requests/scripts/merge_evidence.py"
+        - "skills/merge-pull-requests/scripts/merge_pr.py"
+        - "skills/merge-pull-requests/scripts/stack_prefix.py"
+      keys:
+        - "feature:pin-verdict-binding-to-the-reviewed-diff:main"
+      ttl_minutes: 120
+      reason: "Owns the verdict-binding signatures and every patch-id reader"
+    scope:
+      write_allow:
+        - "skills/merge-pull-requests/scripts/verdict_binding.py"
+        - "skills/merge-pull-requests/scripts/execute_plan.py"
+        - "skills/merge-pull-requests/scripts/vendor_review.py"
+        - "skills/merge-pull-requests/scripts/merge_evidence.py"
+        - "skills/merge-pull-requests/scripts/merge_pr.py"
+        - "skills/merge-pull-requests/scripts/stack_prefix.py"
+        - "skills/merge-pull-requests/scripts/execution_safety.py"
+        - "skills/merge-pull-requests/scripts/tests/**"
+        - "skills/merge-pull-requests/references/verdict-binding.md"
+        - "skills/tests/merge-pull-requests/**"
+        - "openspec/changes/pin-verdict-binding-to-the-reviewed-diff/**"
+        - "openspec/changes/add-orchestrator-adjudication-review-gate/design.md"
+      read_allow:
+        - "skills/merge-pull-requests/**"
+        - "skills/shared/model_independence.py"
+        - "skills/autopilot/scripts/autopilot.py"
+        - "skills/tests/autopilot/**"
+        - "openspec/specs/merge-pull-requests/spec.md"
+        - "openspec/changes/archive/**bind-merge-verdicts-to-head-sha-and-patch-id/**"
+      deny:
+        - "skills/merge-pull-requests/SKILL.md"
+    context_impact:
+      surfaces:
+        - "semantic_code"
+    worktree:
+      name: wp-main
+      mode: shared
+    verification:
+      tier_required: B
+      steps:
+        - name: "Merge-pull-requests script tests"
+          kind: command
+          command: "skills/.venv/bin/python -m pytest skills/merge-pull-requests/scripts/tests -q"
+          evidence:
+            artifacts: []
+            result_keys: ["script_tests"]
+        - name: "Merge-pull-requests skill tests"
+          kind: command
+          command: "skills/.venv/bin/python -m pytest skills/tests/merge-pull-requests -q"
+          evidence:
+            artifacts: []
+            result_keys: ["skill_tests"]
+        - name: "Autopilot head_evidence caller"
+          kind: command
+          command: "skills/.venv/bin/python -m pytest skills/tests/autopilot -q"
+          evidence:
+            artifacts: []
+            result_keys: ["autopilot_tests"]
+        - name: "No gh pr diff patch-id readers remain"
+          kind: command
+          command: "! git grep -nE 'patch_id_from_diff\\((dependencies|self\\._dependencies)\\.pr_diff|_pr_diff\\(' -- skills/merge-pull-requests/scripts"
+          evidence:
+            artifacts: []
+            result_keys: ["no_unpinned_readers"]
+        - name: "Runtime mirrors in sync"
+          kind: command
+          command: "bash skills/install.sh --check"
+          evidence:
+            artifacts: []
+            result_keys: ["mirrors_in_sync"]
+        - name: "Strict OpenSpec validation"
+          kind: command
+          command: "openspec validate pin-verdict-binding-to-the-reviewed-diff --strict"
+          evidence:
+            artifacts: []
+            result_keys: ["openspec_strict"]
+    outputs:
+      result_keys: ["script_tests", "skill_tests", "autopilot_tests", "no_unpinned_readers", "mirrors_in_sync", "openspec_strict"]
+    metadata:
+      loc_estimate: 650
+      package_kind: algorithm

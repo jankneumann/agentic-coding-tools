@@ -22,10 +22,11 @@ for path in (SCRIPTS, SCRIPTS / "tests"):
 
 from stack_prefix import plan_stack_prefix, stack_order  # noqa: E402
 from test_merge_plan_contract import valid_plan  # noqa: E402
-from verdict_binding import bind, patch_id_from_diff  # noqa: E402
+from verdict_binding import PinnedRevision, bind, patch_id_from_diff  # noqa: E402
 
 HEADS = {10: "a" * 40, 11: "b" * 40, 12: "c" * 40}
 MOVED = "e" * 40
+MB = "9" * 40
 HUMAN = {"login": "human", "vendor": None, "session_id": None}
 DIFF = (
     "diff --git a/x.txt b/x.txt\n"
@@ -48,8 +49,12 @@ def clean_review() -> dict:
     }
 
 
+def revision(head_sha: str, patch_id: str | None = None) -> PinnedRevision:
+    return PinnedRevision(head_sha=head_sha, merge_base_sha=MB, patch_id=patch_id)
+
+
 def verdict(head_sha: str, patch_id: str | None = None) -> dict:
-    return bind(clean_review(), head_sha=head_sha, patch_id=patch_id, author=HUMAN)
+    return bind(clean_review(), revision=revision(head_sha, patch_id), author=HUMAN)
 
 
 def stack_plan(verdicts: dict[int, dict | None]) -> dict:
@@ -105,7 +110,7 @@ def test_stale_second_node_blocks_and_third_is_unreached() -> None:
     })
 
     result = plan_stack_prefix(
-        plan, 12, live_heads(pr11={"patch_id": patch_id_from_diff(DIFF)}),
+        plan, 12, live_heads(pr11={"revision": revision(HEADS[11], patch_id_from_diff(DIFF))}),
     )
 
     assert [entry["pr"] for entry in result["land"]] == [10]
@@ -117,7 +122,7 @@ def test_stale_second_node_blocks_and_third_is_unreached() -> None:
 
 
 # Scenario ID: merge-pull-requests.stack-prefix-rebased-lands
-def test_rebased_verdict_stays_in_the_prefix_and_patch_id_is_fetched_lazily() -> None:
+def test_rebased_verdict_stays_in_the_prefix_and_revision_is_pinned_lazily() -> None:
     plan = stack_plan({
         10: verdict(HEADS[10]),
         11: verdict(MOVED, patch_id_from_diff(DIFF)),
@@ -125,16 +130,50 @@ def test_rebased_verdict_stays_in_the_prefix_and_patch_id_is_fetched_lazily() ->
     })
     fetched: list[int] = []
 
-    def patch_id_for(pr: int) -> str | None:
+    def revision_for(pr: int) -> PinnedRevision | None:
         fetched.append(pr)
-        return patch_id_from_diff(DIFF)
+        return revision(HEADS[pr], patch_id_from_diff(DIFF))
 
-    result = plan_stack_prefix(plan, 12, live_heads(), patch_id_for=patch_id_for)
+    result = plan_stack_prefix(plan, 12, live_heads(), revision_for=revision_for)
 
     assert [entry["pr"] for entry in result["land"]] == [10, 11, 12]
     assert result["land"][1]["basis"] == "verified verdict (rebased)"
     assert result["blocked"] is None
     assert fetched == [11]
+
+
+# Scenario ID: merge-pull-requests.live-revision-for-other-head-stale
+def test_a_revision_pinned_for_another_head_never_rebases() -> None:
+    pid = patch_id_from_diff(DIFF)
+    plan = stack_plan({10: verdict(MOVED, pid)})
+
+    result = plan_stack_prefix(
+        plan, 10, live_heads(), revision_for=lambda _pr: revision("f" * 40, pid),
+    )
+
+    assert result["blocked"] == {
+        "pr": 10, "reason": f"stale verdict: reviewed {MOVED[:7]}, live {HEADS[10][:7]}",
+    }
+
+
+# Scenario ID: merge-pull-requests.legacy-record-never-rebased
+def test_a_legacy_verdict_on_a_moved_head_blocks_even_with_equal_patch_id() -> None:
+    pid = patch_id_from_diff(DIFF)
+    legacy = verdict(MOVED, pid)
+    del legacy["binding"]["merge_base_sha"]
+    plan = stack_plan({10: legacy})
+
+    result = plan_stack_prefix(
+        plan, 10, live_heads(), revision_for=lambda pr: revision(HEADS[pr], pid),
+    )
+
+    assert result["blocked"]["reason"].startswith("stale verdict")
+
+
+def test_an_unpinnable_live_revision_blocks_a_moved_head() -> None:
+    plan = stack_plan({10: verdict(MOVED, patch_id_from_diff(DIFF))})
+    result = plan_stack_prefix(plan, 10, live_heads(), revision_for=lambda _pr: None)
+    assert result["blocked"]["reason"].startswith("stale verdict")
 
 
 def test_merged_nodes_are_skipped_and_a_lower_top_ignores_descendants() -> None:
