@@ -216,7 +216,7 @@ unless they start with `skills/` or `openspec/`. Scenario IDs drop the
 
 ## 6. Coordination, docs, and gates
 
-- [ ] 6.1 Update the D5 coordination note in
+- [x] 6.1 Update the D5 coordination note in
   `openspec/changes/add-orchestrator-adjudication-review-gate/design.md` to
   `verdict_currency(binding, live_head_sha, live_revision)` (`current`/`rebased`
   reused, `stale` re-adjudicated, legacy records never `rebased`).
@@ -224,7 +224,7 @@ unless they start with `skills/` or `openspec/`. Scenario IDs drop the
   **Dependencies**: 2.2
   **Files**: openspec/changes/add-orchestrator-adjudication-review-gate/design.md
 
-- [ ] 6.2 Document the pinned revision in the skill's reference page, keeping
+- [x] 6.2 Document the pinned revision in the skill's reference page, keeping
   `SKILL.md` line-neutral per `test_skill_md_line_budget.py`. Cover what is fetched,
   the `refs/merge-pr/pin/*` namespace, and the rule that legacy records are never
   `rebased`.
@@ -232,7 +232,7 @@ unless they start with `skills/` or `openspec/`. Scenario IDs drop the
   **Dependencies**: 4.3, 5.2
   **Files**: skills/merge-pull-requests/references/verdict-binding.md
 
-- [ ] 6.3 Run the local gate set:
+- [x] 6.3 Run the local gate set:
   - `skills/.venv/bin/python -m pytest skills/merge-pull-requests/scripts/tests -q`
   - `skills/.venv/bin/python -m pytest skills/tests/merge-pull-requests -q`
   - `skills/.venv/bin/python -m pytest skills/tests/autopilot -q` (the `head_evidence`
@@ -244,4 +244,4 @@ unless they start with `skills/` or `openspec/`. Scenario IDs drop the
   **Dependencies**: 6.1, 6.2
   **Files**: (none: verification only)
 
-- [ ] Checkpoint: run tests, review diff, verify scope
+- [x] Checkpoint: run tests, review diff, verify scope

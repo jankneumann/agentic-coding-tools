@@ -135,9 +135,14 @@ This mirrors the existing rule that iterate consensus is skipped only when its
 
 Coordination note (bind-merge-verdicts-to-head-sha-and-patch-id): that merge
 rule now lives in `skills/merge-pull-requests/scripts/verdict_binding.py`. Use
-`verdict_binding.verdict_currency` to decide reuse (`current` or `rebased` is
-reused, `stale` is re-adjudicated) instead of a bare `head_sha` comparison, and
-record `same_family` with the same meaning as the binding block, so D6 matches.
+`verdict_binding.verdict_currency(binding, live_head_sha, live_revision)` to
+decide reuse (`current` or `rebased` is reused, `stale` is re-adjudicated)
+instead of a bare `head_sha` comparison, and record `same_family` with the same
+meaning as the binding block, so D6 matches. `live_revision` is the
+`PinnedRevision` of the live head from `verdict_binding.pin_revision` (or
+`None` when it cannot be pinned). A legacy record without `merge_base_sha` is
+never `rebased`: it is `current` on an equal head and `stale` otherwise
+(pin-verdict-binding-to-the-reviewed-diff).
 
 ### D6 — Same-family adjudication is recorded and flagged, not forbidden
 
