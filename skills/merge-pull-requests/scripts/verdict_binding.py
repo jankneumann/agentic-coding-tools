@@ -6,8 +6,8 @@ authored the PR, so that execution can later decide whether the verdict still
 describes the live PR (``verdict_currency``) and whether it was independent of
 the author (``independence_violation``).
 
-Everything here is pure apart from the two ``git patch-id`` helpers. Nothing
-calls ``gh``: callers pass ``gh`` output in.
+Everything here is pure apart from the git helpers (``pin_revision`` and the
+``git patch-id`` wrapper). Nothing calls ``gh``: callers pass ``gh`` output in.
 
 Author identity is derived from commit trailers. That is advisory provenance,
 not authentication: a trailer is text anyone can write.
@@ -18,7 +18,8 @@ from __future__ import annotations
 import re
 import subprocess
 import sys
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal
@@ -59,6 +60,10 @@ _SESSION_TRAILER_VENDOR: dict[str, str] = {
 _SESSION_TRAILER = re.compile(r"^\s*([A-Za-z][A-Za-z0-9_]*)-Session:\s*(\S+)\s*$", re.IGNORECASE)
 _CLAUDE_COAUTHOR = re.compile(r"^\s*Co-Authored-By:\s*Claude\b", re.IGNORECASE)
 _SHA = re.compile(r"^[0-9a-f]{40}$")
+_DIFF_HEADER = re.compile(r"^diff --git a/(.+?) b/(.+)$")
+
+#: Private namespace that keeps fetched PR heads reachable without a branch.
+PIN_REF_PREFIX = "refs/merge-pr/pin/"
 
 _AUTHOR_KEYS = ("login", "vendor", "session_id")
 
@@ -367,3 +372,110 @@ def patch_id(repo: str | Path, base: str, head: str) -> str | None:
     if diff.returncode != 0:
         return None
     return patch_id_from_diff(diff.stdout)
+
+
+def _excluded(path: str, patterns: tuple[str, ...]) -> bool:
+    return any(
+        path.startswith(pattern) if pattern.endswith("/") else path == pattern
+        for pattern in patterns
+    )
+
+
+def strip_paths(diff_text: str, patterns: tuple[str, ...]) -> str:
+    """Drop every file section of a unified diff whose paths all match ``patterns``.
+
+    A pattern ending in ``/`` matches everything under it.
+    """
+    if not patterns:
+        return diff_text
+    kept: list[str] = []
+    keep = True
+    for line in diff_text.splitlines(keepends=True):
+        header = _DIFF_HEADER.match(line.rstrip("\n"))
+        if header:
+            # Drop a section only when both sides are excluded: a rename
+            # across the boundary removes or adds a real path, so it stays.
+            keep = not (
+                _excluded(header.group(1), patterns) and _excluded(header.group(2), patterns)
+            )
+        if keep:
+            kept.append(line)
+    return "".join(kept)
+
+
+@dataclass(frozen=True)
+class PinnedRevision:
+    """One PR head, the merge-base it was diffed against, and that diff's patch-id."""
+
+    head_sha: str
+    merge_base_sha: str
+    patch_id: str | None
+
+
+GitRunner = Callable[..., str]
+
+
+def _git(repo: str | Path, *args: str) -> str:
+    """Run git in ``repo``; raise ``CalledProcessError`` on a non-zero exit."""
+    return subprocess.run(
+        ["git", "-C", str(repo), *args],
+        capture_output=True, text=True, check=True,
+    ).stdout
+
+
+def pin_ref(pr: int) -> str:
+    """The private ref that keeps PR ``pr``'s fetched head reachable."""
+    return f"{PIN_REF_PREFIX}{int(pr)}"
+
+
+def _pinned_patch_id(
+    repo: str | Path,
+    merge_base: str,
+    head_sha: str,
+    exclude: tuple[str, ...] = (),
+    *,
+    git: GitRunner = _git,
+) -> str | None:
+    """Patch-id of ``merge_base..head_sha`` with ``exclude`` stripped.
+
+    The one routine every binding, evidence record and live comparison uses,
+    so a stored patch-id and a live one are computed the same way.
+    """
+    return patch_id_from_diff(strip_paths(git(repo, "diff", merge_base, head_sha), tuple(exclude)))
+
+
+def pin_revision(
+    pr: int,
+    head_sha: Any,
+    *,
+    base_ref: str,
+    exclude: tuple[str, ...] = (),
+    repo: str | Path = ".",
+    git: GitRunner = _git,
+) -> PinnedRevision | None:
+    """Resolve ``head_sha`` of PR ``pr`` into a :class:`PinnedRevision`, or None.
+
+    Fetches the PR head into ``refs/merge-pr/pin/<pr>`` and the base branch
+    into its remote-tracking ref, then works on objects by SHA. It never
+    checks out, commits, pushes or writes ``refs/heads/*``. The result always
+    describes ``head_sha``, even if the PR moved after the fetch. Any git
+    failure, a head that did not arrive, or a missing merge-base returns
+    None: an unpinnable revision is never treated as a match.
+    """
+    if not isinstance(head_sha, str) or not _SHA.match(head_sha):
+        return None
+    tracking = f"refs/remotes/origin/{base_ref}"
+    try:
+        git(
+            repo, "fetch", "--no-tags", "origin",
+            f"+refs/pull/{int(pr)}/head:{pin_ref(pr)}",
+            f"+refs/heads/{base_ref}:{tracking}",
+        )
+        git(repo, "cat-file", "-e", f"{head_sha}^{{commit}}")
+        merge_base = git(repo, "merge-base", tracking, head_sha).strip()
+        if not _SHA.match(merge_base):
+            return None
+        pid = _pinned_patch_id(repo, merge_base, head_sha, exclude, git=git)
+    except (subprocess.CalledProcessError, OSError, ValueError):
+        return None
+    return PinnedRevision(head_sha=head_sha, merge_base_sha=merge_base, patch_id=pid)

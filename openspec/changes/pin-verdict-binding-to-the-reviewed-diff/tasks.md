@@ -6,7 +6,7 @@ unless they start with `skills/` or `openspec/`. Scenario IDs drop the
 
 ## 1. Pinned revision (D1, D2)
 
-- [ ] 1.1 Write tests for `PinnedRevision` / `pin_revision` against a throwaway git
+- [x] 1.1 Write tests for `PinnedRevision` / `pin_revision` against a throwaway git
   repo with a bare "origin" that publishes `refs/pull/<n>/head`. Cover these cases:
   - the head advances after the call starts, and the revision still describes the
     requested SHA;
@@ -21,7 +21,7 @@ unless they start with `skills/` or `openspec/`. Scenario IDs drop the
   **Dependencies**: None
   **Files**: tests/test_pinned_revision.py
 
-- [ ] 1.2 Implement `PinnedRevision` (frozen dataclass) and
+- [x] 1.2 Implement `PinnedRevision` (frozen dataclass) and
   `pin_revision(pr, head_sha, *, base_ref, exclude=(), repo=".", git=...)`, plus the
   shared `_pinned_patch_id` diff-and-strip routine in `verdict_binding.py`. Move
   `strip_paths` behind it, or import it, so evidence and bindings hash identical bytes.
@@ -29,7 +29,7 @@ unless they start with `skills/` or `openspec/`. Scenario IDs drop the
   **Dependencies**: 1.1
   **Files**: verdict_binding.py
 
-- [ ] 1.3 Write tests asserting that `head_evidence` output gains `merge_base_sha`,
+- [x] 1.3 Write tests asserting that `head_evidence` output gains `merge_base_sha`,
   that its patch-id equals `pin_revision(..., exclude=bookkeeping_paths(id)).patch_id`
   for the same SHA pair, and that the autopilot caller's keys are a superset of
   today's.
@@ -39,12 +39,12 @@ unless they start with `skills/` or `openspec/`. Scenario IDs drop the
   **Dependencies**: 1.2
   **Files**: skills/tests/merge-pull-requests/test_merge_evidence.py
 
-- [ ] 1.4 Switch `head_evidence` to `_pinned_patch_id` and add `merge_base_sha`.
+- [x] 1.4 Switch `head_evidence` to `_pinned_patch_id` and add `merge_base_sha`.
 
   **Dependencies**: 1.3
   **Files**: merge_evidence.py
 
-- [ ] Checkpoint: run tests, review diff, verify scope
+- [x] Checkpoint: run tests, review diff, verify scope
 
 ## 2. Binding and currency (D3, D4)
 

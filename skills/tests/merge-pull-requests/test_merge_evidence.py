@@ -170,3 +170,35 @@ def test_strip_paths_drops_a_rename_only_when_both_sides_are_bookkeeping() -> No
     stripped = strip_paths(diff, bookkeeping_paths(CHANGE))
     assert "r1.json" not in stripped
     assert "rename from app.py" in stripped
+
+
+# Scenario ID: merge-pull-requests.pinned-revision-names-its-head
+def test_head_evidence_records_the_merge_base_and_the_pinned_patch_id(
+    repo: Path, tmp_path: Path,
+) -> None:
+    from verdict_binding import pin_revision
+
+    evidence = head_evidence(repo, "main", "HEAD", CHANGE)
+    merge_base = _git(repo, "merge-base", "main", "HEAD").strip()
+    assert evidence["merge_base_sha"] == merge_base
+
+    # The same SHA pair pinned through a remote hashes the identical bytes.
+    origin = tmp_path / "origin.git"
+    subprocess.run(["git", "clone", "-q", "--bare", str(repo), str(origin)], check=True)
+    _git(origin, "update-ref", "refs/pull/7/head", evidence["head_sha"])
+    local = tmp_path / "local"
+    subprocess.run(["git", "clone", "-q", str(origin), str(local)], check=True)
+    revision = pin_revision(
+        7, evidence["head_sha"], base_ref="main",
+        exclude=bookkeeping_paths(CHANGE), repo=local,
+    )
+    assert revision is not None
+    assert revision.merge_base_sha == evidence["merge_base_sha"]
+    assert revision.patch_id == evidence["patch_id"]
+
+
+def test_head_evidence_keys_only_grow_for_the_autopilot_caller(repo: Path) -> None:
+    # skills/autopilot/scripts/autopilot.py reads these keys; they may only be added to.
+    evidence = head_evidence(repo, "main", "HEAD", CHANGE)
+    assert {"head_sha", "patch_id", "base", "bound_at", "excluded"} <= set(evidence)
+    assert "merge_base_sha" in evidence

@@ -15,7 +15,6 @@ the patch-id.
 
 from __future__ import annotations
 
-import re
 import subprocess
 import sys
 from collections.abc import Mapping
@@ -29,9 +28,21 @@ if _SCRIPTS_DIR not in sys.path:
     # own modules shadowed by this directory.
     sys.path.append(_SCRIPTS_DIR)
 
-from verdict_binding import patch_id_from_diff, verdict_currency  # noqa: E402
+from verdict_binding import (  # noqa: E402
+    _pinned_patch_id,
+    patch_id_from_diff,
+    strip_paths,
+    verdict_currency,
+)
 
-_DIFF_HEADER = re.compile(r"^diff --git a/(.+?) b/(.+)$")
+__all__ = [
+    "EvidenceUnavailable",
+    "bookkeeping_paths",
+    "check_evidence",
+    "diff_patch_id",
+    "head_evidence",
+    "strip_paths",
+]
 
 
 class EvidenceUnavailable(RuntimeError):
@@ -45,30 +56,6 @@ def bookkeeping_paths(change_id: str) -> tuple[str, ...]:
     """
     root = f"openspec/changes/{change_id}/"
     return (root + "loop-state.json", root + "dispatch-results/")
-
-
-def _excluded(path: str, patterns: tuple[str, ...]) -> bool:
-    return any(
-        path.startswith(pattern) if pattern.endswith("/") else path == pattern
-        for pattern in patterns
-    )
-
-
-def strip_paths(diff_text: str, patterns: tuple[str, ...]) -> str:
-    """Drop every file section of a unified diff whose paths all match ``patterns``."""
-    kept: list[str] = []
-    keep = True
-    for line in diff_text.splitlines(keepends=True):
-        header = _DIFF_HEADER.match(line.rstrip("\n"))
-        if header:
-            # Drop a section only when both sides are bookkeeping: a rename
-            # across the boundary removes or adds a real path, so it stays.
-            keep = not (
-                _excluded(header.group(1), patterns) and _excluded(header.group(2), patterns)
-            )
-        if keep:
-            kept.append(line)
-    return "".join(kept)
 
 
 def diff_patch_id(diff_text: str, change_id: str | None) -> str | None:
@@ -102,7 +89,7 @@ def head_evidence(
     *,
     now: str | None = None,
 ) -> dict[str, Any]:
-    """Return ``{head_sha, patch_id, base, bound_at, excluded}`` for ``head``.
+    """Return ``{head_sha, merge_base_sha, patch_id, base, bound_at, excluded}``.
 
     Raises ``EvidenceUnavailable`` when the head or the merge-base cannot be
     resolved. ``patch_id`` is ``None`` when the diff is empty after the
@@ -110,11 +97,11 @@ def head_evidence(
     """
     head_sha = _git(repo, "rev-parse", "--verify", f"{head}^{{commit}}").strip()
     merge_base = _git(repo, "merge-base", base, head_sha).strip()
-    diff = _git(repo, "diff", merge_base, head_sha)
     patterns = bookkeeping_paths(change_id)
     return {
         "head_sha": head_sha,
-        "patch_id": patch_id_from_diff(strip_paths(diff, patterns)),
+        "merge_base_sha": merge_base,
+        "patch_id": _pinned_patch_id(repo, merge_base, head_sha, patterns, git=_git),
         "base": base,
         "bound_at": now or datetime.now(timezone.utc).isoformat(),
         "excluded": list(patterns),
