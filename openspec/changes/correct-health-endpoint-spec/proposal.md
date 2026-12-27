@@ -49,7 +49,8 @@ No test covers either endpoint with an unreachable database.
 
 ## Out of Scope
 
-- "Railway Deployment Configuration" still names `/health` as the polled path;
-  `railway.toml` uses `/live`.
+- The Railway requirements in `agent-coordinator` and `setup-coordinator` are
+  obsolete: the coordinator runs on the GX-10 behind a Cloudflare Tunnel. Retiring
+  them and specifying the current deployment needs its own change.
 - The two-second limit covers connecting, not the query that follows. A database
   that accepts a connection and then stalls can hold `/health` and `/ready` open.
