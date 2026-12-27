@@ -1,0 +1,132 @@
+schema_version: 1
+
+feature:
+  id: version-merge-evidence-records
+  title: "Version merge evidence records"
+  plan_revision: 1
+  created_by: claude_code
+  created_at: "2026-12-27T00:00:00Z"
+  deployable: false
+
+contracts:
+  revision: 1
+  openapi:
+    primary: "openspec/changes/version-merge-evidence-records/contracts/README.md"
+    files:
+      - "openspec/changes/version-merge-evidence-records/contracts/README.md"
+
+defaults:
+  priority: 5
+  lock_ttl_minutes: 120
+  timeout_minutes: 90
+  retry_budget: 1
+  verification_tier_required: B
+  min_trust_level: 2
+
+packages:
+  - package_id: wp-main
+    title: "Version chain helper, locked loop-state writer, append on rebased"
+    task_type: implement
+    role: implementer
+    description: >-
+      Tasks 0.1-4.3, sequential tier. One package: every task routes through
+      record_chain.py (D4), and the two writers (D6, D7) depend on both the
+      helper and the locked writer (D5), so a split would only serialise.
+    priority: 1
+    depends_on: []
+    timeout_minutes: 180
+    retry_budget: 1
+    min_trust_level: 2
+    locks:
+      files:
+        - "skills/autopilot/scripts/autopilot.py"
+        - "skills/merge-pull-requests/scripts/execute_plan.py"
+        - "skills/merge-pull-requests/scripts/execution_safety.py"
+        - "skills/merge-pull-requests/scripts/loop_state_io.py"
+        - "skills/merge-pull-requests/scripts/merge_evidence.py"
+        - "skills/merge-pull-requests/scripts/merge_pr.py"
+        - "skills/merge-pull-requests/scripts/record_chain.py"
+        - "skills/merge-pull-requests/scripts/stack_prefix.py"
+        - "skills/merge-pull-requests/scripts/verdict_binding.py"
+      keys:
+        - "feature:version-merge-evidence-records:main"
+      ttl_minutes: 120
+      reason: "Owns the evidence/binding record shape and both of its writers"
+    scope:
+      write_allow:
+        - "skills/merge-pull-requests/scripts/record_chain.py"
+        - "skills/merge-pull-requests/scripts/loop_state_io.py"
+        - "skills/merge-pull-requests/scripts/verdict_binding.py"
+        - "skills/merge-pull-requests/scripts/merge_evidence.py"
+        - "skills/merge-pull-requests/scripts/execute_plan.py"
+        - "skills/merge-pull-requests/scripts/execution_safety.py"
+        - "skills/merge-pull-requests/scripts/stack_prefix.py"
+        - "skills/merge-pull-requests/scripts/merge_pr.py"
+        - "skills/merge-pull-requests/scripts/tests/**"
+        - "skills/merge-pull-requests/references/verdict-binding.md"
+        - "skills/tests/merge-pull-requests/**"
+        - "skills/autopilot/scripts/autopilot.py"
+        - "skills/autopilot/references/merge-evidence.md"
+        - "skills/tests/autopilot/**"
+        - ".gitignore"
+        - "openspec/changes/version-merge-evidence-records/**"
+        - "openspec/changes/add-orchestrator-adjudication-review-gate/design.md"
+      read_allow:
+        - "skills/merge-pull-requests/**"
+        - "skills/autopilot/**"
+        - "skills/project-context-runtime/scripts/atomic.py"
+        - "openspec/specs/merge-pull-requests/spec.md"
+        - "openspec/specs/skill-workflow/spec.md"
+      deny:
+        - "skills/merge-pull-requests/SKILL.md"
+        - "skills/autopilot/SKILL.md"
+    context_impact:
+      surfaces:
+        - "semantic_code"
+    worktree:
+      name: wp-main
+      mode: shared
+    verification:
+      tier_required: B
+      steps:
+        - name: "Merge-pull-requests script tests"
+          kind: command
+          command: "skills/.venv/bin/python -m pytest skills/merge-pull-requests/scripts/tests -q"
+          evidence:
+            artifacts: []
+            result_keys: ["script_tests"]
+        - name: "Merge-pull-requests skill tests"
+          kind: command
+          command: "skills/.venv/bin/python -m pytest skills/tests/merge-pull-requests -q"
+          evidence:
+            artifacts: []
+            result_keys: ["skill_tests"]
+        - name: "Autopilot tests"
+          kind: command
+          command: "skills/.venv/bin/python -m pytest skills/tests/autopilot -q"
+          evidence:
+            artifacts: []
+            result_keys: ["autopilot_tests"]
+        - name: "No direct binding head readers remain"
+          kind: command
+          command: "! git grep -nE 'binding\\[.head_sha.\\]' -- skills/merge-pull-requests/scripts ':!*record_chain.py' ':!*/tests/*'"
+          evidence:
+            artifacts: []
+            result_keys: ["no_direct_head_readers"]
+        - name: "Runtime mirrors in sync"
+          kind: command
+          command: "bash skills/install.sh --check"
+          evidence:
+            artifacts: []
+            result_keys: ["mirrors_in_sync"]
+        - name: "Strict OpenSpec validation"
+          kind: command
+          command: "openspec validate version-merge-evidence-records --strict"
+          evidence:
+            artifacts: []
+            result_keys: ["openspec_strict"]
+    outputs:
+      result_keys: ["script_tests", "skill_tests", "autopilot_tests", "no_direct_head_readers", "mirrors_in_sync", "openspec_strict"]
+    metadata:
+      loc_estimate: 550
+      package_kind: algorithm

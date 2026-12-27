@@ -1,0 +1,67 @@
+{
+  "schema_version": 1,
+  "written_at": "2026-12-27T16:25:33.182714+00:00",
+  "coordinator_error": {
+    "error_type": "rpc_failed",
+    "message": "non-dict response: NoneType",
+    "http_status": null
+  },
+  "payload": {
+    "agent_name": "claude_code",
+    "session_id": null,
+    "summary": "Follow-up to #801: autopilot drops merge_base_sha so its evidence is always legacy, and a reused 'rebased' authorization leaves no trace. Plan: pass merge_base_sha through, read both record kinds as append-only version chains (v1 = one-version chain), append on 'rebased' under a lock, classify against versions[0].",
+    "completed_work": [],
+    "in_progress": [],
+    "decisions": [
+      {
+        "title": "Inline version chain in the record (schema_version 2)",
+        "rationale": "Gate 1 Approach 1; history cannot drift from the record it explains; v1 reads as a one-version chain so no migration.",
+        "capability": "merge-pull-requests",
+        "supersedes": null
+      },
+      {
+        "title": "Classify currency against versions[0]; invalid chain is stale",
+        "rationale": "Patch-id invariance makes latest and versions[0] equivalent; reading only the authorized version means a corrupted tail can only restrict, never permit.",
+        "capability": "merge-pull-requests",
+        "supersedes": null
+      },
+      {
+        "title": "Locked atomic loop-state writer with extend-only save merge",
+        "rationale": "merge_pr appends while autopilot may save a stale in-memory state; flock + os.replace and keeping an on-disk chain that extends memory prevents lost appends.",
+        "capability": "skill-workflow",
+        "supersedes": null
+      },
+      {
+        "title": "A failed evidence append refuses the merge, --force included",
+        "rationale": "A rebased merge without its record is the exact gap being closed.",
+        "capability": "merge-pull-requests",
+        "supersedes": null
+      }
+    ],
+    "next_steps": [
+      "Gate 2 approval, then seed coordinator issues; implement after #801 and Change B."
+    ],
+    "relevant_files": [
+      {
+        "path": "openspec/changes/version-merge-evidence-records/proposal.md",
+        "description": "approved direction"
+      },
+      {
+        "path": "openspec/changes/version-merge-evidence-records/design.md",
+        "description": "D1-D8"
+      },
+      {
+        "path": "openspec/changes/version-merge-evidence-records/tasks.md",
+        "description": "TDD plan"
+      },
+      {
+        "path": "openspec/changes/version-merge-evidence-records/work-packages.yaml",
+        "description": "single wp-main"
+      },
+      {
+        "path": "openspec/changes/version-merge-evidence-records/contracts/README.md",
+        "description": "interface changes"
+      }
+    ]
+  }
+}

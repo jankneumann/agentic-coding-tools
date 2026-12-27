@@ -5,6 +5,17 @@
 
 ---
 
+## 2026-12-27 — version-merge-evidence-records
+
+### Phase: Plan
+
+**Locked atomic loop-state writer with extend-only save merge** — merge_pr appends while autopilot may save a stale in-memory state; flock + os.replace and keeping an on-disk chain that extends memory prevents lost appends.
+
+- Status: `active`
+- Source: [openspec/changes/version-merge-evidence-records/session-log.md](/openspec/changes/version-merge-evidence-records/session-log.md) (D3)
+
+---
+
 ## 2026-12-14 — apply-arena-discipline-to-prototype-feature
 
 ### Phase: Plan

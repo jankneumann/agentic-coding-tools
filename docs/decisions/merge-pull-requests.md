@@ -5,6 +5,39 @@
 
 ---
 
+## 2026-12-27 — version-merge-evidence-records
+
+### Phase: Plan
+
+**Inline version chain in the record (schema_version 2)** — Gate 1 Approach 1; history cannot drift from the record it explains; v1 reads as a one-version chain so no migration.
+
+- Status: `active`
+- Source: [openspec/changes/version-merge-evidence-records/session-log.md](/openspec/changes/version-merge-evidence-records/session-log.md) (D1)
+
+---
+
+## 2026-12-27 — version-merge-evidence-records
+
+### Phase: Plan
+
+**Classify currency against versions[0]; invalid chain is stale** — Patch-id invariance makes latest and versions[0] equivalent; reading only the authorized version means a corrupted tail can only restrict, never permit.
+
+- Status: `active`
+- Source: [openspec/changes/version-merge-evidence-records/session-log.md](/openspec/changes/version-merge-evidence-records/session-log.md) (D2)
+
+---
+
+## 2026-12-27 — version-merge-evidence-records
+
+### Phase: Plan
+
+**A failed evidence append refuses the merge, --force included** — A rebased merge without its record is the exact gap being closed.
+
+- Status: `active`
+- Source: [openspec/changes/version-merge-evidence-records/session-log.md](/openspec/changes/version-merge-evidence-records/session-log.md) (D4)
+
+---
+
 ## 2026-12-24 — pin-verdict-binding-to-the-reviewed-diff
 
 ### Phase: Implementation
