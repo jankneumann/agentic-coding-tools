@@ -131,6 +131,57 @@ def test_bao_snapshot_is_only_allowlist_and_ready_uses_same_state(
     assert degraded.json()["identity"] == "degraded"
 
 
+async def _refused(**_kwargs: Any) -> None:
+    raise ConnectionRefusedError
+
+
+async def _unresponsive(**_kwargs: Any) -> None:
+    await asyncio.sleep(60)
+
+
+@pytest.fixture()
+def postgres_client(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> TestClient:
+    """`client` with a DSN set; without one the database check is skipped."""
+    from src.config import reset_config
+
+    monkeypatch.setenv("DB_BACKEND", "postgres")
+    monkeypatch.setenv("POSTGRES_DSN", "postgresql://user:pass@db.test:5432/coordinator")
+    monkeypatch.delenv("BAO_ADDR", raising=False)
+    reset_config()
+    return client
+
+
+def test_health_and_ready_report_a_reachable_database(
+    postgres_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    connect = AsyncMock()
+    monkeypatch.setattr("asyncpg.connect", connect)
+    for path in ("/health", "/ready"):
+        response = postgres_client.get(path)
+        assert response.status_code == 200, path
+        assert response.json()["status"] == "ok", path
+        assert response.json()["db"] == "connected", path
+    assert connect.await_count == 2
+
+
+@pytest.mark.parametrize("connect", [_refused, _unresponsive])
+@pytest.mark.parametrize(("path", "status_code"), [("/health", 200), ("/ready", 503)])
+def test_only_ready_fails_without_the_database(
+    postgres_client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    connect: Any,
+    path: str,
+    status_code: int,
+) -> None:
+    """/health stays 200 so a database fault cannot fail a liveness check. A
+    monitor that reads only its status code misses a dead database."""
+    monkeypatch.setattr("asyncpg.connect", connect)
+    response = postgres_client.get(path)
+    assert response.status_code == status_code
+    assert response.json()["status"] == "degraded"
+    assert response.json()["db"] == "unreachable"
+
+
 def test_resolve_identity_blocks_spoofed_agent_id() -> None:
     principal: dict[str, Any] = {"agent_id": "bound-agent", "agent_type": "codex"}
     with pytest.raises(HTTPException) as exc_info:
