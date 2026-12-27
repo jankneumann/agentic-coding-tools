@@ -23,8 +23,9 @@ SINCE ?= 30 minutes ago
 SHA := $(shell git -C $(ROOT) rev-parse --short HEAD 2>/dev/null)
 
 HERE := $(ROOT)/deploy/gx10
-UNITS := $(wildcard $(HERE)/systemd/*.service)
+UNITS := $(wildcard $(HERE)/systemd/*.service $(HERE)/systemd/*.timer)
 COORD_UNITS := aca-gx10-coordinator-secrets aca-gx10-coordinator
+WATCH_TIMER := aca-gx10-coordinator-watch.timer
 
 .PHONY: help require-root install ownership preflight image kanban start stop status logs
 
@@ -38,7 +39,7 @@ require-root:
 install: require-root ## Install the units, then reload systemd
 	install -m 0644 $(UNITS) $(UNIT_DIR)/
 	systemctl daemon-reload
-	systemctl enable $(addsuffix .service,$(COORD_UNITS))
+	systemctl enable $(addsuffix .service,$(COORD_UNITS)) $(WATCH_TIMER)
 
 ownership: require-root ## Create data directories owned by their container users
 	# 999:999 is the ParadeDB image user; 10001:10001 is the coordinator image's
@@ -61,9 +62,10 @@ image: require-root ## Build coord-<sha> from the checked-out commit, push, prin
 kanban: require-root ## Build the board from the checked-out commit for Caddy's /kanban/ route
 	$(HERE)/build-kanban.sh
 
-start: require-root install ## Render secrets and start the coordinator
+start: require-root install ## Render secrets, start the coordinator and its watch timer
 	systemctl restart aca-gx10-coordinator-secrets.service
 	systemctl start aca-gx10-coordinator.service
+	systemctl restart $(WATCH_TIMER)
 	$(MAKE) status
 
 stop: require-root ## Stop the coordinator; its ExecStop removes the containers
@@ -71,6 +73,7 @@ stop: require-root ## Stop the coordinator; its ExecStop removes the containers
 
 status: ## Unit states and containers on one screen
 	@for unit in $(COORD_UNITS); do printf '%-40s ' "$$unit"; systemctl show "$$unit.service" -p ActiveState,SubState,Result --value | paste -sd' '; done
+	@printf '%-40s ' $(WATCH_TIMER); systemctl show $(WATCH_TIMER) -p ActiveState,SubState,Result --value | paste -sd' '
 	@podman ps -a --filter label=io.podman.compose.project=$(PROJECT) --format 'table {{.Names}}\t{{.Status}}'
 
 logs: ## Failures across the coordinator units since $(SINCE)

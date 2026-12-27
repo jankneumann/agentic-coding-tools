@@ -20,7 +20,12 @@
 name: aca-gx10-coord
 
 x-hardening: &hardening
-  restart: on-failure:5
+  # For short faults only; aca-gx10-coordinator-watch.timer handles the rest.
+  # Podman retries with no backoff: 5 attempts were gone in about 4 seconds, and
+  # an unlimited policy would loop beside the analyzer for as long as the fault
+  # lasts. Not `always` or `unless-stopped` either: podman-restart.service
+  # starts both at boot, before this project's secrets and networks are ready.
+  restart: on-failure:60
   security_opt: &no-new-privs
   - no-new-privileges:true
   cap_drop: &drop-all

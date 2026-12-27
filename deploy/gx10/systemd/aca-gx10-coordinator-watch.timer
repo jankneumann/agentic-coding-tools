@@ -1,0 +1,12 @@
+[Unit]
+Description=Check the GX-10 coordinator every minute
+
+[Timer]
+# OnActiveSec counts from the timer's own start, so every boot and every
+# `systemctl start` gives OnUnitActiveSec a first run to count from.
+OnActiveSec=60s
+OnUnitActiveSec=60s
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

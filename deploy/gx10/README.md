@@ -96,8 +96,39 @@ container is `read_only` with no source mount, so a `git pull` alone **cannot**
 change what runs. If a fix appears to do nothing, confirm the image was
 rebuilt before debugging the code.
 
+## The watch timer
+
+`aca-gx10-coordinator-watch.timer` checks the coordinator every minute: all
+three containers are up, and the API reports `"db":"connected"`. `make start`
+starts it, `make install` enables it at boot.
+
+- **Repair.** After three bad checks in a row it saves each container's state
+  and last 200 log lines, then runs `systemctl reload aca-gx10-coordinator`,
+  which recreates this project's containers only. At most three repairs in six
+  hours; after that it only alerts.
+- **Alert.** Every repair, and an unrepaired fault once an hour, goes through
+  the analyzer's `aca-gx10-maintenance-alert@` unit (journal, plus ntfy when
+  `GX10_NTFY_URL` is set). Its text always says `permanent_failure`, even when
+  the repair worked. For what happened, see
+  `journalctl -u aca-gx10-coordinator-watch`.
+- **Evidence** is in `/var/lib/aca-gx10-coordinator-watch/<time>/` and is never
+  pruned.
+- **`make stop` is respected.** A stopped coordinator is not checked. To work on
+  a container by hand while the coordinator is up, stop the timer first:
+  `sudo systemctl stop aca-gx10-coordinator-watch.timer`.
+
+A repair uses the checked-out compose file and `/etc/aca/gx10-images.env` as
+they are at that moment, so a `git pull` or pin edit left unapplied can take
+effect then.
+
 ## Things that will bite
 
+- **An active unit does not mean running containers.** The coordinator unit is
+  a oneshot with `RemainAfterExit`, so systemd reports `active` after a
+  container dies, and `systemctl start` does nothing. Use `systemctl reload`.
+  `/health` also returns 200 without a database; read its `db` field or use
+  `/ready`. From 2026-11-16 to 2026-12-26 the database was down unnoticed
+  because of both.
 - **`NO_PROXY` must list every host called over HTTP.** Every container here
   inherits `HTTP_PROXY=squid:3128`, and `httpx` honours it. A host missing from
   `NO_PROXY` has its request handed to Squid, which denies internal
