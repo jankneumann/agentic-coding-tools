@@ -17,7 +17,7 @@ Resolve a typed routing assignment before every synchronous `execute_roadmap` ho
 
 ## Acceptance Outcomes
 
-- No synchronous `execute_roadmap` host dispatch runs unless its context carries a validated, durable routing decision and canonical resolved isolation.
+- With a routing resolver supplied, no synchronous `execute_roadmap` host dispatch runs unless its context carries a validated, durable routing decision and canonical resolved isolation.
 - An induced rate-limit on the preferred lane under SWITCH policy causes a fresh alternate assignment and ledger-correlated completion for the alternate lane; stale or mismatched results fail closed.
 - Per-item switch retries and global no-progress safeguards survive restart, checkpoint before escalation, and do not duplicate an already submitted attempt.
 

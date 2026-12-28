@@ -98,6 +98,20 @@ _ITEM_PHASES = [
     CheckpointPhase.COMPLETED,
 ]
 
+# Lane requirements per dispatched phase; routing hosts import these (SKILL.md).
+PHASE_ARCHETYPE = {
+    "planning": "architect",
+    "implementing": "implementer",
+    "reviewing": "reviewer",
+    "validating": "validator",
+}
+PHASE_DISPATCH_MODE = {
+    "planning": "alternative",
+    "implementing": "alternative",
+    "reviewing": "review",
+    "validating": "alternative",
+}
+
 
 # ---------------------------------------------------------------------------
 # Dispatch callback type
@@ -298,8 +312,14 @@ def _finish_routing_attempt(
     failure_reason: str | None = None,
     policy_decision: PolicyDecision | None = None,
     policy_resume_at: str | None = None,
+    reconciling: bool = False,
 ) -> str:
-    """Verify routed result identity and durably close its prepared record."""
+    """Verify routed result identity and durably close its prepared record.
+
+    While ``reconciling``, a proof mismatch leaves the record prepared: the
+    submitted work's outcome is still unknown, so a later resume must reconcile
+    it again rather than dispatch it a second time.
+    """
     proof = result.get("routing_proof")
     record = next(
         attempt
@@ -318,6 +338,8 @@ def _finish_routing_attempt(
         and set(proof) == set(expected)
         and all(proof.get(key) == value for key, value in expected.items())
     )
+    if not valid and reconciling:
+        raise ValueError("ledger result does not match the prepared attempt")
     record["status"] = expected_ledger_status if valid else "failed"
     record["resolved_at"] = datetime.now(timezone.utc).isoformat()
     if not valid:
@@ -479,12 +501,7 @@ def _before_host_dispatch(
     previous = safety.get("durable_progress_fingerprint")
     no_progress = int(safety.get("consecutive_no_progress", 0))
     no_progress = no_progress + 1 if previous == fingerprint else 0
-    safety.update(
-        iteration_count=iterations + 1,
-        durable_progress_fingerprint=fingerprint,
-        consecutive_no_progress=no_progress,
-    )
-    checkpoint.execution_safety = safety
+    # A refused dispatch is not counted, so raising the cap by one allows one more.
     if no_progress >= max_no_progress:
         _park_execution(
             checkpoint=checkpoint,
@@ -493,6 +510,12 @@ def _before_host_dispatch(
             reason=f"Consecutive no-progress cap reached ({max_no_progress})",
         )
         return False
+    safety.update(
+        iteration_count=iterations + 1,
+        durable_progress_fingerprint=fingerprint,
+        consecutive_no_progress=no_progress,
+    )
+    checkpoint.execution_safety = safety
     manager.save(checkpoint)
     return True
 
@@ -1522,6 +1545,7 @@ def _execute_item_phases(
                         failure_reason=failure_reason,
                         policy_decision=policy_decision,
                         policy_resume_at=policy_resume_at,
+                        reconciling=True,
                     )
                 except (StopIteration, ValueError):
                     _park_execution(
@@ -2122,13 +2146,8 @@ def _handle_vendor_limit(
 
     item = next((candidate for candidate in roadmap.items if candidate.item_id == item_id), None)
     capability = item.capability if item is not None else None
-    archetype = {
-        "planning": "architect",
-        "implementing": "implementer",
-        "reviewing": "reviewer",
-        "validating": "validator",
-    }.get(phase)
-    dispatch_mode = "review" if phase == "reviewing" else "alternative"
+    archetype = PHASE_ARCHETYPE.get(phase)
+    dispatch_mode = PHASE_DISPATCH_MODE.get(phase, "alternative")
     filters = {
         "capability": capability,
         "archetype": archetype,

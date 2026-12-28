@@ -1015,7 +1015,9 @@ def test_no_progress_cap_checkpoints_before_repeating_same_phase(tmp_path) -> No
 
     checkpoint = json.loads((tmp_path / "checkpoint.json").read_text())
     assert dispatched == ["planning", "implementing"]
-    assert checkpoint["execution_safety"]["consecutive_no_progress"] == 1
+    # Two dispatches ran; the refused third is not counted.
+    assert checkpoint["execution_safety"]["iteration_count"] == 2
+    assert checkpoint["execution_safety"]["consecutive_no_progress"] == 0
     assert checkpoint["execution_safety"]["escalation"]["kind"] == "no_progress_cap"
     assert result["status"] == "paused"
 
@@ -1646,4 +1648,96 @@ def test_recovered_fail_closed_decision_does_not_park_later_phases(tmp_path) -> 
     )
 
     assert limited == set()
+    assert resumed["status"] == "completed"
+
+
+def test_mismatched_ledger_proof_is_reconciled_again_after_resume(tmp_path) -> None:
+    """A mismatch leaves the submitted work's outcome unknown, so it stays open."""
+    _write_roadmap(
+        tmp_path,
+        items=[RoadmapItem("ri-01", "Item", ItemStatus.APPROVED, 1, Effort.S)],
+    )
+    with pytest.raises(RuntimeError, match="simulated crash"):
+        execute_roadmap(
+            tmp_path,
+            routing_resolver=lambda *_: _route_decision(),
+            dispatch_fn=lambda *_: (_ for _ in ()).throw(RuntimeError("simulated crash")),
+        )
+
+    def mismatched(attempt):
+        result = _routed_result({"routing": attempt})
+        result["routing_proof"]["observed_agent_id"] = "another-lane"
+        return result
+
+    for acknowledged in (False, True):
+        parked = execute_roadmap(
+            tmp_path,
+            routing_resolver=lambda *_: pytest.fail("must not route unreconciled work"),
+            routing_reconciler=mismatched,
+            dispatch_fn=lambda *_: pytest.fail("must not duplicate dispatch"),
+            resume_escalation=acknowledged,
+        )
+        assert parked["status"] == "paused"
+        checkpoint = json.loads((tmp_path / "checkpoint.json").read_text())
+        assert (
+            checkpoint["execution_safety"]["escalation"]["kind"]
+            == "ledger_reconciliation_mismatch"
+        )
+
+    dispatched: list[str] = []
+    resumed = execute_roadmap(
+        tmp_path,
+        routing_resolver=lambda _item, phase, _context: _route_decision(
+            decision_id=f"decision-{phase}"
+        ),
+        routing_reconciler=lambda attempt: _routed_result({"routing": attempt}),
+        dispatch_fn=lambda _item, phase, context: (
+            dispatched.append(phase) or _routed_result(context)
+        ),
+        resume_escalation=True,
+    )
+    assert dispatched == ["implementing", "reviewing", "validating"]
+    assert resumed["status"] == "completed"
+
+
+def test_acknowledged_no_progress_cap_needs_only_one_more_dispatch(tmp_path) -> None:
+    """A refused dispatch is not counted: the same cap re-parks, cap + 1 proceeds."""
+    _write_roadmap(
+        tmp_path,
+        items=[RoadmapItem("ri-01", "Item", ItemStatus.APPROVED, 1, Effort.S)],
+    )
+
+    def run(cap: int, **kwargs):
+        return execute_roadmap(
+            tmp_path,
+            routing_resolver=lambda *_: None,
+            dispatch_fn=lambda *_: pytest.fail("no routing decision to dispatch"),
+            max_no_progress=cap,
+            **kwargs,
+        )
+
+    def escalation() -> str:
+        checkpoint = json.loads((tmp_path / "checkpoint.json").read_text())
+        return checkpoint["execution_safety"]["escalation"]["kind"]
+
+    run(1)
+    assert escalation() == "routing_resolution_failed"
+    run(1, resume_escalation=True)
+    assert escalation() == "no_progress_cap"
+    run(1, resume_escalation=True)
+    assert escalation() == "no_progress_cap"
+
+    dispatched: list[str] = []
+    resumed = execute_roadmap(
+        tmp_path,
+        routing_resolver=lambda _item, phase, _context: _route_decision(
+            decision_id=f"decision-{phase}"
+        ),
+        dispatch_fn=lambda _item, phase, context: (
+            dispatched.append(phase) or _routed_result(context)
+        ),
+        max_no_progress=2,
+        resume_escalation=True,
+    )
+    assert dispatched == ["planning", "implementing", "reviewing", "validating"]
     assert resumed["status"] == "completed"

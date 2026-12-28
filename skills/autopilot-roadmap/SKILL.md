@@ -81,20 +81,8 @@ A roadmap workspace path containing:
 
 ```python
 from coordination_bridge import try_select_model_for_task
-from orchestrator import execute_roadmap
+from orchestrator import PHASE_ARCHETYPE, PHASE_DISPATCH_MODE, execute_roadmap
 
-PHASE_ARCHETYPE = {
-    "planning": "planner",
-    "implementing": "implementer",
-    "reviewing": "reviewer",
-    "validating": "tester",
-}
-PHASE_DISPATCH_MODE = {
-    "planning": "alternative",
-    "implementing": "alternative",
-    "reviewing": "review",
-    "validating": "review",
-}
 
 def resolve_route(item, phase, context):
     excluded = context.get("routing_exclusions", {}).get("agent_ids", [])

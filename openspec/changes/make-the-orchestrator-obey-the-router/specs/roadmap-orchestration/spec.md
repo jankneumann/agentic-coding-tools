@@ -2,7 +2,7 @@
 
 ### Requirement: Executed Routing Decisions
 
-`autopilot-roadmap` SHALL obtain and durably persist a validated routing decision before each synchronous `execute_roadmap` host dispatch. The immutable dispatch context SHALL include a decision identifier, selected agent/vendor/model/location, canonical dg-05 isolation, dispatch mode, and ledger work/attempt correlation. The host seam SHALL preserve this context unchanged; the state machine SHALL not call a model SDK or select a vendor locally.
+`autopilot-roadmap` SHALL obtain and durably persist a validated routing decision before each synchronous `execute_roadmap` host dispatch when the host supplies a routing resolver. A host that supplies none SHALL retain the prior unrouted path, except that a checkpoint already holding routed attempts SHALL park until a resolver is supplied. The immutable dispatch context SHALL include a decision identifier, selected agent/vendor/model/location, canonical dg-05 isolation, dispatch mode, and ledger work/attempt correlation. The host seam SHALL preserve this context unchanged; the state machine SHALL not call a model SDK or select a vendor locally.
 
 #### Scenario: Ledger-verified vendor switch
 
