@@ -96,7 +96,7 @@ The heuristic sees `/.dockerenv` and assumes cloud. Export `AGENT_EXECUTION_ENV=
 Export `WORKTREE_DEBUG=1`. Every call to `detect()` dumps the full profile (layer source, details) to stderr.
 
 **Q: The coordinator is misreporting `isolation_provided`.**
-Set `AGENT_EXECUTION_ENV` explicitly — env var beats coordinator. Then fix the coordinator registration separately.
+Set `AGENT_EXECUTION_ENV` explicitly — for filesystem isolation, the env var beats the coordinator. It says nothing about the network, so a wrong `network` value is still used until you fix the coordinator registration.
 
 **Q: Setup succeeded and created a worktree on the wrong branch.**
 Set `OPENSPEC_BRANCH_OVERRIDE=<your-branch>` at plan time AND implement time. The override must be set for the entire session or plan/implement will diverge onto different branches.

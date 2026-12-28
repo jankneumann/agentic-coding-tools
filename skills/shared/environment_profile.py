@@ -216,10 +216,11 @@ def _coordinator_layer(agent_id: str) -> EnvironmentProfile | None:
             for dimension in ("filesystem", "network")
             if isinstance(posture_record.get(dimension), bool)
         }
-        if len(reported) < 2:
+        # An absent member is a supported partial report; only a wrong type warns.
+        if any(d in posture_record and d not in reported for d in ("filesystem", "network")):
             print(
                 "environment_profile: coordinator returned malformed "
-                "isolation_posture — ignoring its non-boolean or missing members",
+                "isolation_posture — ignoring its non-boolean members",
                 file=sys.stderr,
             )
         if not reported:

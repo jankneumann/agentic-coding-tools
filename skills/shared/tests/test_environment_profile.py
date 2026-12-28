@@ -246,6 +246,22 @@ class TestCoordinatorLayer:
 
         assert profile.posture == ep.IsolationPosture(filesystem=True, network=False)
 
+    @pytest.mark.parametrize(
+        ("posture", "warns"),
+        [({"filesystem": False}, False), ({"filesystem": False, "network": "no"}, True)],
+    )
+    def test_only_a_wrongly_typed_posture_member_warns(
+        self,
+        capsys: pytest.CaptureFixture[str],
+        posture: dict[str, object],
+        warns: bool,
+    ) -> None:
+        record = {"isolation_posture": posture}
+        with patch.object(ep, "_query_coordinator", return_value=record):
+            ep.detect(agent_id="agent-42", _skip_heuristic=True)
+
+        assert ("malformed isolation_posture" in capsys.readouterr().err) is warns
+
     def test_malformed_canonical_posture_does_not_use_legacy_fallback(
         self,
         monkeypatch: pytest.MonkeyPatch,
