@@ -208,6 +208,17 @@ count has reached the replay budget (default 3) SHALL be quarantined instead of 
 Resolution SHALL consider every unresolved effect in the journal regardless of the caller's
 current phase or transition sequence, unless the caller filters explicitly.
 
+A resolution SHALL be appended, and a `rerun` acted on, only while the journal still holds the
+history it was decided on. When a merge or checkout changed the effect's history in between,
+for example while a probe ran, the effect SHALL be resolved again as it is now. An effect that
+is no longer interrupted by then SHALL have no resolution.
+
+#### Scenario: Probe answer about a replaced attempt is discarded
+
+- **WHEN** a probe answers `present` after a checkout replaced the probed attempt with one that is `never_replay`
+- **THEN** no `completed` event is appended
+- **AND** the attempt now in the journal is quarantined with reason code `never_replay_interrupted`
+
 #### Scenario: Replayable effect is re-run once after a kill
 
 - **WHEN** a process is killed with `SIGKILL` after `started` is durable and before `complete` for a `replayable` effect, and a new process calls `run_effect` for the same effect

@@ -186,7 +186,8 @@ state). `DEFAULT_REGISTRY` holds the seed catalog:
 
 `resolve_interrupted(probes=..., keys=None, scope=None)` appends only `completed`
 (verified) or `quarantined` events and returns `Resolution` objects with an action of
-`rerun`, `completed`, `quarantined` or `in_flight`. It never calls an execute callable.
+`rerun`, `completed`, `quarantined` or `in_flight`. An effect that is no longer interrupted when
+its turn comes has none. It never calls an execute callable.
 
 `run_effect(journal, scope, kind, target, payload, execute, probe=None, park=None)` is the
 wrapper call sites use: `begin` -> if `resolve_first`, resolve that key -> `execute()` at
@@ -252,7 +253,10 @@ made on a record is accepted only while the journal still holds that history, ch
 the append lock. An operator passes back the digest from `status`, because a line can arrive
 between reading the status and releasing. `run_effect` restarts an effect only on the history
 that was resolved as `rerun`: a checkout can bring in an attempt with the same number that is
-`never_replay`.
+`never_replay`. `resolve_interrupted` binds its own lines the same way, because a probe can run
+for a long time. If the history changed meanwhile, it decides again, up to three times, and then
+reports `in_flight`. What an append leaves is computed from the line written, not by reading the
+file again.
 
 Because identical lines are dropped, the writer never appends one: when a line would repeat
 an earlier one (`request`, `cancel`, `request` within one clock tick), its `at` moves forward

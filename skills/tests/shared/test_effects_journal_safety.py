@@ -386,6 +386,140 @@ def test_a_rerun_is_not_decided_on_a_history_that_was_replaced(tmp_path: Path) -
     assert caught.value.escalation.reason_code == "never_replay_interrupted"
 
 
+def _never_replay_twin(tmp_path: Path) -> bytes:
+    """The same effect's attempt 1, started on a branch that must never repeat it."""
+    twin = ej.EffectsJournal(
+        tmp_path / "twin.jsonl",
+        lock_dir=tmp_path / "twin-locks",
+        clock=lambda: LATER,
+        registry=ej.EffectKindRegistry({"pr_create": ej.ReplayPolicy.NEVER_REPLAY}),
+    )
+    twin.begin(SCOPE, "pr_create", "main", {})
+    return twin.path.read_bytes()
+
+
+@pytest.mark.parametrize(
+    "answer", [ej.ProbeResult.present({"number": 5}), ej.ProbeResult.absent(), ej.ProbeResult.unknown()]
+)
+def test_a_probe_answer_does_not_apply_to_an_attempt_that_replaced_the_probed_one(
+    tmp_path: Path, answer: ej.ProbeResult
+) -> None:
+    journal = _journal(tmp_path)
+    journal.begin(SCOPE, "pr_create", "main", {})
+    _die(journal)
+    replacement = _never_replay_twin(tmp_path)
+    parked: list[ej.Escalation] = []
+
+    def probe(_record: ej.EffectRecord) -> ej.ProbeResult:
+        journal.path.write_bytes(replacement)
+        return answer
+
+    with pytest.raises(ej.EffectQuarantined):
+        ej.run_effect(
+            journal, SCOPE, "pr_create", "main", {},
+            execute=_must_not_run, probe=probe, park=parked.append,
+        )
+    assert [escalation.reason_code for escalation in parked] == ["never_replay_interrupted"]
+
+
+def test_an_effect_that_was_closed_during_the_probe_is_not_reported_as_live(tmp_path: Path) -> None:
+    journal = _journal(tmp_path)
+    key = journal.begin(SCOPE, "pr_create", "main", {}).key
+    started = journal.path.read_bytes()
+    journal.fail(key, code="refused", outcome="not_performed")
+    closed = journal.path.read_bytes()
+    journal.path.write_bytes(started)
+
+    def probe(_record: ej.EffectRecord) -> ej.ProbeResult:
+        journal.path.write_bytes(closed)
+        return ej.ProbeResult.unknown()
+
+    result = ej.run_effect(
+        journal, SCOPE, "pr_create", "main", {}, execute=lambda: {"number": 7}, probe=probe
+    )
+    assert result == {"number": 7}
+    assert journal.lookup(key).attempts == 2
+
+
+def test_an_effect_that_disappears_during_the_probe_has_no_resolution(tmp_path: Path) -> None:
+    journal = _journal(tmp_path)
+    journal.begin(SCOPE, "pr_create", "main", {})
+    _die(journal)
+
+    def probe(_record: ej.EffectRecord) -> ej.ProbeResult:
+        journal.path.write_bytes(b"")
+        return ej.ProbeResult.present({"number": 5})
+
+    assert journal.resolve_interrupted(probes={"pr_create": probe}) == []
+    assert journal.path.read_bytes() == b""
+
+
+@pytest.mark.parametrize(
+    ("answer", "action"),
+    [(ej.ProbeResult.present({"number": 5}), "completed"), (ej.ProbeResult.unknown(), "quarantined")],
+)
+def test_a_checkout_right_after_the_append_does_not_change_the_resolution(
+    tmp_path: Path, answer: ej.ProbeResult, action: str
+) -> None:
+    appended: list[bytes] = []
+
+    def checkout(_entry: Any) -> None:
+        if armed:
+            appended.append(journal.path.read_bytes())
+            journal.path.write_bytes(b"")
+
+    armed: list[bool] = []
+    journal = _journal(tmp_path, on_append=checkout)
+    journal.begin(SCOPE, "pr_create", "main", {})
+    _die(journal)
+    armed.append(True)
+    parked: list[ej.Escalation] = []
+
+    [resolution] = journal.resolve_interrupted(
+        probes={"pr_create": lambda _record: answer}, park=parked.append
+    )
+
+    assert resolution.action == resolution.record.state == action
+    assert len(parked) == (1 if action == "quarantined" else 0)
+    journal.path.write_bytes(appended[0])
+    assert journal.lookup(resolution.record.key) == resolution.record
+
+
+def test_an_outcome_that_disagrees_with_a_merged_one_is_quarantined(tmp_path: Path) -> None:
+    """Another worktree resolved the same attempt as unknown while it was still running here."""
+    journal = _journal(tmp_path)
+    key = journal.begin(SCOPE, "deploy", "staging", {}).key
+    record = journal.lookup(key)
+    merged = ej._build_entry(
+        "failed",
+        ej._identity_fields(SCOPE, "deploy", "staging", record.operation_digest),
+        LATER,
+        attempt=1,
+        outcome="unknown",
+        error={"code": "timeout"},
+    )
+    with journal.path.open("ab") as handle:
+        handle.write(ej._encode_entry(merged))
+
+    journal.fail(key, code="refused", outcome="not_performed")
+
+    record = journal.lookup(key)
+    assert (record.state, record.reason_code) == ("quarantined", "merge_anomaly")
+
+
+def test_a_slow_park_hook_does_not_hold_the_effect_lock(tmp_path: Path) -> None:
+    journal = _journal(tmp_path)
+    journal.begin(SCOPE, "deploy", "staging", {})
+    _die(journal)
+    seen: list[str] = []
+
+    def park(_escalation: ej.Escalation) -> None:
+        seen.append(_journal(tmp_path).begin(SCOPE, "pr_update", "main", {}).action)
+
+    journal.resolve_interrupted(park=park)
+    assert seen == ["execute"]
+
+
 # ------------------------------------------------------------ an interrupted effect always resolves
 
 
