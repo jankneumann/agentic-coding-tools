@@ -403,6 +403,44 @@ def _reject_routing_attempt(
     record["resolved_at"] = datetime.now(timezone.utc).isoformat()
 
 
+def _item_routing_attempts(checkpoint: Any, item_id: str) -> list[dict[str, Any]]:
+    return [
+        attempt
+        for attempt in checkpoint.routing_attempts
+        if attempt.get("item_id") == item_id
+    ]
+
+
+def _leaves_limited_lane(attempt: Mapping[str, Any], agent_id: str) -> bool:
+    """Whether dispatching ``agent_id`` abandons a lane policy did not switch from."""
+    return (
+        attempt.get("status") == "vendor_limit"
+        and attempt.get("policy_action") != "switch"
+        and str(attempt["assignment"]["agent_id"]) != agent_id
+    )
+
+
+def _routed_switch_count(checkpoint: Any, item_id: str) -> int:
+    """Lane switches the item has used, read from the durable ledger.
+
+    A resume that leaves a lane policy paused on is a switch too, although the
+    limited attempt keeps the ``wait`` or ``fail_closed`` action it was given.
+    """
+    attempts = _item_routing_attempts(checkpoint, item_id)
+    authorized = sum(
+        1
+        for attempt in attempts
+        if attempt.get("status") == "vendor_limit"
+        and attempt.get("policy_action") == "switch"
+    )
+    recovered = sum(
+        1
+        for attempt, following in zip(attempts, attempts[1:])
+        if _leaves_limited_lane(attempt, str(following["assignment"]["agent_id"]))
+    )
+    return authorized + recovered
+
+
 def _routing_policy_decision(
     roadmap: Roadmap,
     *,
@@ -1430,13 +1468,7 @@ def _execute_item_phases(
             str(attempt["assignment"]["agent_id"])
             for attempt in prior_phase_limits
         ]
-        routed_switch_count = sum(
-            1
-            for attempt in checkpoint.routing_attempts
-            if attempt.get("item_id") == item_id
-            and attempt.get("status") == "vendor_limit"
-            and attempt.get("policy_action") == "switch"
-        )
+        routed_switch_count = _routed_switch_count(checkpoint, item_id)
         # Only the item's latest record is unresolved: any later attempt proves
         # an earlier fail-closed decision was recovered from.
         last_attempt = next(
@@ -1616,7 +1648,7 @@ def _execute_item_phases(
                     # escalation atomically with the terminal ledger record.
                     return False
 
-                routed_switch_count += 1
+                routed_switch_count = _routed_switch_count(checkpoint, item_id)
                 routed_exclusions.append(observed_agent_id)
 
             if (
@@ -1709,6 +1741,25 @@ def _execute_item_phases(
                         reason=f"Routing resolution failed: {type(exc).__name__}",
                     )
                     return False
+                item_attempts = _item_routing_attempts(checkpoint, item_id)
+                if item_attempts and _leaves_limited_lane(
+                    item_attempts[-1], routed_agent_id
+                ):
+                    # Resuming on another lane spends the same budget as a switch.
+                    recovery = _routing_policy_decision(
+                        roadmap,
+                        vendor=str(item_attempts[-1]["assignment"]["agent_id"]),
+                        reason="resumed on another lane",
+                        switch_count=_routed_switch_count(checkpoint, item_id),
+                    )
+                    if recovery.action == "fail_closed":
+                        _park_execution(
+                            checkpoint=checkpoint,
+                            manager=mgr,
+                            kind="routing_switch_cap",
+                            reason=recovery.reason,
+                        )
+                        return False
                 context["routing"] = _prepare_routing_attempt(
                     roadmap_id=roadmap.roadmap_id,
                     item_id=item_id,
@@ -1746,7 +1797,7 @@ def _execute_item_phases(
                         roadmap,
                         vendor=vendor,
                         reason=reason,
-                        switch_count=routed_switch_count,
+                        switch_count=_routed_switch_count(checkpoint, item_id),
                     )
                 elif outcome.startswith("failed:"):
                     expected_status = "failed"
@@ -1804,7 +1855,6 @@ def _execute_item_phases(
                         # escalation atomically with the terminal ledger record.
                         return False
 
-                    routed_switch_count += 1
                     routed_exclusions.append(observed_agent_id)
                     continue
 

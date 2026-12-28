@@ -1853,3 +1853,89 @@ def test_switch_policy_releases_an_awaited_lane(tmp_path) -> None:
         resume_escalation=True,
     )
     assert resumed["status"] == "completed"
+
+
+@pytest.mark.parametrize("crash_on_recovery", [False, True])
+def test_switch_made_by_recovering_from_the_cap_uses_the_raised_budget(
+    tmp_path, crash_on_recovery
+) -> None:
+    """Resuming on a new lane after a refused switch is itself a switch."""
+    items = [RoadmapItem("ri-01", "Item", ItemStatus.APPROVED, 1, Effort.S)]
+    lanes = iter(["lane-a", "lane-b", "lane-c", "lane-d", "lane-e"])
+    dispatched: list[str] = []
+
+    def resolve(*_args):
+        lane = next(lanes)
+        return _route_decision(agent_id=lane, decision_id=f"decision-{lane}")
+
+    def limited(_item, _phase, context):
+        lane = context["routing"]["assignment"]["agent_id"]
+        dispatched.append(lane)
+        if crash_on_recovery and lane == "lane-c":
+            raise RuntimeError("simulated crash")
+        return _routed_result(context, status="vendor_limit")
+
+    def run(cap: int, **kwargs):
+        _write_roadmap(
+            tmp_path,
+            items=items,
+            policy=Policy(
+                default_action=PolicyAction.SWITCH, max_switch_attempts_per_item=cap
+            ),
+        )
+        return execute_roadmap(
+            tmp_path, routing_resolver=resolve, dispatch_fn=limited, **kwargs
+        )
+
+    assert run(1)["status"] == "paused"
+    assert dispatched == ["lane-a", "lane-b"]
+
+    if crash_on_recovery:
+        with pytest.raises(RuntimeError, match="simulated crash"):
+            run(2, resume_escalation=True)
+        result = run(
+            2,
+            routing_reconciler=lambda attempt: _routed_result(
+                {"routing": attempt}, status="vendor_limit"
+            ),
+        )
+    else:
+        result = run(2, resume_escalation=True)
+
+    assert result["status"] == "paused"
+    assert dispatched == ["lane-a", "lane-b", "lane-c"]
+
+
+@pytest.mark.parametrize(
+    "limits",
+    [{"max_switch_attempts_per_item": 0}, {"cost_ceiling_usd": 1.0}],
+)
+def test_leaving_an_awaited_lane_needs_switch_budget(tmp_path, limits) -> None:
+    items = [RoadmapItem("ri-01", "Item", ItemStatus.APPROVED, 1, Effort.S)]
+    lanes = iter(["lane-a", "lane-b"])
+    dispatched: list[str] = []
+
+    def resolve(*_args):
+        lane = next(lanes)
+        return _route_decision(agent_id=lane, decision_id=f"decision-{lane}")
+
+    def limited(_item, _phase, context):
+        dispatched.append(context["routing"]["assignment"]["agent_id"])
+        return _routed_result(context, status="vendor_limit")
+
+    _write_roadmap(tmp_path, items=items, policy=Policy(default_action=PolicyAction.WAIT))
+    execute_roadmap(tmp_path, routing_resolver=resolve, dispatch_fn=limited)
+    _write_roadmap(
+        tmp_path,
+        items=items,
+        policy=Policy(default_action=PolicyAction.SWITCH, **limits),
+    )
+    result = execute_roadmap(
+        tmp_path,
+        routing_resolver=resolve,
+        dispatch_fn=limited,
+        resume_escalation=True,
+    )
+
+    assert result["status"] == "paused"
+    assert dispatched == ["lane-a"]

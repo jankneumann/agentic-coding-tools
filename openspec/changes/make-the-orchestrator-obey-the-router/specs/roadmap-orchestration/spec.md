@@ -21,6 +21,13 @@ THEN the orchestrator SHALL close the attempt as vendor-limited and persist `pol
 AND SHALL persist the vendor pause and reset window without resolving or dispatching an alternate lane
 AND when the phase resumes while policy still requires waiting, SHALL accept only a routing decision for the limited lane.
 
+#### Scenario: Resuming on another lane spends switch budget
+
+WHEN a phase resumes after a vendor-limited attempt that policy paused rather than switched
+AND the resolver selects a different lane
+THEN the orchestrator SHALL count that change against `max_switch_attempts_per_item`, including after a restart
+AND SHALL park without dispatching when the budget is spent or a configured cost ceiling cannot be evaluated.
+
 #### Scenario: Router unavailable
 
 WHEN no validated routing decision can be obtained from the configured resolver
