@@ -120,10 +120,11 @@ unresolved keys in the journal by default, not only the current scope.
 
 `begin` takes an exclusive, non-blocking `fcntl.flock` on a sidecar lock file and holds it
 until the terminal event (or process death, when the kernel releases it). The lock file is
-never tracked: it lives at `<git-dir>/effects-journal/<change-id>.lock` (the per-worktree
-git directory), falling back to the system temp directory keyed by the SHA-256 of the
-journal's real path. A second short lock serializes appends. Both paths are made absolute when
-the journal is constructed, so a later `chdir` cannot separate the journal from its lock.
+never tracked: it lives at `<git-dir>/effects-journal/<change-id>-<digest>.lock` (the
+per-worktree git directory), where the digest is the first 16 hex characters of the
+SHA-256 of the journal's real path. Outside a git checkout it lives in the system temp
+directory. A second short lock serializes appends. Both paths are made absolute when the
+journal is constructed, so a later `chdir` cannot separate the journal from its lock.
 
 - `started` with the lock **held** by another process: `in_flight`; nothing is resolved.
 - `started` with the lock **free**: no live process in this worktree is executing it. The
@@ -131,7 +132,11 @@ the journal is constructed, so a later `chdir` cannot separate the journal from 
 - A `started` entry that arrived from another host or worktree (through git) cannot be
   proven dead. It is also resolved by policy, which is safe in every case: `replayable` is
   safe to run twice by definition, `verify_then_skip` probes first, `never_replay`
-  quarantines.
+  quarantines. One gap remains and is out of scope (proposal.md): if the other executor is
+  alive, a probe can answer `absent` just before that executor acts. So a kind may be
+  `verify_then_skip` only if its target refuses or absorbs a second execution. The seeded
+  ones do: a repeated push is a no-op, and GitHub refuses a second pull request for a branch
+  and a second merge. Any other kind is `never_replay`.
 
 Only the journal instance that holds the lock for a key may `complete` or `fail` it. Any
 other caller has no evidence about the running attempt and gets `IllegalTransition`; an
@@ -197,9 +202,9 @@ quarantines. A replay budget (default 3 `started` events per key) quarantines a
 
 ### D7: Corruption rules: torn tail is safe to skip, everything else fails closed
 
-Each append is one `os.write` on an `O_APPEND` descriptor followed by `fsync` (and a
-directory `fsync` on creation). A final line that does not parse can then only be a partial
-last append:
+Each append writes one line to an `O_APPEND` descriptor, repeating `os.write` only after a
+short write, followed by `fsync` (and a directory `fsync` on creation). A final line that
+does not parse can then only be a partial last append:
 
 - If the torn line was a `started`, execution had not begun (D1 orders the write before the
   effect), so ignoring it is safe.
@@ -242,6 +247,13 @@ stores `history_digest`, the hash of the key's lines it was decided on, and is l
 where exactly those lines precede it. Sorting makes the digest independent of the order a
 merge leaves. A refused verdict reopens the quarantine as unrecorded, so it parks once more.
 
+The same digest protects the time before the write. `EffectRecord` carries it, and a decision
+made on a record is accepted only while the journal still holds that history, checked under
+the append lock. An operator passes back the digest from `status`, because a line can arrive
+between reading the status and releasing. `run_effect` restarts an effect only on the history
+that was resolved as `rerun`: a checkout can bring in an attempt with the same number that is
+`never_replay`.
+
 Because identical lines are dropped, the writer never appends one: when a line would repeat
 an earlier one (`request`, `cancel`, `request` within one clock tick), its `at` moves forward
 by a microsecond.
@@ -279,10 +291,10 @@ The journal stays authoritative only for the effect ("outcome unknown, blocked")
 state stays authoritative for "the run is parked". Standalone skills pass no hook and must
 stop on `EffectQuarantined`.
 
-`release_quarantine(key, verdict, decided_by, result=None)` is the only exit: `happened`
-appends `completed` (resolution `operator`), `not_performed` appends `failed`
-(resolution `operator`) so the effect may be begun again. `decided_by` is required. The
-writer adds `history_digest` (D8); the caller never supplies it.
+`release_quarantine(key, verdict, decided_by, history_digest, result=None)` is the only
+exit: `happened` appends `completed` (resolution `operator`), `not_performed` appends
+`failed` (resolution `operator`) so the effect may be begun again. `decided_by` is
+required, and so is `history_digest`, which names the history the human looked at (D8).
 
 ### D10: Bounds and content rules
 

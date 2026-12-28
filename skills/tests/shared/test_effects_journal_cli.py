@@ -21,6 +21,7 @@ import effects_journal as ej  # noqa: E402
 MODULE = SHARED / "effects_journal.py"
 CHANGE_ID = "demo-change"
 SCOPE = ej.EffectScope(CHANGE_ID, "SUBMIT_PR", 7)
+NO_DIGEST = "sha256:" + "0" * 64
 
 
 @pytest.fixture
@@ -48,6 +49,13 @@ def _quarantine(journal: ej.EffectsJournal) -> str:
     [resolution] = journal.resolve_interrupted(keys=[key])
     assert resolution.action == "quarantined"
     return key
+
+
+def _digest(repo: Path, key: str) -> str:
+    """What the operator copies from ``status`` into ``release``."""
+    record = _journal(repo).lookup(key)
+    assert record is not None
+    return record.history_digest
 
 
 def _run(argv: list[str], capsys: pytest.CaptureFixture[str]) -> tuple[int, str, str]:
@@ -95,11 +103,13 @@ def test_quarantined_status(repo: Path, capsys: pytest.CaptureFixture[str]) -> N
         "policy": "never_replay",
         "attempts": 1,
         "reason_code": "never_replay_interrupted",
+        "history_digest": _digest(repo, key),
     }
 
     code, out, _ = _run(["status", "--change-id", CHANGE_ID], capsys)
     assert code == 4
     assert key in out and "never_replay_interrupted" in out
+    assert _digest(repo, key) in out
 
 
 def test_unresolved_status(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -190,7 +200,7 @@ def test_release_from_the_command_line(repo: Path, capsys: pytest.CaptureFixture
 
     code, out, _ = _run(
         ["release", "--key", key, "--verdict", "not_performed", "--decided-by", "jan",
-         "--change-id", CHANGE_ID],
+         "--history-digest", _digest(repo, key), "--change-id", CHANGE_ID],
         capsys,
     )
     assert code == 0
@@ -210,6 +220,7 @@ def test_release_as_happened_records_the_result(
 
     code, _, _ = _run(
         ["release", "--key", key, "--verdict", "happened", "--decided-by", "jan",
+         "--history-digest", _digest(repo, key),
          "--result", "url=https://example.test/deploys/9", "--result", "run=9",
          "--journal", str(journal.path)],
         capsys,
@@ -232,7 +243,7 @@ def test_release_accepts_the_escalation_key_prefix(
 
     code, _, _ = _run(
         ["release", "--key", key[:12], "--verdict", "not_performed", "--decided-by", "jan",
-         "--change-id", CHANGE_ID],
+         "--history-digest", _digest(repo, key), "--change-id", CHANGE_ID],
         capsys,
     )
     assert code == 0
@@ -248,7 +259,7 @@ def test_release_of_an_effect_that_is_not_quarantined_exits_1(
 
     code, _, err = _run(
         ["release", "--key", key, "--verdict", "happened", "--decided-by", "jan",
-         "--change-id", CHANGE_ID],
+         "--history-digest", _digest(repo, key), "--change-id", CHANGE_ID],
         capsys,
     )
     assert code == 1
@@ -257,7 +268,7 @@ def test_release_of_an_effect_that_is_not_quarantined_exits_1(
 
     code, _, _ = _run(
         ["release", "--key", "ek1_" + "0" * 64, "--verdict", "happened", "--decided-by",
-         "jan", "--change-id", CHANGE_ID],
+         "jan", "--history-digest", NO_DIGEST, "--change-id", CHANGE_ID],
         capsys,
     )
     assert code == 1
@@ -281,9 +292,48 @@ def test_release_usage_errors_exit_2(
     key = _quarantine(journal)
     before = journal.path.read_bytes()
 
-    code, _, err = _run(["release", "--key", key, "--change-id", CHANGE_ID, *extra], capsys)
+    code, _, err = _run(
+        ["release", "--key", key, "--history-digest", _digest(repo, key),
+         "--change-id", CHANGE_ID, *extra],
+        capsys,
+    )
     assert code == 2
     assert err
+    assert journal.path.read_bytes() == before
+
+
+@pytest.mark.parametrize("digest", [[], ["--history-digest", "latest"]])
+def test_release_needs_the_history_digest_from_status(
+    repo: Path, capsys: pytest.CaptureFixture[str], digest: list[str]
+) -> None:
+    journal = _journal(repo)
+    key = _quarantine(journal)
+    before = journal.path.read_bytes()
+
+    code, _, err = _run(
+        ["release", "--key", key, "--verdict", "happened", "--decided-by", "jan",
+         "--change-id", CHANGE_ID, *digest],
+        capsys,
+    )
+    assert code == 2
+    assert "history" in err
+    assert journal.path.read_bytes() == before
+
+
+def test_release_after_the_journal_changed_exits_1(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    journal = _journal(repo)
+    key = _quarantine(journal)
+    before = journal.path.read_bytes()
+
+    code, _, err = _run(
+        ["release", "--key", key, "--verdict", "happened", "--decided-by", "jan",
+         "--history-digest", NO_DIGEST, "--change-id", CHANGE_ID],
+        capsys,
+    )
+    assert code == 1
+    assert "status" in err and "not quarantined" not in err
     assert journal.path.read_bytes() == before
 
 
@@ -296,7 +346,7 @@ def test_release_on_a_corrupt_journal_exits_2(
 
     code, _, err = _run(
         ["release", "--key", key, "--verdict", "happened", "--decided-by", "jan",
-         "--change-id", CHANGE_ID],
+         "--history-digest", NO_DIGEST, "--change-id", CHANGE_ID],
         capsys,
     )
     assert code == 2

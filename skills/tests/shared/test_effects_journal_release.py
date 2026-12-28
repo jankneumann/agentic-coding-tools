@@ -34,6 +34,13 @@ def _quarantine(journal: ej.EffectsJournal, target: str = "staging") -> str:
     return key
 
 
+def _digest(journal: ej.EffectsJournal, key: str) -> str:
+    """What an operator reads from ``status`` before deciding."""
+    record = journal.lookup(key)
+    assert record is not None
+    return record.history_digest
+
+
 def _last(journal: ej.EffectsJournal) -> dict:
     return json.loads(journal.path.read_text().splitlines()[-1])
 
@@ -42,7 +49,8 @@ def test_operator_releases_a_quarantine_as_happened(journal: ej.EffectsJournal) 
     key = _quarantine(journal)
 
     journal.release_quarantine(
-        key, verdict="happened", decided_by="jan", result={"deployment_id": "d-42"}
+        key, verdict="happened", decided_by="jan", result={"deployment_id": "d-42"},
+        history_digest=_digest(journal, key),
     )
 
     last = _last(journal)
@@ -57,14 +65,20 @@ def test_operator_releases_a_quarantine_as_happened(journal: ej.EffectsJournal) 
 
 def test_happened_without_a_result_records_an_empty_result(journal: ej.EffectsJournal) -> None:
     key = _quarantine(journal)
-    journal.release_quarantine(key, verdict="happened", decided_by="jan")
+    journal.release_quarantine(
+        key, verdict="happened", decided_by="jan",
+        history_digest=_digest(journal, key),
+    )
     assert _last(journal)["result"] == {}
 
 
 def test_operator_releases_a_quarantine_as_not_performed(journal: ej.EffectsJournal) -> None:
     key = _quarantine(journal)
 
-    journal.release_quarantine(key, verdict="not_performed", decided_by="jan")
+    journal.release_quarantine(
+        key, verdict="not_performed", decided_by="jan",
+        history_digest=_digest(journal, key),
+    )
 
     last = _last(journal)
     assert last["event"] == "failed"
@@ -83,7 +97,10 @@ def test_release_without_a_valid_decider_is_refused(
     key = _quarantine(journal)
     before = journal.path.read_bytes()
     with pytest.raises(ej.EntryInvalid):
-        journal.release_quarantine(key, verdict="happened", decided_by=decided_by)
+        journal.release_quarantine(
+            key, verdict="happened", decided_by=decided_by,
+            history_digest=_digest(journal, key),
+        )
     assert journal.path.read_bytes() == before
 
 
@@ -91,7 +108,10 @@ def test_release_with_an_unknown_verdict_is_refused(journal: ej.EffectsJournal) 
     key = _quarantine(journal)
     before = journal.path.read_bytes()
     with pytest.raises(ej.EntryInvalid):
-        journal.release_quarantine(key, verdict="maybe", decided_by="jan")  # type: ignore[arg-type]
+        journal.release_quarantine(
+            key, verdict="maybe", decided_by="jan",  # type: ignore[arg-type]
+            history_digest=_digest(journal, key),
+        )
     assert journal.path.read_bytes() == before
 
 
@@ -99,7 +119,8 @@ def test_result_is_only_for_a_happened_verdict(journal: ej.EffectsJournal) -> No
     key = _quarantine(journal)
     with pytest.raises(ej.EntryInvalid):
         journal.release_quarantine(
-            key, verdict="not_performed", decided_by="jan", result={"x": 1}
+            key, verdict="not_performed", decided_by="jan", result={"x": 1},
+            history_digest=_digest(journal, key),
         )
 
 
@@ -109,17 +130,29 @@ def test_release_of_an_effect_that_is_not_quarantined_is_refused(
     key = journal.begin(SCOPE, "deploy", "staging", {}).key
     before = journal.path.read_bytes()
     with pytest.raises(ej.IllegalTransition):
-        journal.release_quarantine(key, verdict="happened", decided_by="jan")
+        journal.release_quarantine(
+            key, verdict="happened", decided_by="jan",
+            history_digest=_digest(journal, key),
+        )
     with pytest.raises(ej.IllegalTransition):
-        journal.release_quarantine("ek1_" + "0" * 64, verdict="happened", decided_by="jan")
+        journal.release_quarantine(
+            "ek1_" + "0" * 64, verdict="happened", decided_by="jan",
+            history_digest="sha256:" + "0" * 64,
+        )
     assert journal.path.read_bytes() == before
 
 
 def test_released_effect_cannot_be_released_twice(journal: ej.EffectsJournal) -> None:
     key = _quarantine(journal)
-    journal.release_quarantine(key, verdict="happened", decided_by="jan")
+    journal.release_quarantine(
+        key, verdict="happened", decided_by="jan",
+        history_digest=_digest(journal, key),
+    )
     with pytest.raises(ej.IllegalTransition):
-        journal.release_quarantine(key, verdict="happened", decided_by="jan")
+        journal.release_quarantine(
+            key, verdict="happened", decided_by="jan",
+            history_digest=_digest(journal, key),
+        )
 
 
 def test_merge_anomaly_quarantine_can_be_released(journal: ej.EffectsJournal) -> None:
@@ -132,7 +165,10 @@ def test_merge_anomaly_quarantine_can_be_released(journal: ej.EffectsJournal) ->
     journal.path.write_text(line + "\n" + json.dumps(other_branch, separators=(",", ":")) + "\n")
     assert journal.lookup(key).reason_code == "merge_anomaly"
 
-    journal.release_quarantine(key, verdict="happened", decided_by="jan", result={"number": 5})
+    journal.release_quarantine(
+        key, verdict="happened", decided_by="jan", result={"number": 5},
+        history_digest=_digest(journal, key),
+    )
 
     assert journal.lookup(key).state == "completed"
     assert journal.blocking_escalations() == []
@@ -170,7 +206,10 @@ def test_a_verdict_does_not_cover_an_attempt_merged_in_before_it(
     ours, theirs = _branch(tmp_path, "ours", 1), _branch(tmp_path, "theirs", 2)
     _interrupted(theirs)
     key = _quarantine(ours)
-    ours.release_quarantine(key, verdict=verdict, decided_by="jan")  # type: ignore[arg-type]
+    ours.release_quarantine(
+        key, verdict=verdict, decided_by="jan",  # type: ignore[arg-type]
+        history_digest=_digest(ours, key),
+    )
 
     merged = _merged_from(tmp_path, theirs, ours)
 
@@ -189,7 +228,10 @@ def test_a_verdict_on_a_merge_anomaly_does_not_cover_a_later_one(tmp_path: Path)
     first.path.write_bytes(first.path.read_bytes() + second.path.read_bytes())
     [recorded] = first.resolve_interrupted()
     assert recorded.escalation.reason_code == "merge_anomaly"
-    first.release_quarantine(key, verdict="not_performed", decided_by="jan")
+    first.release_quarantine(
+        key, verdict="not_performed", decided_by="jan",
+        history_digest=_digest(first, key),
+    )
     assert first.lookup(key).state == "failed"
 
     merged = _merged_from(tmp_path, third, first)
@@ -201,7 +243,10 @@ def test_a_voided_verdict_parks_again_and_can_be_decided_again(tmp_path: Path) -
     ours, theirs = _branch(tmp_path, "ours", 1), _branch(tmp_path, "theirs", 2)
     _interrupted(theirs)
     key = _quarantine(ours)
-    ours.release_quarantine(key, verdict="not_performed", decided_by="jan")
+    ours.release_quarantine(
+        key, verdict="not_performed", decided_by="jan",
+        history_digest=_digest(ours, key),
+    )
     merged = _merged_from(tmp_path, theirs, ours)
 
     parked: list[str] = []
@@ -214,7 +259,10 @@ def test_a_voided_verdict_parks_again_and_can_be_decided_again(tmp_path: Path) -
             )
     assert parked == ["merge_anomaly"]
 
-    merged.release_quarantine(key, verdict="not_performed", decided_by="jan")
+    merged.release_quarantine(
+        key, verdict="not_performed", decided_by="jan",
+        history_digest=_digest(merged, key),
+    )
     assert merged.begin(SCOPE, "deploy", "staging", {}).action == "execute"
 
 
@@ -223,7 +271,10 @@ def test_a_verdict_voided_after_its_recorded_quarantine_parks_again(tmp_path: Pa
     ours, theirs = _branch(tmp_path, "ours", 1), _branch(tmp_path, "theirs", 2)
     _interrupted(theirs)
     key = _quarantine(ours)
-    ours.release_quarantine(key, verdict="not_performed", decided_by="jan")
+    ours.release_quarantine(
+        key, verdict="not_performed", decided_by="jan",
+        history_digest=_digest(ours, key),
+    )
     lines = ours.path.read_bytes().splitlines(keepends=True)
     lines.insert(2, theirs.path.read_bytes())
     ours.path.write_bytes(b"".join(lines))
@@ -238,9 +289,49 @@ def test_a_verdict_survives_a_merge_that_did_not_touch_its_effect(tmp_path: Path
     ours, theirs = _branch(tmp_path, "ours", 1), _branch(tmp_path, "theirs", 2)
     theirs.begin(SCOPE, "deploy", "production", {})
     key = _quarantine(ours)
-    ours.release_quarantine(key, verdict="not_performed", decided_by="jan")
+    ours.release_quarantine(
+        key, verdict="not_performed", decided_by="jan",
+        history_digest=_digest(ours, key),
+    )
 
     merged = _merged_from(tmp_path, theirs, ours)
 
     assert merged.lookup(key).state == "failed"
     assert merged.warnings() == []
+
+
+@pytest.mark.parametrize("verdict", ["happened", "not_performed"])
+def test_a_verdict_does_not_cover_a_line_that_arrived_after_the_operator_looked(
+    tmp_path: Path, verdict: str
+) -> None:
+    ours, theirs = _branch(tmp_path, "ours", 1), _branch(tmp_path, "theirs", 2)
+    _interrupted(theirs)
+    key = _quarantine(ours)
+    reviewed = _digest(ours, key)
+    ours.path.write_bytes(ours.path.read_bytes() + theirs.path.read_bytes())
+    before = ours.path.read_bytes()
+
+    with pytest.raises(ej.IllegalTransition, match="history"):
+        ours.release_quarantine(
+            key, verdict=verdict, decided_by="jan", history_digest=reviewed,  # type: ignore[arg-type]
+        )
+
+    assert ours.path.read_bytes() == before
+    assert ours.begin(SCOPE, "deploy", "staging", {}).action == "blocked"
+    ours.release_quarantine(
+        key, verdict="not_performed", decided_by="jan", history_digest=_digest(ours, key)
+    )
+    assert ours.lookup(key).state == "failed"
+
+
+@pytest.mark.parametrize("digest", ["", "sha256:", "sha256:" + "g" * 64, None])
+def test_release_without_a_valid_history_digest_is_refused(
+    journal: ej.EffectsJournal, digest: object
+) -> None:
+    key = _quarantine(journal)
+    before = journal.path.read_bytes()
+    with pytest.raises(ej.EntryInvalid):
+        journal.release_quarantine(
+            key, verdict="happened", decided_by="jan", history_digest=digest,  # type: ignore[arg-type]
+        )
+    assert journal.path.read_bytes() == before

@@ -39,6 +39,13 @@ def _die(journal: ej.EffectsJournal) -> None:
     journal._held = None
 
 
+def _digest(journal: ej.EffectsJournal, key: str) -> str:
+    """What an operator reads from ``status`` before deciding."""
+    record = journal.lookup(key)
+    assert record is not None
+    return record.history_digest
+
+
 def _must_not_run() -> dict[str, Any]:
     raise AssertionError("the effect must not be executed")
 
@@ -68,7 +75,10 @@ def test_every_closing_line_names_the_attempt_it_closes(tmp_path: Path) -> None:
     journal.begin(SCOPE, "deploy", "staging", {})
     _die(journal)
     journal.resolve_interrupted()
-    journal.release_quarantine(key, verdict="happened", decided_by="jan")
+    journal.release_quarantine(
+        key, verdict="happened", decided_by="jan",
+        history_digest=_digest(journal, key),
+    )
     assert [(line["event"], line["attempt"]) for line in _lines(journal)] == [
         ("started", 1), ("failed", 1), ("started", 2), ("quarantined", 2), ("completed", 2),
     ]
@@ -144,7 +154,10 @@ def test_the_last_effect_can_always_be_closed(tmp_path: Path) -> None:
     journal.fail(key, code="timeout_error", outcome="unknown")
     [resolution] = journal.resolve_interrupted()
     assert resolution.action == "quarantined"
-    journal.release_quarantine(key, verdict="not_performed", decided_by="jan")
+    journal.release_quarantine(
+        key, verdict="not_performed", decided_by="jan",
+        history_digest=_digest(journal, key),
+    )
     assert len(_lines(journal)) == ej.MAX_JOURNAL_LINES
     with pytest.raises(ej.JournalFull):
         journal.begin(SCOPE, "deploy", "staging", {})
@@ -213,7 +226,10 @@ def test_resolve_interrupted_records_a_merge_anomaly(tmp_path: Path) -> None:
 def test_a_recorded_merge_anomaly_can_be_released(tmp_path: Path) -> None:
     journal, key = _merge_anomaly(tmp_path)
     journal.resolve_interrupted()
-    journal.release_quarantine(key, verdict="not_performed", decided_by="jan")
+    journal.release_quarantine(
+        key, verdict="not_performed", decided_by="jan",
+        history_digest=_digest(journal, key),
+    )
     decision = journal.begin(SCOPE, "deploy", "staging", {})
     assert (decision.action, decision.attempt) == ("execute", 2)
 
@@ -228,7 +244,10 @@ def test_an_anomaly_before_any_start_can_be_recorded_and_released(tmp_path: Path
     [resolution] = journal.resolve_interrupted()
     assert resolution.action == "quarantined"
     assert _lines(journal)[-1]["attempt"] == 0
-    journal.release_quarantine(key, verdict="not_performed", decided_by="jan")
+    journal.release_quarantine(
+        key, verdict="not_performed", decided_by="jan",
+        history_digest=_digest(journal, key),
+    )
     assert journal.begin(SCOPE, "deploy", "staging", {}).attempt == 1
 
 
@@ -271,7 +290,10 @@ def _newer_attempt(tmp_path: Path, running: ej.EffectsJournal, key: str) -> byte
     other = _elsewhere(tmp_path, "other")
     other.path.write_bytes(running.path.read_bytes())
     other.resolve_interrupted()
-    other.release_quarantine(key, verdict="not_performed", decided_by="jan")
+    other.release_quarantine(
+        key, verdict="not_performed", decided_by="jan",
+        history_digest=_digest(other, key),
+    )
     assert other.begin(SCOPE, "deploy", "staging", {}).attempt == 2
     return other.path.read_bytes()
 
@@ -338,6 +360,32 @@ def test_run_effect_does_not_replay_after_a_newer_attempt_arrives(tmp_path: Path
         ej.run_effect(running, SCOPE, "deploy", "staging", {}, execute=_must_not_run)
 
 
+def test_a_rerun_is_not_decided_on_a_history_that_was_replaced(tmp_path: Path) -> None:
+    """A checkout between the decision and the restart brings the same attempt, never replayable."""
+    journal = _journal(tmp_path)
+    journal.begin(SCOPE, "pr_update", "main", {})
+    _die(journal)
+    stricter = ej.EffectsJournal(
+        tmp_path / "stricter.jsonl",
+        lock_dir=tmp_path / "stricter-locks",
+        clock=lambda: LATER,
+        registry=ej.EffectKindRegistry({"pr_update": ej.ReplayPolicy.NEVER_REPLAY}),
+    )
+    stricter.begin(SCOPE, "pr_update", "main", {})
+    resolve = journal.resolve_interrupted
+
+    def checkout_after_resolving(**kwargs: Any) -> list[ej.Resolution]:
+        resolutions = resolve(**kwargs)
+        if resolutions[0].action == "rerun":
+            journal.path.write_bytes(stricter.path.read_bytes())
+        return resolutions
+
+    journal.resolve_interrupted = checkout_after_resolving  # type: ignore[method-assign]
+    with pytest.raises(ej.EffectQuarantined) as caught:
+        ej.run_effect(journal, SCOPE, "pr_update", "main", {}, execute=_must_not_run)
+    assert caught.value.escalation.reason_code == "never_replay_interrupted"
+
+
 # ------------------------------------------------------------ an interrupted effect always resolves
 
 
@@ -363,7 +411,10 @@ def test_an_effect_that_cannot_be_rerun_for_lack_of_room_is_quarantined(
         )
     assert caught.value.escalation.reason_code == "journal_full"
     assert parked == ["journal_full"]
-    journal.release_quarantine(key, verdict="happened", decided_by="jan")
+    journal.release_quarantine(
+        key, verdict="happened", decided_by="jan",
+        history_digest=_digest(journal, key),
+    )
     assert journal.begin(SCOPE, kind, "main", {}).action == "skip"
 
 
@@ -372,7 +423,7 @@ def test_an_effect_is_rerun_when_the_next_attempt_just_fits(tmp_path: Path) -> N
     _fill(journal, ej.MAX_JOURNAL_LINES - 6)
     key = journal.begin(SCOPE, "pr_update", "main", {}).key
     _die(journal)
-    assert journal._restart(key, expected_attempts=1)
+    assert journal._restart(key, expected_history=_digest(journal, key))
     _die(journal)  # exactly 4 lines left: one more attempt and its closing lines
     ej.run_effect(journal, SCOPE, "pr_update", "main", {}, execute=lambda: {"ok": True})
     assert [line.get("attempt") for line in _lines(journal)[-4:]] == [1, 2, 3, 3]

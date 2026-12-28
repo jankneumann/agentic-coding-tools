@@ -147,6 +147,11 @@ applies, so loosening a policy in code never loosens an effect already started. 
 kind that the registry no longer knows is quarantined. `DEFAULT_REGISTRY.with_kinds({...})`
 returns an extended registry.
 
+Register a kind as `verify_then_skip` only if its target refuses or absorbs a second
+execution, as git and GitHub do for the seeded ones. The lock sees only this worktree, so a
+probe can answer `absent` while an executor in another worktree is still about to act.
+Creating a ticket through an API that accepts duplicates, for example, is `never_replay`.
+
 ## Damaged and merged journals
 
 - A torn final line (a partial last append) is skipped with a `torn_tail` warning and cut back
@@ -162,7 +167,8 @@ returns an extended registry.
   `merge_anomaly` warning), and any other illegal sequence quarantines the effect with reason
   `merge_anomaly`. The next `run_effect` or `resolve_interrupted` records that quarantine in
   the journal and calls the park hook once.
-- An operator release covers only the lines it was decided on (`history_digest`). If a merge
+- An operator release covers only the lines it was decided on (`history_digest`). If a line
+  for that effect arrives after you read the status, the release is refused. If a merge
   puts another branch's line for that effect before the release, the effect is quarantined
   again as `merge_anomaly` and needs a new verdict that takes both branches into account.
 
@@ -196,12 +202,14 @@ Operator procedure:
 2. Check the target system yourself: did the deploy run, was the comment posted, does the
    PR exist?
 3. Record the verdict:
-   `python3 skills/shared/effects_journal.py release --change-id <change-id> --key <key> --verdict happened --decided-by <name> [--result url=... --result number=42]`
-   or `--verdict not_performed`. `--key` takes the full key or the 12-character prefix in the
+   `python3 skills/shared/effects_journal.py release --change-id <change-id> --key <key> --verdict happened --decided-by <name> --history-digest <digest> [--result url=... --result number=42]`
+   or `--verdict not_performed`. `<digest>` is the effect's `history-digest` in the status you
+   decided on. `--key` takes the full key or the 12-character prefix in the
    escalation text. `happened` records `completed`, so the effect is not run again;
    `not_performed` records `failed`, so the next attempt runs it. Exit codes: `0` released,
-   `1` the effect is not quarantined, `2` a usage error or a corrupt journal.
-   The same call in code is `journal.release_quarantine(key, verdict=..., decided_by=...)`.
+   `1` the effect is not quarantined or its history changed since that status (go back to
+   step 1), `2` a usage error or a corrupt journal.
+   The same call in code is `journal.release_quarantine(key, verdict=..., decided_by=..., history_digest=...)`.
 4. Resume the run as for any other escalation.
 
 ## The supervisor's `application_journal` as an instance

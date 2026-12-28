@@ -197,7 +197,9 @@ def test_replay_budget_exhausted(tmp_path: Path) -> None:
         if decision.action == "resolve_first":
             [resolution] = journal.resolve_interrupted()
             assert resolution.action == "rerun"
-            journal._restart(decision.key, expected_attempts=attempt - 1)
+            journal._restart(
+                decision.key, expected_history=resolution.record.history_digest
+            )
         assert journal._held is not None
         os.close(journal._held[0])
         journal._held = None

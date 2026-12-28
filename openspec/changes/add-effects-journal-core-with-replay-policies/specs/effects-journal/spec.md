@@ -267,7 +267,9 @@ hook, the first time `resolve_interrupted` or `run_effect` handles it. The autop
 hook SHALL park the run through the existing `runner.py escalate` path with the escalation
 text as the reason and MUST NOT write `loop-state.json` by any other path. A quarantine
 SHALL be left only through `release_quarantine` with a verdict of `happened` or
-`not_performed` and a non-empty `decided_by`.
+`not_performed`, a non-empty `decided_by` and the `history_digest` of the effect record the
+verdict was decided on. When the effect's history in the journal no longer has that digest,
+the release SHALL be refused and nothing appended.
 
 #### Scenario: Escalation names the effect
 
@@ -324,6 +326,12 @@ SHALL be left only through `release_quarantine` with a verdict of `happened` or
 
 - **WHEN** `release_quarantine` is called with an empty `decided_by`
 - **THEN** a validation error is raised and nothing is appended
+
+#### Scenario: Release decided on an older history is refused
+
+- **WHEN** another branch's line for the effect arrives after the operator read its status and before the release
+- **THEN** `release_quarantine` raises `IllegalTransition` and nothing is appended
+- **AND** the effect stays quarantined
 
 ### Requirement: Bounded Entries Without Transcripts
 
@@ -604,7 +612,8 @@ The module SHALL provide a command line with `status` and `release` subcommands.
 SHALL be read-only, SHALL support `--json`, and SHALL exit 0 when no effect is unresolved or
 quarantined, 3 when at least one effect is unresolved, 4 when at least one effect is
 quarantined, and 2 on a usage error or a corrupt journal. `release` SHALL call
-`release_quarantine` and SHALL require `--key`, `--verdict` and `--decided-by`.
+`release_quarantine` and SHALL require `--key`, `--verdict`, `--decided-by` and
+`--history-digest`. `status` SHALL print the `history_digest` of every quarantined effect.
 
 #### Scenario: Clean journal status
 
@@ -618,7 +627,7 @@ quarantined, and 2 on a usage error or a corrupt journal. `release` SHALL call
 
 #### Scenario: Release from the command line
 
-- **WHEN** `release --key <key> --verdict not_performed --decided-by <name>` runs on a quarantined effect
+- **WHEN** `release --key <key> --verdict not_performed --decided-by <name> --history-digest <digest from status>` runs on a quarantined effect
 - **THEN** it exits 0 and a later `status` exits 0
 
 #### Scenario: Corrupt journal status

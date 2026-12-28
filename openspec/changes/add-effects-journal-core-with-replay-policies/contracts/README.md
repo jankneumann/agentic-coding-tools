@@ -56,11 +56,13 @@ roadmap items build on" maps each downstream roadmap item to the names it may re
 - exit 4: at least one quarantined effect
 - exit 2: usage error or corrupt journal (line number on stderr)
 - `--json` prints `{"effects": N, "unresolved": [...], "quarantined": [...], "warnings": [...]}`,
-  each item carrying `key`, `effect_kind`, `target`, `state`, `policy`, `attempts`, `reason_code`.
+  each item carrying `key`, `effect_kind`, `target`, `state`, `policy`, `attempts`, `reason_code`,
+  `history_digest`.
 
-`python3 skills/shared/effects_journal.py release --key KEY --verdict happened|not_performed --decided-by NAME [--result k=v ...] (--change-id ID | --journal PATH)`
+`python3 skills/shared/effects_journal.py release --key KEY --verdict happened|not_performed --decided-by NAME --history-digest DIGEST [--result k=v ...] (--change-id ID | --journal PATH)`
 
-- exit 0: released; exit 1: key not quarantined; exit 2: usage error or corrupt journal.
+- `DIGEST` is the effect's `history_digest` in the `status` output the verdict was decided on.
+- exit 0: released; exit 1: key not quarantined, or its history changed since; exit 2: usage error or corrupt journal.
 
 ## Lock keys
 

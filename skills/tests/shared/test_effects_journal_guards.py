@@ -37,7 +37,10 @@ def _lifecycle(journal: ej.EffectsJournal) -> None:
     b = journal.begin(SCOPE, "deploy", "prod", {}).key
     journal.fail(b, code="timeout_error", outcome="unknown")
     journal.resolve_interrupted()
-    journal.release_quarantine(b, verdict="not_performed", decided_by="jan")
+    journal.release_quarantine(
+        b, verdict="not_performed", decided_by="jan",
+        history_digest=journal.lookup(b).history_digest,
+    )
 
 
 # ------------------------------------------------------------ observer seam

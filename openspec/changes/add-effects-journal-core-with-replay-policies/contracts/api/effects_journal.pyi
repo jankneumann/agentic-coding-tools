@@ -97,6 +97,7 @@ class EffectRecord:
     attempts: int
     result: Mapping[str, Any] | None
     reason_code: str | None
+    history_digest: str  # names the lines the record was read from
 
 
 @dataclass(frozen=True)
@@ -211,6 +212,7 @@ class EffectsJournal:
         *,
         verdict: Literal["happened", "not_performed"],
         decided_by: str,
+        history_digest: str,  # EffectRecord.history_digest of the record decided on
         result: Mapping[str, Any] | None = None,
     ) -> None: ...
 
@@ -243,7 +245,8 @@ def run_effect(
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """CLI: status [--json] | release --key --verdict --decided-by [--result k=v ...].
+    """CLI: status [--json] | release --key --verdict --decided-by
+    --history-digest [--result k=v ...].
 
     Journal selection: --change-id <id> (resolved under openspec/changes/) or --journal <path>.
     status exit codes: 0 clean, 3 unresolved, 4 quarantined, 2 usage error or corrupt journal.

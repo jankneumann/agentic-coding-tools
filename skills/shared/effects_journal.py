@@ -642,6 +642,9 @@ class EffectRecord:
     attempts: int
     result: Mapping[str, Any] | None
     reason_code: str | None
+    # Names the lines this record was read from. A decision made on the record
+    # counts only while the journal still holds exactly those lines (D8).
+    history_digest: str
 
 
 @dataclass(frozen=True)
@@ -740,7 +743,7 @@ class _Rec:
     lines: set[bytes] = field(default_factory=set)
 
     def history_digest(self) -> str:
-        """Names the lines an operator verdict was given on; merge order does not matter."""
+        """Names the lines a decision was made on; merge order does not matter."""
         return "sha256:" + hashlib.sha256(b"\n".join(sorted(self.lines))).hexdigest()
 
     @property
@@ -760,6 +763,7 @@ class _Rec:
             attempts=self.attempts,
             result=MappingProxyType(dict(self.result)) if self.result is not None else None,
             reason_code=self.reason_code,
+            history_digest=self.history_digest(),
         )
 
 
@@ -1209,8 +1213,11 @@ class EffectsJournal:
                 )
             if event != "cancelled":  # every other closing line names its attempt
                 fields["attempt"] = rec.attempts
-            if fields.get("resolution") == "operator":
-                fields["history_digest"] = rec.history_digest()
+            if fields.get("history_digest", rec.history_digest()) != rec.history_digest():
+                raise IllegalTransition(
+                    f"{event} is not recorded for {key[:12]}: its history changed since the "
+                    "verdict was decided; read its status again and decide on that"
+                )
             return self._entry(event, rec.identity, **fields)
 
         entry = self._write(decide)
@@ -1479,6 +1486,7 @@ class EffectsJournal:
         *,
         verdict: Literal["happened", "not_performed"],
         decided_by: str,
+        history_digest: str,
         result: Mapping[str, Any] | None = None,
     ) -> None:
         """The only exit from a quarantine: a recorded human verdict (design D9).
@@ -1486,12 +1494,15 @@ class EffectsJournal:
         ``happened`` appends ``completed`` (resolution ``operator``) so a later
         ``begin`` skips; ``not_performed`` appends ``failed`` (outcome
         ``not_performed``, resolution ``operator``) so the effect may be begun
-        again. ``decided_by`` names the human and is required. The line names the
-        effect's lines the verdict covers, so it does not clear a quarantine that
-        a later merge causes.
+        again. ``decided_by`` names the human and is required. ``history_digest``
+        is the one of the record (or ``status`` report) the human looked at: the
+        verdict covers those lines only. It is refused when a merge changed them
+        before the release, and it does not clear a quarantine that a later merge
+        causes.
         """
         if not isinstance(decided_by, str) or not decided_by.strip():
             raise EntryInvalid("decided_by must name the person who decided the release")
+        _check_pattern({"history_digest": history_digest}, "history_digest", _DIGEST_RE)
         if verdict == "happened":
             self._append_event(
                 key,
@@ -1500,6 +1511,7 @@ class EffectsJournal:
                 result=result if result is not None else {},
                 resolution="operator",
                 decided_by=decided_by,
+                history_digest=history_digest,
             )
         elif verdict == "not_performed":
             if result is not None:
@@ -1512,6 +1524,7 @@ class EffectsJournal:
                 error={"code": "released_not_performed"},
                 resolution="operator",
                 decided_by=decided_by,
+                history_digest=history_digest,
             )
         else:
             raise EntryInvalid(f"verdict {verdict!r} is not happened or not_performed")
@@ -1544,11 +1557,13 @@ class EffectsJournal:
             return "quarantined", policy, "replay_budget_exhausted", None
         return "rerun", policy, None, None
 
-    def _restart(self, key: str, *, expected_attempts: int) -> bool:
+    def _restart(self, key: str, *, expected_history: str) -> bool:
         """Append ``started`` attempt n+1 for an effect resolved as ``rerun``.
 
         Takes and keeps the effect lock. Returns False, appending nothing, when
-        the lock is held or the effect moved since it was resolved.
+        the lock is held or the effect's history is not ``expected_history``, the
+        one ``rerun`` was decided on: a checkout can bring in an attempt with the
+        same number that must not be repeated.
         """
         if self._held is not None:
             return False
@@ -1558,7 +1573,11 @@ class EffectsJournal:
 
         def decide(fold: _Fold) -> Mapping[str, Any]:
             rec = fold.records.get(key)
-            if rec is None or rec.state not in _UNRESOLVED or rec.attempts != expected_attempts:
+            if (
+                rec is None
+                or rec.state not in _UNRESOLVED
+                or rec.history_digest() != expected_history
+            ):
                 raise _StateChanged
             policy = max(rec.started_policy or ReplayPolicy.NEVER_REPLAY,
                          self.registry.policy_for(rec.identity["effect_kind"]))
@@ -1698,7 +1717,9 @@ def run_effect(
                 raise EffectQuarantined(resolution.escalation, resolution.warnings)
             if resolution.action == "in_flight":
                 raise EffectInFlight(f"effect {decision.key[:12]} is held by a live process")
-            if not journal._restart(decision.key, expected_attempts=resolution.record.attempts):
+            if not journal._restart(
+                decision.key, expected_history=resolution.record.history_digest
+            ):
                 continue
         return _execute(journal, decision.key, execute)
     raise EffectInFlight(f"effect {decision.key[:12]} kept changing state; try again")
@@ -1741,6 +1762,7 @@ def _cli_item(record: EffectRecord) -> dict[str, Any]:
         "policy": record.policy.wire if record.policy is not None else None,
         "attempts": record.attempts,
         "reason_code": record.reason_code,
+        "history_digest": record.history_digest,
     }
 
 
@@ -1771,6 +1793,8 @@ def _cli_status(journal: EffectsJournal, as_json: bool) -> int:
                     f"  {label:<11} {item['effect_kind']} on {item['target']}  "
                     f"key={item['key']}  attempts={item['attempts']}{reason}"
                 )
+                if label == "quarantined":
+                    print(f"              history-digest={item['history_digest']}")
         for warning in warnings:
             print(f"  warning: {warning}")
     if quarantined:
@@ -1819,10 +1843,14 @@ def _cli_release(journal: EffectsJournal, args: argparse.Namespace) -> int:
         return 1
     try:
         journal.release_quarantine(
-            key, verdict=args.verdict, decided_by=args.decided_by, result=result
+            key,
+            verdict=args.verdict,
+            decided_by=args.decided_by,
+            history_digest=args.history_digest,
+            result=result,
         )
-    except IllegalTransition as exc:  # moved between the check and the append
-        print(f"effect {key[:12]} is not quarantined: {exc}", file=sys.stderr)
+    except IllegalTransition as exc:  # not the history the operator looked at
+        print(str(exc), file=sys.stderr)
         return 1
     released = journal.lookup(key)
     assert released is not None
@@ -1854,11 +1882,15 @@ def _cli_parser() -> argparse.ArgumentParser:
 
     release = commands.add_parser(
         "release",
-        help="record a human verdict on a quarantined effect; exit 0 released, 1 not quarantined",
+        help="record a human verdict on a quarantined effect; exit 0 released, "
+        "1 not quarantined or changed since status",
     )
     release.add_argument("--key", required=True, help="full key, or the 12-character prefix")
     release.add_argument("--verdict", required=True, choices=("happened", "not_performed"))
     release.add_argument("--decided-by", required=True, help="the person who decided")
+    release.add_argument(
+        "--history-digest", required=True, help="the effect's digest in the status you decided on"
+    )
     release.add_argument(
         "--result",
         action="append",
@@ -1870,12 +1902,14 @@ def _cli_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """CLI: ``status [--json]`` | ``release --key --verdict --decided-by [--result k=v ...]``.
+    """CLI: ``status [--json]`` |
+    ``release --key --verdict --decided-by --history-digest [--result k=v ...]``.
 
     Journal selection: ``--change-id <id>`` (resolved under ``openspec/changes/``,
     relative to the working directory) or ``--journal <path>``. ``status`` exits
     0 clean, 3 unresolved, 4 quarantined, 2 on a usage error or corrupt journal;
-    ``release`` exits 0 released, 1 not quarantined, 2 usage error or corrupt journal.
+    ``release`` exits 0 released, 1 not quarantined or changed since the status it
+    was decided on, 2 usage error or corrupt journal.
     """
     try:
         args = _cli_parser().parse_args(argv)
