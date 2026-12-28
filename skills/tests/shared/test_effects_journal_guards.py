@@ -12,6 +12,7 @@ import inspect
 import json
 import os
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
@@ -94,6 +95,42 @@ def test_observer_failure_is_reported_on_resolutions(tmp_path: Path) -> None:
     [resolution] = journal.resolve_interrupted()
     assert resolution.action == "quarantined"
     assert any(w.startswith("observer_failed") for w in resolution.warnings)
+
+
+def test_observer_failure_is_reported_on_a_verified_resolution(tmp_path: Path) -> None:
+    def broken(line: object) -> None:
+        raise RuntimeError("observer down")
+
+    journal = ej.EffectsJournal(tmp_path / "e.jsonl", lock_dir=tmp_path / "l", on_append=broken)
+    key = journal.begin(SCOPE, "pr_create", "t", {}).key
+    journal._release_effect_lock(key)
+    [resolution] = journal.resolve_interrupted(
+        probes={"pr_create": lambda _record: ej.ProbeResult.present({"number": 1})}
+    )
+    assert resolution.action == "completed"
+    assert any(w.startswith("observer_failed") for w in resolution.warnings)
+
+
+def test_observer_cannot_write_to_the_journal(tmp_path: Path) -> None:
+    """A failed effect must not be turned into a completed one from the observer."""
+    states: list[str] = []
+
+    def meddling(line: Mapping[str, object]) -> None:
+        states.append(journal.lookup(str(line["key"])).state)
+        if line["event"] == "failed":
+            journal.complete(str(line["key"]), {"ok": True})
+
+    def execute() -> dict[str, object]:
+        raise OSError("connection lost")
+
+    journal = ej.EffectsJournal(tmp_path / "e.jsonl", lock_dir=tmp_path / "l", on_append=meddling)
+    with pytest.raises(OSError):
+        ej.run_effect(journal, SCOPE, "deploy", "t", {}, execute=execute)
+
+    assert states == ["started", "indeterminate"]
+    [record] = journal.effects()
+    assert record.state == "indeterminate"
+    assert any("may not write" in w for w in journal.warnings())
 
 
 def test_observer_runs_after_durability(tmp_path: Path) -> None:

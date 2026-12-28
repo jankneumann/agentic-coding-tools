@@ -136,3 +136,111 @@ def test_merge_anomaly_quarantine_can_be_released(journal: ej.EffectsJournal) ->
 
     assert journal.lookup(key).state == "completed"
     assert journal.blocking_escalations() == []
+
+
+# ------------------------------------------------------------ releases and merges
+
+
+def _merged_from(tmp_path: Path, *branches: ej.EffectsJournal) -> ej.EffectsJournal:
+    """The branches' lines one after another, as ``merge=union`` leaves them."""
+    merged = ej.EffectsJournal(tmp_path / "merged.jsonl", lock_dir=tmp_path / "locks")
+    merged.path.write_bytes(b"".join(branch.path.read_bytes() for branch in branches))
+    return merged
+
+
+def _branch(tmp_path: Path, name: str, day: int) -> ej.EffectsJournal:
+    return ej.EffectsJournal(
+        tmp_path / f"{name}.jsonl",
+        lock_dir=tmp_path / "locks" / name,
+        clock=lambda: f"2026-12-{day:02d}T12:00:00Z",
+    )
+
+
+def _interrupted(journal: ej.EffectsJournal) -> str:
+    key = journal.begin(SCOPE, "deploy", "staging", {}).key
+    os.close(journal._held[0])
+    journal._held = None
+    return key
+
+
+@pytest.mark.parametrize("verdict", ["happened", "not_performed"])
+def test_a_verdict_does_not_cover_an_attempt_merged_in_before_it(
+    tmp_path: Path, verdict: str
+) -> None:
+    ours, theirs = _branch(tmp_path, "ours", 1), _branch(tmp_path, "theirs", 2)
+    _interrupted(theirs)
+    key = _quarantine(ours)
+    ours.release_quarantine(key, verdict=verdict, decided_by="jan")  # type: ignore[arg-type]
+
+    merged = _merged_from(tmp_path, theirs, ours)
+
+    record = merged.lookup(key)
+    assert (record.state, record.reason_code) == ("quarantined", "merge_anomaly")
+    assert merged.begin(SCOPE, "deploy", "staging", {}).action == "blocked"
+
+
+def test_a_verdict_on_a_merge_anomaly_does_not_cover_a_later_one(tmp_path: Path) -> None:
+    """The recorded quarantine has the same reason code, but not the same history."""
+    first, second, third = (
+        _branch(tmp_path, name, day) for day, name in enumerate(("a", "b", "c"), start=1)
+    )
+    for branch in (first, second, third):
+        key = _interrupted(branch)
+    first.path.write_bytes(first.path.read_bytes() + second.path.read_bytes())
+    [recorded] = first.resolve_interrupted()
+    assert recorded.escalation.reason_code == "merge_anomaly"
+    first.release_quarantine(key, verdict="not_performed", decided_by="jan")
+    assert first.lookup(key).state == "failed"
+
+    merged = _merged_from(tmp_path, third, first)
+
+    assert merged.lookup(key).state == "quarantined"
+
+
+def test_a_voided_verdict_parks_again_and_can_be_decided_again(tmp_path: Path) -> None:
+    ours, theirs = _branch(tmp_path, "ours", 1), _branch(tmp_path, "theirs", 2)
+    _interrupted(theirs)
+    key = _quarantine(ours)
+    ours.release_quarantine(key, verdict="not_performed", decided_by="jan")
+    merged = _merged_from(tmp_path, theirs, ours)
+
+    parked: list[str] = []
+    for _ in range(2):
+        with pytest.raises(ej.EffectQuarantined):
+            ej.run_effect(
+                merged, SCOPE, "deploy", "staging", {},
+                execute=lambda: pytest.fail("must not run"),
+                park=lambda escalation: parked.append(escalation.reason_code),
+            )
+    assert parked == ["merge_anomaly"]
+
+    merged.release_quarantine(key, verdict="not_performed", decided_by="jan")
+    assert merged.begin(SCOPE, "deploy", "staging", {}).action == "execute"
+
+
+def test_a_verdict_voided_after_its_recorded_quarantine_parks_again(tmp_path: Path) -> None:
+    """The other branch's line lands between the quarantine and its release."""
+    ours, theirs = _branch(tmp_path, "ours", 1), _branch(tmp_path, "theirs", 2)
+    _interrupted(theirs)
+    key = _quarantine(ours)
+    ours.release_quarantine(key, verdict="not_performed", decided_by="jan")
+    lines = ours.path.read_bytes().splitlines(keepends=True)
+    lines.insert(2, theirs.path.read_bytes())
+    ours.path.write_bytes(b"".join(lines))
+
+    [resolution] = ours.resolve_interrupted(keys=[key])
+
+    assert resolution.escalation.reason_code == "merge_anomaly"
+    assert ours.lookup(key).state == "quarantined"
+
+
+def test_a_verdict_survives_a_merge_that_did_not_touch_its_effect(tmp_path: Path) -> None:
+    ours, theirs = _branch(tmp_path, "ours", 1), _branch(tmp_path, "theirs", 2)
+    theirs.begin(SCOPE, "deploy", "production", {})
+    key = _quarantine(ours)
+    ours.release_quarantine(key, verdict="not_performed", decided_by="jan")
+
+    merged = _merged_from(tmp_path, theirs, ours)
+
+    assert merged.lookup(key).state == "failed"
+    assert merged.warnings() == []

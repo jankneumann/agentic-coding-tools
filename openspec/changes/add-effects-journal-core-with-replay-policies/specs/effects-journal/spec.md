@@ -382,7 +382,7 @@ coordination bridge. The module SHALL accept an optional `on_append` observer th
 invoked after each line is durable. An observer failure MUST NOT fail the journal operation
 and SHALL be reported as a warning on the operation's result. The module MUST NOT contain
 any path that writes data received from an observer or from the coordinator into the
-journal.
+journal, and SHALL refuse a journal write that an observer makes while it is being notified.
 
 #### Scenario: Journal works with no coordinator
 
@@ -392,7 +392,13 @@ journal.
 #### Scenario: Observer failure does not fail the append
 
 - **WHEN** the `on_append` observer raises for every line
-- **THEN** `begin` and `complete` still succeed and each result carries an `observer_failed` warning
+- **THEN** `begin`, `complete` and `resolve_interrupted` still succeed
+- **AND** each `Decision` and `Resolution` carries an `observer_failed` warning, and `warnings()` lists every one, including those of calls that return nothing
+
+#### Scenario: Observer cannot write to the journal
+
+- **WHEN** the observer calls `complete` for the effect whose `failed` event it is being notified of
+- **THEN** nothing is appended, the effect stays `indeterminate` and an `observer_failed` warning is reported
 
 #### Scenario: Observer runs after durability
 
@@ -406,10 +412,11 @@ journal.
 
 ### Requirement: Corruption and Merge Handling
 
-The system SHALL tolerate a torn final line (unparsable and without a trailing newline) by
-skipping it and reporting a `torn_tail` warning. The next append SHALL first cut the file
-back to the end of the last complete line, under the append lock, so the fragment never
-becomes an interior line.
+The system SHALL tolerate a torn final line (unparsable, shorter than 4096 bytes and without
+a trailing newline) by skipping it and reporting a `torn_tail` warning. The next append SHALL
+first cut the file back to the end of the last complete line, under the append lock, so the
+fragment never becomes an interior line. A final line that lacks only its newline SHALL be
+validated and folded like any other line, and the next append SHALL add the newline first.
 Any other invalid line (unparsable JSON, schema violation, more than 4096 bytes with its
 newline, or a key that does not match the line's identity fields) MUST raise `JournalCorrupt` naming the line number, MUST refuse all
 writes, and MUST NOT be repaired from any other artifact. The repository SHALL declare
@@ -419,7 +426,11 @@ for a key SHALL resolve that key to `quarantined` with reason code `merge_anomal
 `completed`, `failed` or `quarantined` event whose attempt is not the key's current attempt
 SHALL count as illegal unless the key is already `completed`. A `failed` event with outcome
 `not_performed` that is not an operator release SHALL count as illegal after a `failed` event
-with outcome `unknown` for the same attempt. The writer MUST NOT append a line identical to
+with outcome `unknown` for the same attempt. An operator release SHALL record in
+`history_digest` the SHA-256 of the key's distinct earlier lines, sorted and joined by
+newlines, and SHALL count as illegal when the key's lines before it in the journal give a
+different digest, unless the key is already `completed`. A quarantine that an illegal
+operator release causes SHALL be recorded and parked like a new one. The writer MUST NOT append a line identical to
 one already in the journal.
 
 #### Scenario: Torn tail is skipped
@@ -428,6 +439,17 @@ one already in the journal.
 - **THEN** reads succeed with a `torn_tail` warning
 - **AND** the next append removes the fragment before writing
 - **AND** a read after that append parses every line without `JournalCorrupt`
+
+#### Scenario: Complete final line without a newline is kept
+
+- **WHEN** the journal's last line is a valid `started` event for a `never_replay` effect and only its newline is missing
+- **THEN** the effect's state is `started` and no `torn_tail` warning is reported
+- **AND** the next append adds the newline before its own line
+
+#### Scenario: Parsable but invalid final line fails closed
+
+- **WHEN** the journal's last line is `{}` with no newline
+- **THEN** every read and write raises `JournalCorrupt` naming that line
 
 #### Scenario: Invalid interior line fails closed
 
@@ -465,6 +487,13 @@ one already in the journal.
 
 - **WHEN** a merge places `failed` events with outcomes `unknown` and `not_performed` for the same attempt in either order
 - **THEN** the key's state is `quarantined` with reason code `merge_anomaly`
+
+#### Scenario: Operator release does not cover an attempt it never saw
+
+- **WHEN** an operator releases an effect as `not_performed` on one branch, and a merge places another branch's `started` event for the same key before that release
+- **THEN** the key's state is `quarantined` with reason code `merge_anomaly` and `begin` returns `blocked`
+- **AND** the next `run_effect` records that quarantine and calls the park hook once
+- **AND** an operator can release it again
 
 #### Scenario: Repeated request at the same instant is kept
 

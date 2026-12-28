@@ -323,3 +323,10 @@ def test_module_runs_as_a_script_without_skills_on_the_path(repo: Path) -> None:
     )
     assert status.returncode == 4, status.stderr
     assert len(json.loads(status.stdout)["quarantined"]) == 1
+
+
+def test_result_values_keep_leading_zeros() -> None:
+    pairs = ["run=007", "zero=0", "delta=-3", "count=42", "minus_zero=-0"]
+    assert ej._cli_result(pairs) == {
+        "run": "007", "zero": 0, "delta": -3, "count": 42, "minus_zero": "-0"
+    }

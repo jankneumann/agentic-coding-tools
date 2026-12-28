@@ -15,5 +15,6 @@
   "error": {
     "code": "released_not_performed"
   },
-  "attempt": 1
+  "attempt": 1,
+  "history_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 }

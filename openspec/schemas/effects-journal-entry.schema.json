@@ -71,7 +71,12 @@
         "operator_cancelled"
       ]
     },
-    "decided_by": {"type": "string", "minLength": 1, "maxLength": 128, "pattern": "^(?!.*://[^/\\s@]*@)[^\\r\\n]*$"}
+    "decided_by": {"type": "string", "minLength": 1, "maxLength": 128, "pattern": "^(?!.*://[^/\\s@]*@)[^\\r\\n]*$"},
+    "history_digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "description": "On an operator release: sha256 over the effect's distinct earlier lines, sorted and joined by newlines. The release counts only while exactly these lines precede it."
+    }
   },
   "allOf": [
     {
@@ -145,8 +150,8 @@
         "properties": {"resolution": {"const": "operator"}},
         "required": ["resolution"]
       },
-      "then": {"required": ["decided_by"]},
-      "else": {"properties": {"decided_by": false}}
+      "then": {"required": ["decided_by", "history_digest"]},
+      "else": {"properties": {"decided_by": false, "history_digest": false}}
     },
     {
       "if": {"properties": {"event": {"const": "failed"}}, "required": ["event"]},

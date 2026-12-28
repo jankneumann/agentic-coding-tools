@@ -12,5 +12,6 @@
   "resolution": "operator",
   "result": {},
   "decided_by": "jan\nroot",
-  "attempt": 1
+  "attempt": 1,
+  "history_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 }

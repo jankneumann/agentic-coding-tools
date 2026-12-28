@@ -115,9 +115,12 @@ Implemented the effects journal (skills/shared/effects_journal.py, standard libr
 6. **An interrupted effect with no room for another attempt is quarantined** `architectural: effects-journal` — `rerun` needs a new reservation. Without it `run_effect` raised `JournalFull` forever and the operator could not release an effect that was still `started`. The new reason code is `journal_full`.
 7. **Disagreeing outcomes of one attempt are a merge anomaly** `architectural: effects-journal` — `failed(not_performed)` merged in after `failed(unknown)` allowed a `never_replay` effect to run again.
 8. **Paths are absolute from construction** `architectural: effects-journal` — After a `chdir`, a relative path pointed at another file while the lock still named the first one.
+9. **An operator release names the history it was decided on** `architectural: effects-journal` — A merge could put another branch's `started` before a release, and the release then cleared an anomaly the operator had never seen. Requiring a recorded quarantine was rejected: with a third branch, an older recorded `merge_anomaly` passes that check.
+10. **A complete last line without its newline counts** `architectural: effects-journal` — It was dropped as torn, which could forget a `started` line and run a `never_replay` effect again.
+11. **An observer cannot write to the journal** `architectural: effects-journal` — It runs while the effect lock is held, so it could complete the effect whose failure it was being told about.
 
 ### Trade-offs
-- Accepted making `attempt` required in schema version 1 over a version bump because no journal had been written yet.
+- Accepted making `attempt` and `history_digest` required in schema version 1 over a version bump because no journal had been written yet.
 
 ### Context
-The first three findings and the park-once gap came from the Codex and Grok reviews of 588bd559, and each was reproduced with a failing test in `skills/tests/shared/test_effects_journal_safety.py` or `skills/tests/autopilot/test_effects_park.py` before the fix. Decisions 6 to 8 came from the second round, on 0b25136a, and were reproduced the same way.
+The first three findings and the park-once gap came from the Codex and Grok reviews of 588bd559, and each was reproduced with a failing test in `skills/tests/shared/test_effects_journal_safety.py` or `skills/tests/autopilot/test_effects_park.py` before the fix. Decisions 6 to 8 came from the second round, on 0b25136a, and were reproduced the same way. Decisions 9 to 11 came from the review of 249c27e3 (Codex requested changes, Grok approved with suggestions) and have failing-first or regression tests in `test_effects_journal_release.py`, `test_effects_journal_storage.py` and `test_effects_journal_guards.py`.

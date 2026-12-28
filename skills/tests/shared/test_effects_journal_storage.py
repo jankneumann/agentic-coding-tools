@@ -309,3 +309,54 @@ def test_a_line_over_the_byte_limit_is_corrupt(tmp_path: Path) -> None:
     with pytest.raises(ej.JournalCorrupt, match="4096") as excinfo:
         journal.lookup(key)
     assert excinfo.value.line_number == len(lines)
+
+
+# ------------------------------------------------------------ last line without a newline
+
+
+def test_a_complete_last_line_without_its_newline_is_kept(tmp_path: Path) -> None:
+    """Dropping it would forget that the effect was started, and run it again."""
+    journal = _journal(tmp_path)
+    ident = _identity(kind="deploy")
+    line = _line("started", ident, policy="never_replay", attempt=1)
+    journal.path.write_bytes(line[:-1])
+
+    assert journal.lookup(ident["key"]).state == "started"
+    assert journal.warnings() == []
+
+    _append(journal, _started(_identity("b")))
+    assert journal.path.read_bytes() == line + _started(_identity("b"))
+
+
+@pytest.mark.parametrize("tail", [b"{}", b"[1]", b"7", b"x" * ej.MAX_LINE_BYTES])
+def test_a_last_line_no_torn_append_can_leave_is_corrupt(tmp_path: Path, tail: bytes) -> None:
+    journal = _journal(tmp_path)
+    data = _started(_identity("a")) + tail
+    journal.path.write_bytes(data)
+    with pytest.raises(ej.JournalCorrupt) as excinfo:
+        journal.effects()
+    assert excinfo.value.line_number == 2
+    with pytest.raises(ej.JournalCorrupt):
+        _append(journal, _started(_identity("b")))
+    assert journal.path.read_bytes() == data
+
+
+def test_every_truncation_of_a_line_is_a_torn_tail(tmp_path: Path) -> None:
+    journal = _journal(tmp_path)
+    line = _started()
+    for length in range(1, len(line) - 1):
+        journal.path.write_bytes(line[:length])
+        assert journal.effects() == []
+        assert [w.split(":")[0] for w in journal.warnings()] == ["torn_tail"]
+
+
+@pytest.mark.parametrize("suffix", [".append.lock", ".lock"])
+def test_a_symlinked_lock_file_is_refused(tmp_path: Path, suffix: str) -> None:
+    journal = _journal(tmp_path)
+    lock = journal._lock_path(suffix)
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    elsewhere = tmp_path / "elsewhere"
+    lock.symlink_to(elsewhere)
+    with pytest.raises(OSError):
+        journal.begin(SCOPE, "pr_create", "t", {})
+    assert not elsewhere.exists()

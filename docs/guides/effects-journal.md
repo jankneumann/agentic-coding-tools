@@ -85,7 +85,8 @@ result = run_effect(
   `effects_for_scope`, `unresolved`, `blocking_escalations`, `warnings`.
 - `on_append` (constructor argument) receives a copy of each line after it is durable. Its
   failures become `observer_failed` warnings and never fail the journal operation. This is
-  the seam for a later coordinator projection; nothing an observer returns is written back.
+  the seam for a later coordinator projection; nothing an observer returns is written back,
+  and an observer that writes to the journal is refused.
 
 The signature-level contract is `contracts/api/effects_journal.pyi` in the change that added
 the module. After that change, the surface is additive-only.
@@ -145,7 +146,8 @@ returns an extended registry.
 
 - A torn final line (a partial last append) is skipped with a `torn_tail` warning and cut back
   on the next write. This is safe: a torn `started` means the effect had not begun, and a torn
-  terminal event leaves the effect `started`, which is resolved by policy.
+  terminal event leaves the effect `started`, which is resolved by policy. A last line that
+  lacks only its newline is not torn: it counts, and the next write adds the newline.
 - Any other invalid line, a line over 4096 bytes, or a line whose key does not match its
   identity fields, raises `JournalCorrupt` naming the line number, and every write is refused.
   The journal is never repaired from loop state, git history or the coordinator; a human fixes
@@ -155,6 +157,9 @@ returns an extended registry.
   `merge_anomaly` warning), and any other illegal sequence quarantines the effect with reason
   `merge_anomaly`. The next `run_effect` or `resolve_interrupted` records that quarantine in
   the journal and calls the park hook once.
+- An operator release covers only the lines it was decided on (`history_digest`). If a merge
+  puts another branch's line for that effect before the release, the effect is quarantined
+  again as `merge_anomaly` and needs a new verdict that takes both branches into account.
 
 ## When an effect is quarantined
 

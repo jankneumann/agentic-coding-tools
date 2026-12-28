@@ -76,6 +76,8 @@ MAX_LINE_BYTES = 4096
 MAX_JOURNAL_LINES = 2000
 DEFAULT_REPLAY_BUDGET = 3
 JOURNAL_FILENAME = "effects.jsonl"
+# The lock directory can be a shared temporary directory: never follow a link there.
+_LOCK_FLAGS = os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW
 
 EffectState = Literal[
     "requested",
@@ -144,6 +146,7 @@ _OPTIONAL_FIELDS = (
     "error",
     "reason_code",
     "decided_by",
+    "history_digest",
 )
 # Per event: (required optional-fields, allowed optional-fields). Mirrors the
 # schema's allOf branches (design D11).
@@ -152,11 +155,13 @@ _EVENT_FIELDS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
     "started": (frozenset({"policy", "attempt"}), frozenset({"policy", "attempt"})),
     "completed": (
         frozenset({"attempt", "result", "resolution"}),
-        frozenset({"attempt", "result", "resolution", "decided_by"}),
+        frozenset({"attempt", "result", "resolution", "decided_by", "history_digest"}),
     ),
     "failed": (
         frozenset({"attempt", "outcome", "error"}),
-        frozenset({"attempt", "outcome", "error", "resolution", "decided_by"}),
+        frozenset(
+            {"attempt", "outcome", "error", "resolution", "decided_by", "history_digest"}
+        ),
     ),
     "cancelled": (frozenset({"reason_code"}), frozenset({"reason_code"})),
     "quarantined": (
@@ -545,10 +550,13 @@ def _validate_entry(entry: Any) -> None:
         _check_error(entry["error"])
 
     operator = entry.get("resolution") == "operator"
-    if operator and "decided_by" not in entry:
-        raise EntryInvalid("an operator resolution requires decided_by")
-    if not operator and "decided_by" in entry:
-        raise EntryInvalid("decided_by is allowed only with resolution operator")
+    for name in ("decided_by", "history_digest"):
+        if operator and name not in entry:
+            raise EntryInvalid(f"an operator resolution requires {name}")
+        if not operator and name in entry:
+            raise EntryInvalid(f"{name} is allowed only with resolution operator")
+    if operator:
+        _check_pattern(entry, "history_digest", _DIGEST_RE)
     if "decided_by" in entry:
         decided_by = entry["decided_by"]
         if not isinstance(decided_by, str):
@@ -728,6 +736,12 @@ class _Rec:
     # False while a quarantine exists only in the fold (a merge anomaly with no
     # ``quarantined`` line of its own yet).
     quarantine_recorded: bool = False
+    # This key's distinct lines so far, without their newline.
+    lines: set[bytes] = field(default_factory=set)
+
+    def history_digest(self) -> str:
+        """Names the lines an operator verdict was given on; merge order does not matter."""
+        return "sha256:" + hashlib.sha256(b"\n".join(sorted(self.lines))).hexdigest()
 
     @property
     def anomaly_unrecorded(self) -> bool:
@@ -756,6 +770,8 @@ class _Fold:
     line_count: int = 0
     good_end: int = 0
     torn: bool = False
+    # The last line is complete except for its newline.
+    unterminated: bool = False
     # The distinct complete lines, without their newline.
     raw_lines: set[bytes] = field(default_factory=set)
 
@@ -764,7 +780,9 @@ def _next_state(rec: _Rec, entry: Mapping[str, Any]) -> str | None:
     """The state ``entry`` moves a key to, or None when the move is illegal (D1).
 
     Every line that closes an attempt names it. A line merged in from an older
-    attempt therefore never decides the outcome of a newer one (D8).
+    attempt therefore never decides the outcome of a newer one (D8). An operator
+    release also names the history it was decided on: a line merged in before it
+    is one the operator never saw.
     """
     event = entry["event"]
     state = rec.state
@@ -781,7 +799,8 @@ def _next_state(rec: _Rec, entry: Mapping[str, Any]) -> str | None:
         records_anomaly = rec.anomaly_unrecorded and entry["reason_code"] == "merge_anomaly"
         return "quarantined" if state in _UNRESOLVED or records_anomaly else None
     if entry.get("resolution") == "operator":
-        return event if state == "quarantined" else None
+        decided_here = entry["history_digest"] == rec.history_digest()
+        return event if state == "quarantined" and decided_here else None
     if state not in _UNRESOLVED:
         return None
     if event == "failed":
@@ -813,12 +832,34 @@ def _apply(rec: _Rec, entry: Mapping[str, Any], new_state: str) -> None:
         rec.reason_code = None
 
 
+def _is_torn(tail: bytes) -> bool:
+    """Whether a last line without a newline is a partial append (D7).
+
+    A cut-off JSON object never parses, and the writer never starts a line over
+    the byte limit. Anything else is a whole line and is checked like one:
+    skipping it could forget that an effect was started.
+    """
+    if len(tail) >= MAX_LINE_BYTES:
+        return False
+    try:
+        json.loads(tail)
+    except ValueError:
+        return True
+    return False
+
+
 def _fold_bytes(data: bytes) -> _Fold:
     """Fold a journal's bytes into per-key records (D1, D7, D8)."""
     fold = _Fold()
     lines = data.split(b"\n")
     tail = lines.pop()
     fold.good_end = len(data) - len(tail)
+    if tail:
+        if _is_torn(tail):
+            fold.torn = True
+        else:
+            fold.unterminated = True
+            lines.append(tail)
     fold.line_count = len(lines)
     for number, raw in enumerate(lines, start=1):
         if len(raw) + 1 > MAX_LINE_BYTES:
@@ -848,19 +889,21 @@ def _fold_bytes(data: bytes) -> _Fold:
             )
             continue
         new_state = _next_state(rec, entry)
+        rec.lines.add(raw)
         if new_state is None:
             fold.warnings.append(
                 f"merge_anomaly: line {number}: {entry['event']} is illegal after "
                 f"{rec.state or 'nothing'} (attempt {rec.attempts}) for {key[:12]}; quarantined"
             )
-            if rec.state != "quarantined":
+            if rec.state != "quarantined" or entry.get("resolution") == "operator":
+                # A refused verdict reopens the quarantine, so it is recorded
+                # and parked again.
                 rec.quarantine_recorded = False
             rec.state = "quarantined"
             rec.reason_code = "merge_anomaly"
             continue
         _apply(rec, entry, new_state)
-    if tail:
-        fold.torn = True
+    if fold.torn:
         fold.warnings.append(
             f"torn_tail: line {fold.line_count + 1} is incomplete and was skipped"
         )
@@ -981,6 +1024,7 @@ class EffectsJournal:
         # the effect's terminal event (design D4).
         self._held: tuple[int, str] | None = None
         self._on_append = on_append
+        self._notifying = False
         # ``observer_failed`` warnings of this instance's writes (design D12).
         self._op_warnings: list[str] = []
 
@@ -1004,7 +1048,7 @@ class EffectsJournal:
 
     @contextlib.contextmanager
     def _append_lock(self) -> Iterator[None]:
-        fd = os.open(self._lock_path(".append.lock"), os.O_RDWR | os.O_CREAT, 0o644)
+        fd = os.open(self._lock_path(".append.lock"), _LOCK_FLAGS, 0o644)
         try:
             fcntl.flock(fd, fcntl.LOCK_EX)
             yield
@@ -1018,8 +1062,11 @@ class EffectsJournal:
 
         ``decide`` raises to refuse (nothing is appended) or returns None for a
         no-op. A torn tail is cut back to the last complete line before the
-        append, so the new line starts on a fresh line.
+        append, and a missing last newline is added, so the new line starts on a
+        fresh line. The observer may read the journal but not write to it.
         """
+        if self._notifying:
+            raise IllegalTransition("an on_append observer may not write to the journal")
         with self._append_lock():
             fold = self._fold()
             entry = decide(fold)
@@ -1041,7 +1088,7 @@ class EffectsJournal:
             try:
                 if fold.torn:
                     os.ftruncate(fd, fold.good_end)
-                view = memoryview(line)
+                view = memoryview(b"\n" + line if fold.unterminated else line)
                 while view:
                     written = os.write(fd, view)
                     view = view[written:]
@@ -1066,14 +1113,17 @@ class EffectsJournal:
         """
         if self._on_append is None:
             return
+        self._notifying = True
         try:
             self._on_append(json.loads(line))
         except Exception as exc:
             self._op_warnings.append(f"observer_failed: {type(exc).__name__}: {exc}")
+        finally:
+            self._notifying = False
 
     def _try_effect_lock(self) -> int | None:
         """Take the journal-wide effect lock without blocking; None when it is held."""
-        fd = os.open(self._lock_path(".lock"), os.O_RDWR | os.O_CREAT, 0o644)
+        fd = os.open(self._lock_path(".lock"), _LOCK_FLAGS, 0o644)
         try:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
@@ -1127,6 +1177,8 @@ class EffectsJournal:
                 )
             if event != "cancelled":  # every other closing line names its attempt
                 fields["attempt"] = rec.attempts
+            if fields.get("resolution") == "operator":
+                fields["history_digest"] = rec.history_digest()
             return self._entry(event, rec.identity, **fields)
 
         entry = self._write(decide)
@@ -1356,6 +1408,7 @@ class EffectsJournal:
             if rec.state not in _UNRESOLVED:
                 return Resolution("in_flight", rec.freeze(), None, ())
             action, policy, reason, result = self._decide(rec, probes)
+            seen = len(self._op_warnings)
             if action == "completed":
                 try:
                     self._append_event(
@@ -1364,7 +1417,8 @@ class EffectsJournal:
                 except EntryInvalid:
                     action, reason = "quarantined", "probe_unknown"
                 else:
-                    return Resolution("completed", self._fold().records[key].freeze(), None, ())
+                    record = self._fold().records[key].freeze()
+                    return Resolution("completed", record, None, tuple(self._op_warnings[seen:]))
             if action == "rerun":
                 fold = self._fold()
                 needed = _opening_lines_needed(fold, "started", key)
@@ -1374,7 +1428,6 @@ class EffectsJournal:
                 # again, and only a quarantine can be released.
                 reason = "journal_full"
             assert reason is not None
-            seen = len(self._op_warnings)
             self._append_event(
                 key, "quarantined", _UNRESOLVED, reason_code=reason, policy=policy.wire
             )
@@ -1395,7 +1448,9 @@ class EffectsJournal:
         ``happened`` appends ``completed`` (resolution ``operator``) so a later
         ``begin`` skips; ``not_performed`` appends ``failed`` (outcome
         ``not_performed``, resolution ``operator``) so the effect may be begun
-        again. ``decided_by`` names the human and is required.
+        again. ``decided_by`` names the human and is required. The line names the
+        effect's lines the verdict covers, so it does not clear a quarantine that
+        a later merge causes.
         """
         if not isinstance(decided_by, str) or not decided_by.strip():
             raise EntryInvalid("decided_by must name the person who decided the release")
@@ -1694,7 +1749,8 @@ def _cli_result(pairs: list[str] | None) -> dict[str, Any] | None:
         name, sep, value = pair.partition("=")
         if not sep or not _RESULT_KEY_RE.fullmatch(name):
             raise _UsageError(f"--result {pair!r} is not key=value with a lower_snake_case key")
-        result[name] = int(value) if re.fullmatch(r"-?[0-9]{1,15}", value) else value
+        # A leading zero is part of an identifier, not of a number.
+        result[name] = int(value) if re.fullmatch(r"0|-?[1-9][0-9]{0,14}", value) else value
     return result
 
 

@@ -189,7 +189,8 @@ quarantines. A replay budget (default 3 `started` events per key) quarantines a
 ### D7: Corruption rules: torn tail is safe to skip, everything else fails closed
 
 Each append is one `os.write` on an `O_APPEND` descriptor followed by `fsync` (and a
-directory `fsync` on creation). A torn final line can then only be a partial last append:
+directory `fsync` on creation). A final line that does not parse can then only be a partial
+last append:
 
 - If the torn line was a `started`, execution had not begun (D1 orders the write before the
   effect), so ignoring it is safe.
@@ -199,7 +200,13 @@ directory `fsync` on creation). A torn final line can then only be a partial las
 So a torn tail is skipped with a `torn_tail` warning, and the next append, holding the
 append lock, truncates the file back to the end of the last complete line before it writes.
 Starting the next append on a new line instead would turn the fragment into an invalid
-interior line, and every later read would then fail closed. Any other invalid line raises `JournalCorrupt` with the line number; the module
+interior line, and every later read would then fail closed.
+
+A missing newline alone does not make a line torn. A cut-off JSON object never parses, so a
+last line that does parse is complete: the append stopped one byte short, or an editor or a
+merge dropped the newline. It is validated and folded like any other line, because skipping a
+complete `started` would run a `never_replay` effect again. The next append writes the
+missing newline first. Any other invalid line raises `JournalCorrupt` with the line number; the module
 refuses all writes and never repairs from another artifact, as `state-artifacts.md`
 requires of canonical state.
 
@@ -216,6 +223,15 @@ sequence: without the attempt number, a late `failed(not_performed)` for attempt
 after `started` attempt 2 would close attempt 2 and allow a third execution. The same holds
 for `failed(not_performed)` after `failed(unknown)` for one attempt: the writer records one
 outcome per attempt, so two hosts disagree, and that is no proof that nothing happened.
+
+An operator release needs more than the attempt number. Branches A and B both start attempt 1;
+on A it is quarantined and released as `not_performed`; the merge puts B's `started` first.
+A's verdict says nothing about B's run, but by state and attempt it would clear the anomaly
+and allow another execution. Requiring a recorded quarantine does not help either: A's own
+quarantine can be a recorded `merge_anomaly` while a third branch's line is new. So a release
+stores `history_digest`, the hash of the key's lines it was decided on, and is legal only
+where exactly those lines precede it. Sorting makes the digest independent of the order a
+merge leaves. A refused verdict reopens the quarantine as unrecorded, so it parks once more.
 
 Because identical lines are dropped, the writer never appends one: when a line would repeat
 an earlier one (`request`, `cancel`, `request` within one clock tick), its `at` moves forward
@@ -256,7 +272,8 @@ stop on `EffectQuarantined`.
 
 `release_quarantine(key, verdict, decided_by, result=None)` is the only exit: `happened`
 appends `completed` (resolution `operator`), `not_performed` appends `failed`
-(resolution `operator`) so the effect may be begun again. `decided_by` is required.
+(resolution `operator`) so the effect may be begun again. `decided_by` is required. The
+writer adds `history_digest` (D8); the caller never supplies it.
 
 ### D10: Bounds and content rules
 
@@ -290,7 +307,9 @@ draft with `change_dir()`.
 
 `EffectsJournal(..., on_append=callable)` is invoked after each durable append with a copy
 of the line. Exceptions are caught and surfaced as an `observer_failed` warning. The module
-has no read path from the observer. A coordinator projection, if built later, plugs in here
+has no read path from the observer. A write from inside the observer is refused: it runs
+while the effect lock is still held, so a `complete` there could overrule the failure being
+reported. A coordinator projection, if built later, plugs in here
 and inherits the persist-first ordering.
 
 ### D13: Documentation placement
