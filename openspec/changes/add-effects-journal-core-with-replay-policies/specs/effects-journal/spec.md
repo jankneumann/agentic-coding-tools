@@ -97,7 +97,8 @@ an outcome of `not_performed` or `unknown`; an `unknown` outcome SHALL leave the
 unresolved exactly as an interrupted `started` entry. `request` SHALL append a `requested`
 event without starting the effect, and `cancel` SHALL be accepted only for an effect whose
 state is `requested`. `complete` and `fail` SHALL be accepted only from the journal instance
-that holds the effect lock for that key. Every `completed`, `failed` and `quarantined` event
+that holds the effect lock for that key, and only while the `started` event that instance
+appended is still the effect's open attempt. Every `completed`, `failed` and `quarantined` event
 SHALL name the attempt it closes. An illegal transition MUST raise an error and append
 nothing.
 
@@ -143,6 +144,12 @@ nothing.
 
 - **WHEN** `complete` or `fail` is called for a `started` effect by a journal instance that does not hold its effect lock
 - **THEN** an illegal-transition error is raised and nothing is appended
+
+#### Scenario: Outcome of a replaced attempt is refused
+
+- **WHEN** a merge or checkout replaces the open attempt while an instance executes the effect, and that instance then calls `complete` or `fail`
+- **THEN** an illegal-transition error is raised and nothing is appended
+- **AND** the instance no longer holds the effect lock
 
 #### Scenario: Complete without start is refused
 

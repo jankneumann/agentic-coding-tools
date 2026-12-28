@@ -910,6 +910,21 @@ def _fold_bytes(data: bytes) -> _Fold:
     return fold
 
 
+def _is_open(fold: _Fold, started: Mapping[str, Any]) -> bool:
+    """Whether exactly this ``started`` entry is its effect's open attempt.
+
+    The attempt number alone is not enough: another branch can hold its own
+    attempt with the same number.
+    """
+    rec = fold.records.get(started["key"])
+    return (
+        rec is not None
+        and rec.state in _UNRESOLVED
+        and rec.attempts == started["attempt"]
+        and _encode_entry(started)[:-1] in rec.lines
+    )
+
+
 # The most lines each state may still need until its effect is closed (D10):
 # failed(unknown), quarantined, release.
 _CLOSING_LINES = {"requested": 1, "started": 3, "indeterminate": 2}
@@ -982,6 +997,10 @@ def _next_microsecond(at: str) -> str:
     return (moment + timedelta(microseconds=1)).strftime(_AT_FORMAT)
 
 
+class _NotCurrent(IllegalTransition):
+    """The attempt this instance executes is not the journal's open attempt any more."""
+
+
 class _StateChanged(Exception):
     """Internal: the state moved between the unlocked fold and the locked append."""
 
@@ -1020,9 +1039,9 @@ class EffectsJournal:
         )
         digest = hashlib.sha256(real.encode("utf-8")).hexdigest()[:16]
         self._lock_stem = f"{Path(real).parent.name or 'journal'}-{digest}"
-        # (fd, key) of the effect lock this instance holds between begin and
-        # the effect's terminal event (design D4).
-        self._held: tuple[int, str] | None = None
+        # (fd, key, ``started`` entry) of the effect lock this instance holds
+        # between begin and the effect's terminal event (design D4).
+        self._held: tuple[int, str, Mapping[str, Any]] | None = None
         self._on_append = on_append
         self._notifying = False
         # ``observer_failed`` warnings of this instance's writes (design D12).
@@ -1167,9 +1186,22 @@ class EffectsJournal:
         return rec
 
     def _append_event(
-        self, key: str, event: str, allowed_states: tuple[str | None, ...], **fields: Any
+        self,
+        key: str,
+        event: str,
+        allowed_states: tuple[str | None, ...],
+        *,
+        running: Mapping[str, Any] | None = None,
+        **fields: Any,
     ) -> Mapping[str, Any]:
+        """Append ``event``; with ``running``, only while that ``started`` entry is open."""
+
         def decide(fold: _Fold) -> Mapping[str, Any]:
+            if running is not None and not _is_open(fold, running):
+                raise _NotCurrent(
+                    f"{event} is not recorded for {key[:12]}: the journal changed and attempt "
+                    f"{running['attempt']} of this instance is not its open attempt any more"
+                )
             rec = self._record_for_write(fold, key)
             if rec.state not in allowed_states:
                 raise IllegalTransition(
@@ -1251,7 +1283,7 @@ class EffectsJournal:
                 os.close(fd)
                 raise
             assert entry is not None
-            self._held = (fd, key)
+            self._held = (fd, key, entry)
             warnings += tuple(self._op_warnings[seen:])
             return BeginDecision("execute", key, entry["attempt"], None, None, warnings)
         return BeginDecision("in_flight", key, None, None, None, ())
@@ -1294,13 +1326,19 @@ class EffectsJournal:
 
         Without the lock the caller has no evidence about the running attempt:
         another process may be executing it, or it was interrupted and only
-        ``resolve_interrupted`` may close it.
+        ``resolve_interrupted`` may close it. A merge or checkout during the
+        execution can put another attempt in its place; this outcome says
+        nothing about that one, so it is refused and the lock is given up.
         """
         if self._held is None or self._held[1] != key:
             raise IllegalTransition(
                 f"{event} is not legal for {key[:12]}: this journal instance is not executing it"
             )
-        self._append_event(key, event, _UNRESOLVED, **fields)
+        try:
+            self._append_event(key, event, _UNRESOLVED, running=self._held[2], **fields)
+        except _NotCurrent:
+            self._release_effect_lock(key)
+            raise
         self._release_effect_lock(key)
 
     def cancel(self, key: str, *, reason_code: CancelReason) -> None:
@@ -1529,14 +1567,15 @@ class EffectsJournal:
             )
 
         try:
-            self._write(decide)
+            entry = self._write(decide)
         except _StateChanged:
             os.close(fd)
             return False
         except BaseException:
             os.close(fd)
             raise
-        self._held = (fd, key)
+        assert entry is not None
+        self._held = (fd, key, entry)
         return True
 
     # --- reads (never create or modify the file)

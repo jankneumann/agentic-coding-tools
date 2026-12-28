@@ -137,6 +137,13 @@ Only the journal instance that holds the lock for a key may `complete` or `fail`
 other caller has no evidence about the running attempt and gets `IllegalTransition`; an
 interrupted effect is closed by `resolve_interrupted` alone.
 
+The lock is host-local, but the file is not: a merge or checkout during the execution can
+replace the open attempt with one from another branch, possibly with the same attempt number.
+The instance therefore keeps the exact `started` line it appended and records an outcome only
+while that line is the open attempt. Otherwise `failed(not_performed)` for its own attempt
+would clear the other one and allow a second execution. A refused outcome releases the lock,
+and what the journal then holds is resolved by policy.
+
 The effect lock is journal-wide, so effects of one change in one worktree run one at a
 time. Effects are pushes, PR calls and deploys, which are sequential by nature; parallel
 packages work in separate worktrees with separate files and locks.
@@ -179,7 +186,9 @@ state). `DEFAULT_REGISTRY` holds the seed catalog:
 `run_effect(journal, scope, kind, target, payload, execute, probe=None, park=None)` is the
 wrapper call sites use: `begin` -> if `resolve_first`, resolve that key -> `execute()` at
 most once -> `complete` / `fail`. An exception from `execute` is recorded as
-`fail(outcome="unknown")` unless it is `EffectNotPerformed`. A `ProbeResult` is
+`fail(outcome="unknown")` unless it is `EffectNotPerformed`; so is a returned result that
+the journal cannot record, because `unknown` is resolved by policy and only a kind declared
+safe to repeat, or one whose probe finds nothing, runs again. A `ProbeResult` is
 `present(result)`, `absent` or `unknown`; a raised or missing probe counts as `unknown` and
 quarantines. A replay budget (default 3 `started` events per key) quarantines a
 `replayable` effect that keeps dying.

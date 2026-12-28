@@ -74,6 +74,11 @@ result = run_effect(
 - An exception from `execute` is recorded as `failed` with outcome `unknown` and re-raised.
   Raise `EffectNotPerformed(code)` instead when the effect definitively did not happen; it
   is recorded with outcome `not_performed`, so the effect may be begun again.
+- If a merge or checkout replaces the running attempt in the journal, its outcome is refused
+  with `IllegalTransition`: it says nothing about the attempt that is there now. The next call
+  resolves that one by policy.
+- A returned `result` the journal cannot record counts as outcome `unknown`, so a `replayable`
+  effect runs again.
 - `result` holds the effect's observable outcome only: a PR number, a URL, a commit SHA. It is
   a flat object of at most 8 entries. Never put output, transcripts or secrets in it; strings
   with URL credentials are rejected.

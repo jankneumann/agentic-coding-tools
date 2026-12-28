@@ -258,6 +258,86 @@ def test_an_interrupted_effect_is_closed_only_by_resolution(tmp_path: Path) -> N
     assert [r.action for r in journal.resolve_interrupted()] == ["quarantined"]
 
 
+def _elsewhere(tmp_path: Path, name: str) -> ej.EffectsJournal:
+    """The same journal in another worktree, which has its own file and locks."""
+    (tmp_path / name).mkdir()
+    return ej.EffectsJournal(
+        tmp_path / name / "effects.jsonl", lock_dir=tmp_path / name / "locks", clock=lambda: LATER
+    )
+
+
+def _newer_attempt(tmp_path: Path, running: ej.EffectsJournal, key: str) -> bytes:
+    """Another worktree gives up on the running attempt and starts attempt 2."""
+    other = _elsewhere(tmp_path, "other")
+    other.path.write_bytes(running.path.read_bytes())
+    other.resolve_interrupted()
+    other.release_quarantine(key, verdict="not_performed", decided_by="jan")
+    assert other.begin(SCOPE, "deploy", "staging", {}).attempt == 2
+    return other.path.read_bytes()
+
+
+def _same_attempt_number(tmp_path: Path, running: ej.EffectsJournal, key: str) -> bytes:
+    """A checkout brings in a branch that started its own attempt 1."""
+    other = _elsewhere(tmp_path, "other")
+    assert other.begin(SCOPE, "deploy", "staging", {}).attempt == 1
+    return other.path.read_bytes()
+
+
+def _no_attempt(tmp_path: Path, running: ej.EffectsJournal, key: str) -> bytes:
+    """A checkout brings in a branch that never started the effect."""
+    return b""
+
+
+@pytest.mark.parametrize("arrives", [_newer_attempt, _same_attempt_number, _no_attempt])
+@pytest.mark.parametrize("outcome", ["completed", "failed"])
+def test_an_outcome_never_closes_an_attempt_it_is_not_about(
+    tmp_path: Path, arrives: Any, outcome: str
+) -> None:
+    running = _journal(tmp_path)
+    key = running.begin(SCOPE, "deploy", "staging", {}).key
+    arrived = arrives(tmp_path, running, key)
+    running.path.write_bytes(arrived)
+
+    with pytest.raises(ej.IllegalTransition):
+        if outcome == "completed":
+            running.complete(key, {})
+        else:
+            running.fail(key, code="rejected", outcome="not_performed")
+
+    assert running.path.read_bytes() == arrived
+    # The attempt can never be closed by this instance, so it must not keep the lock.
+    if arrived:
+        assert running.begin(SCOPE, "deploy", "staging", {}).action == "resolve_first"
+        assert [r.action for r in running.resolve_interrupted()] == ["quarantined"]
+    else:
+        assert running.begin(SCOPE, "deploy", "prod", {}).action == "execute"
+
+
+def test_a_line_about_another_effect_does_not_stop_the_outcome(tmp_path: Path) -> None:
+    running = _journal(tmp_path)
+    key = running.begin(SCOPE, "deploy", "staging", {}).key
+    other = _elsewhere(tmp_path, "other")
+    other.begin(SCOPE, "deploy", "prod", {})
+    running.path.write_bytes(other.path.read_bytes() + running.path.read_bytes())
+    running.complete(key, {})
+    record = running.lookup(key)
+    assert record is not None and record.state == "completed"
+
+
+def test_run_effect_does_not_replay_after_a_newer_attempt_arrives(tmp_path: Path) -> None:
+    running = _journal(tmp_path)
+
+    def execute() -> dict[str, Any]:
+        key = _lines(running)[-1]["key"]
+        running.path.write_bytes(_newer_attempt(tmp_path, running, key))
+        raise ej.EffectNotPerformed("rejected")
+
+    with pytest.raises(ej.IllegalTransition):
+        ej.run_effect(running, SCOPE, "deploy", "staging", {}, execute=execute)
+    with pytest.raises(ej.EffectQuarantined):
+        ej.run_effect(running, SCOPE, "deploy", "staging", {}, execute=_must_not_run)
+
+
 # ------------------------------------------------------------ an interrupted effect always resolves
 
 
