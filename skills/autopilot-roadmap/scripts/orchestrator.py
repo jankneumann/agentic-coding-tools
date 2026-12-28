@@ -1465,6 +1465,28 @@ def _execute_item_phases(
                 reason="Routed checkpoint requires routing_resolver before resume",
             )
             return False
+        # Only the item's latest record is unresolved: any later attempt proves
+        # an earlier fail-closed decision was recovered from.
+        last_attempt = next(
+            (
+                attempt
+                for attempt in reversed(checkpoint.routing_attempts)
+                if attempt.get("item_id") == item_id
+            ),
+            {},
+        )
+        if (
+            last_attempt.get("status") == "vendor_limit"
+            and last_attempt.get("policy_action") == "switch"
+        ):
+            # Allowed before a restart but never dispatched, so the policy that
+            # applies now decides. The count includes this switch: leave it out.
+            last_attempt["policy_action"] = _routing_policy_decision(
+                roadmap,
+                vendor=str(last_attempt["assignment"]["agent_id"]),
+                reason="switch was not dispatched before the restart",
+                switch_count=_routed_switch_count(checkpoint, item_id) - 1,
+            ).action
         # Under SWITCH, a refused switch still names a limited lane: once the
         # operator allows the switch, it must not go back to that lane.
         excluded_actions = (
@@ -1485,25 +1507,9 @@ def _execute_item_phases(
             for attempt in prior_phase_limits
         ]
         routed_switch_count = _routed_switch_count(checkpoint, item_id)
-        # Only the item's latest record is unresolved: any later attempt proves
-        # an earlier fail-closed decision was recovered from.
-        last_attempt = next(
-            (
-                attempt
-                for attempt in reversed(checkpoint.routing_attempts)
-                if attempt.get("item_id") == item_id
-            ),
-            {},
-        )
         prior_routing_fail_closed = (
             last_attempt.get("status") == "vendor_limit"
             and last_attempt.get("policy_action") == "fail_closed"
-        )
-        # A switch allowed before a restart but not dispatched yet. It is already
-        # counted, but the operator may have set a cost ceiling since.
-        prior_routing_switch_pending = (
-            last_attempt.get("status") == "vendor_limit"
-            and last_attempt.get("policy_action") == "switch"
         )
         # WAIT promises not to switch, so the limited lane is still the one to use
         # once the pause ends. Changing the policy releases it.
@@ -1678,32 +1684,28 @@ def _execute_item_phases(
                 routed_switch_count = _routed_switch_count(checkpoint, item_id)
                 routed_exclusions.append(observed_agent_id)
 
-            cost_ceiling_blocks_switch = (
-                roadmap.policy.cost_ceiling_usd is not None
-                and (prior_routing_fail_closed or prior_routing_switch_pending)
-            )
             # Returning to the awaited lane is not a switch, so it needs no budget.
             if awaited_agent_id is None and (
                 routed_switch_count > roadmap.policy.max_switch_attempts_per_item
-                or cost_ceiling_blocks_switch
                 or (
                     prior_routing_fail_closed
-                    and routed_switch_count
-                    >= roadmap.policy.max_switch_attempts_per_item
+                    and (
+                        roadmap.policy.cost_ceiling_usd is not None
+                        or routed_switch_count
+                        >= roadmap.policy.max_switch_attempts_per_item
+                    )
                 )
             ):
                 reason = (
                     "Configured routing cost ceiling cannot be evaluated; "
                     "remove the ceiling before resuming"
-                    if cost_ceiling_blocks_switch
+                    if prior_routing_fail_closed
+                    and roadmap.policy.cost_ceiling_usd is not None
                     else (
                         "Routing switch retry cap remains exhausted; "
                         "increase the item policy limit before resuming"
                     )
                 )
-                if prior_routing_switch_pending:
-                    # Never dispatched, so the switch is now refused, not spent.
-                    last_attempt["policy_action"] = "fail_closed"
                 _park_execution(
                     checkpoint=checkpoint,
                     manager=mgr,

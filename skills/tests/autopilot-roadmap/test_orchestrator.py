@@ -2054,6 +2054,50 @@ def test_leaving_an_awaited_lane_needs_switch_budget(tmp_path, limits) -> None:
     assert dispatched == ["lane-a"]
 
 
+@pytest.mark.parametrize(
+    "limits",
+    [{}, {"max_switch_attempts_per_item": 0}, {"cost_ceiling_usd": 1.0}],
+)
+def test_a_pending_switch_is_dropped_when_the_policy_becomes_wait(tmp_path, limits) -> None:
+    """The unused switch is given back and the run returns to the limited lane."""
+    items = [RoadmapItem("ri-01", "Item", ItemStatus.APPROVED, 1, Effort.S)]
+    contexts: list[dict] = []
+    dispatched: list[str] = []
+
+    def resolve(_item, _phase, context):
+        contexts.append(context)
+        if len(contexts) == 2:
+            raise RuntimeError("router is down")
+        lane = context.get("routing_awaited_agent_id") or "lane-a"
+        return _route_decision(agent_id=lane, decision_id=f"decision-{len(contexts)}")
+
+    def dispatch(_item, _phase, context):
+        dispatched.append(context["routing"]["assignment"]["agent_id"])
+        first = len(dispatched) == 1
+        return _routed_result(context, status="vendor_limit" if first else "completed")
+
+    _write_roadmap(tmp_path, items=items, policy=Policy(default_action=PolicyAction.SWITCH))
+    execute_roadmap(tmp_path, routing_resolver=resolve, dispatch_fn=dispatch)
+    assert dispatched == ["lane-a"]
+
+    _write_roadmap(
+        tmp_path, items=items, policy=Policy(default_action=PolicyAction.WAIT, **limits)
+    )
+    result = execute_roadmap(
+        tmp_path,
+        routing_resolver=resolve,
+        dispatch_fn=dispatch,
+        resume_escalation=True,
+    )
+
+    assert result["status"] == "completed"
+    assert set(dispatched) == {"lane-a"}
+    assert contexts[2]["routing_awaited_agent_id"] == "lane-a"
+    assert "routing_exclusions" not in contexts[2]
+    attempts = json.loads((tmp_path / "checkpoint.json").read_text())["routing_attempts"]
+    assert attempts[0]["policy_action"] == "wait"
+
+
 @pytest.mark.parametrize("first_action", [PolicyAction.WAIT, PolicyAction.SWITCH])
 @pytest.mark.parametrize(
     "limits",

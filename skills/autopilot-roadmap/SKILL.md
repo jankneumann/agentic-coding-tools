@@ -114,7 +114,9 @@ def dispatch_routed(item_id, phase, context):
     # Submits the phase under context["routing"]["dispatch_work_id"] and waits
     # for the coordinator's terminal record of that work ID.
     record = run_routed_work(item_id, phase, context)
+    optional = ("replan", "capacity_reset_at", "capacity_retry_after_seconds")
     return {
+        **{name: record[name] for name in optional if name in record},
         "outcome": record["outcome"],
         "routing_proof": {
             "routing_decision_id": record["routing_decision_id"],
@@ -142,6 +144,10 @@ from process restart or silently clear a durable pause. `run_routed_work` and
 `query_routing_ledger` are the host's coordinator adapters: the first submits and waits,
 the second only reads the record of a work ID that was already submitted and returns the
 same mapping as `dispatch_routed`.
+
+Pass on the optional fields when the record has them. Without `capacity_reset_at` or
+`capacity_retry_after_seconds`, a WAIT pause never ends by itself and needs an operator;
+without `replan`, a failed item loses its replan request.
 
 A routed run always needs `dispatch_fn`. The built-in default reports success without
 proof, so the item fails with `routing_proof_mismatch`. `ledger_status` must agree with
