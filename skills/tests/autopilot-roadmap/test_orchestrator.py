@@ -16,6 +16,7 @@ from models import (
     RoadmapItem,
     RoadmapStatus,
 )
+from checkpoint import CheckpointManager
 from orchestrator import _handle_vendor_limit, execute_roadmap
 
 
@@ -1547,3 +1548,102 @@ def test_routed_switch_fails_closed_when_cost_ceiling_cannot_be_evaluated(tmp_pa
     assert acknowledged["status"] == "paused"
     checkpoint = json.loads((tmp_path / "checkpoint.json").read_text())
     assert "cost ceiling" in checkpoint["pause_state"]["reason"].lower()
+
+
+@pytest.mark.parametrize(
+    ("crash_method", "crash_phase", "remaining"),
+    [
+        ("advance_phase", "implementing", ["implementing", "reviewing", "validating"]),
+        ("complete_item", None, []),
+    ],
+)
+def test_completed_routed_phase_is_not_redispatched_after_crash(
+    tmp_path, monkeypatch, crash_method, crash_phase, remaining
+) -> None:
+    """The ledger can say completed while the checkpoint still names the phase."""
+    _write_roadmap(
+        tmp_path,
+        items=[RoadmapItem("ri-01", "Item", ItemStatus.APPROVED, 1, Effort.S)],
+    )
+    original = getattr(CheckpointManager, crash_method)
+
+    def crash(self, checkpoint, target):
+        if crash_phase is None or target.value == crash_phase:
+            raise RuntimeError("simulated crash")
+        return original(self, checkpoint, target)
+
+    decisions = {"count": 0}
+
+    def resolve(*_args):
+        decisions["count"] += 1
+        return _route_decision(decision_id=f"decision-{decisions['count']}")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(CheckpointManager, crash_method, crash)
+        with pytest.raises(RuntimeError, match="simulated crash"):
+            execute_roadmap(
+                tmp_path,
+                routing_resolver=resolve,
+                dispatch_fn=lambda _item, _phase, context: _routed_result(context),
+            )
+
+    dispatched: list[str] = []
+    resumed = execute_roadmap(
+        tmp_path,
+        routing_resolver=resolve,
+        dispatch_fn=lambda _item, phase, context: (
+            dispatched.append(phase) or _routed_result(context)
+        ),
+    )
+
+    assert dispatched == remaining
+    assert resumed["status"] == "completed"
+
+
+def test_recovered_fail_closed_decision_does_not_park_later_phases(tmp_path) -> None:
+    """A raised cap resolves the decision, even once the new budget is used up."""
+    items = [RoadmapItem("ri-01", "Item", ItemStatus.APPROVED, 1, Effort.S)]
+
+    def policy(cap: int) -> Policy:
+        return Policy(
+            default_action=PolicyAction.SWITCH, max_switch_attempts_per_item=cap
+        )
+
+    decisions = {"count": 0}
+
+    def resolve(_item, _phase, context):
+        decisions["count"] += 1
+        excluded = context.get("routing_exclusions", {}).get("agent_ids", [])
+        return _route_decision(
+            agent_id=f"lane-{len(excluded)}",
+            decision_id=f"decision-{decisions['count']}",
+        )
+
+    _write_roadmap(tmp_path, items=items, policy=policy(1))
+    parked = execute_roadmap(
+        tmp_path,
+        routing_resolver=resolve,
+        dispatch_fn=lambda _item, _phase, context: _routed_result(
+            context, status="vendor_limit"
+        ),
+    )
+    assert parked["status"] == "paused"
+
+    _write_roadmap(tmp_path, items=items, policy=policy(2))
+    limited = {"implementing"}
+
+    def dispatch(_item, phase, context):
+        if phase in limited:
+            limited.remove(phase)
+            return _routed_result(context, status="vendor_limit")
+        return _routed_result(context)
+
+    resumed = execute_roadmap(
+        tmp_path,
+        routing_resolver=resolve,
+        dispatch_fn=dispatch,
+        resume_escalation=True,
+    )
+
+    assert limited == set()
+    assert resumed["status"] == "completed"

@@ -1410,11 +1410,19 @@ def _execute_item_phases(
             and attempt.get("status") == "vendor_limit"
             and attempt.get("policy_action") == "switch"
         )
-        prior_routing_fail_closed = any(
-            attempt.get("item_id") == item_id
-            and attempt.get("status") == "vendor_limit"
-            and attempt.get("policy_action") == "fail_closed"
-            for attempt in checkpoint.routing_attempts
+        # Only the item's latest record is unresolved: any later attempt proves
+        # an earlier fail-closed decision was recovered from.
+        last_attempt = next(
+            (
+                attempt
+                for attempt in reversed(checkpoint.routing_attempts)
+                if attempt.get("item_id") == item_id
+            ),
+            {},
+        )
+        prior_routing_fail_closed = (
+            last_attempt.get("status") == "vendor_limit"
+            and last_attempt.get("policy_action") == "fail_closed"
         )
         incomplete_routing_policy = any(
             attempt.get("item_id") == item_id
@@ -1423,6 +1431,18 @@ def _execute_item_phases(
             for attempt in checkpoint.routing_attempts
         )
         if routing_resolver is not None:
+            if (
+                last_attempt.get("status") == "completed"
+                and last_attempt.get("phase") == phase.value
+            ):
+                # A crash landed between the ledger's terminal record and the
+                # phase advance. The work is done; dispatching would repeat it.
+                logger.info(
+                    "item.phase_already_completed: item=%s phase=%s",
+                    item_id,
+                    phase.value,
+                )
+                continue
             if incomplete_routing_policy:
                 _park_execution(
                     checkpoint=checkpoint,
