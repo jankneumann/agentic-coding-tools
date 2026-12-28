@@ -2054,6 +2054,117 @@ def test_leaving_an_awaited_lane_needs_switch_budget(tmp_path, limits) -> None:
     assert dispatched == ["lane-a"]
 
 
+@pytest.mark.parametrize("first_action", [PolicyAction.WAIT, PolicyAction.SWITCH])
+@pytest.mark.parametrize(
+    "limits",
+    [{"max_switch_attempts_per_item": 0}, {"cost_ceiling_usd": 1.0}],
+)
+@pytest.mark.parametrize("then", ["allow", "wait"])
+def test_a_switch_refused_on_resume_stays_refused(tmp_path, first_action, limits, then) -> None:
+    """The refusal is durable: only the policy, not another resume, lifts it."""
+    items = [RoadmapItem("ri-01", "Item", ItemStatus.APPROVED, 1, Effort.S)]
+    dispatched: list[str] = []
+    exclusions: list[list[str]] = []
+    offered: str | None = "lane-a"
+    recovered = False
+
+    def resolve(_item, phase, context):
+        exclusions.append(context.get("routing_exclusions", {}).get("agent_ids", []))
+        if offered is None:
+            raise RuntimeError("router is down")
+        lane = context.get("routing_awaited_agent_id") or offered
+        return _route_decision(agent_id=lane, decision_id=f"decision-{len(exclusions)}")
+
+    def dispatch(_item, _phase, context):
+        nonlocal offered
+        lane = context["routing"]["assignment"]["agent_id"]
+        dispatched.append(lane)
+        if first_action == PolicyAction.SWITCH and len(dispatched) == 1:
+            offered = None  # the switch is allowed, then the router goes down
+        if lane == "lane-a" and not recovered:
+            return _routed_result(context, status="vendor_limit")
+        return _routed_result(context)
+
+    def run(action, **policy):
+        _write_roadmap(tmp_path, items=items, policy=Policy(default_action=action, **policy))
+        return execute_roadmap(
+            tmp_path,
+            routing_resolver=resolve,
+            dispatch_fn=dispatch,
+            resume_escalation=True,
+        )["status"]
+
+    assert run(first_action) == "paused"
+    offered = "lane-b"
+    assert run(PolicyAction.SWITCH, **limits) == "paused"
+    offered = "lane-a"
+    assert run(PolicyAction.SWITCH, **limits) == "paused"
+    assert dispatched == ["lane-a"]
+
+    decisions = len(exclusions)
+    recovered = True
+    offered = "lane-b"
+    if then == "allow":
+        assert run(PolicyAction.SWITCH) == "completed"
+        assert exclusions[decisions] == ["lane-a"]
+        assert dispatched[1] == "lane-b"
+    else:
+        assert run(PolicyAction.WAIT, **limits) == "completed"
+        assert dispatched[1] == "lane-a"
+
+
+@pytest.mark.parametrize(
+    ("limits", "status", "lanes"),
+    [
+        ({"cost_ceiling_usd": 1.0}, "paused", ["lane-a"]),
+        ({"max_switch_attempts_per_item": 0}, "paused", ["lane-a"]),
+        ({}, "completed", ["lane-a", "lane-b"]),
+    ],
+)
+def test_a_pending_switch_obeys_the_current_policy(tmp_path, limits, status, lanes) -> None:
+    """A switch allowed before a restart is checked again before it is dispatched."""
+    items = [RoadmapItem("ri-01", "Item", ItemStatus.APPROVED, 1, Effort.S)]
+    dispatched: list[str] = []
+    router_down = True
+
+    def resolve(_item, phase, context):
+        if not context.get("routing_exclusions"):
+            lane = "lane-a" if not dispatched else "lane-b"
+        elif router_down:
+            raise RuntimeError("router is down")
+        else:
+            lane = "lane-b"
+        return _route_decision(agent_id=lane, decision_id=f"decision-{lane}-{phase}")
+
+    def dispatch(_item, _phase, context):
+        lane = context["routing"]["assignment"]["agent_id"]
+        if lane not in dispatched:
+            dispatched.append(lane)
+        limited = lane == "lane-a"
+        return _routed_result(context, **({"status": "vendor_limit"} if limited else {}))
+
+    _write_roadmap(tmp_path, items=items, policy=Policy(default_action=PolicyAction.SWITCH))
+    first = execute_roadmap(tmp_path, routing_resolver=resolve, dispatch_fn=dispatch)
+    assert first["status"] == "paused"
+    assert dispatched == ["lane-a"]
+
+    router_down = False
+    _write_roadmap(
+        tmp_path,
+        items=items,
+        policy=Policy(default_action=PolicyAction.SWITCH, **limits),
+    )
+    result = execute_roadmap(
+        tmp_path,
+        routing_resolver=resolve,
+        dispatch_fn=dispatch,
+        resume_escalation=True,
+    )
+
+    assert result["status"] == status
+    assert dispatched == lanes
+
+
 @pytest.mark.parametrize(
     "limits",
     [{"max_switch_attempts_per_item": 1}, {"cost_ceiling_usd": 1.0}],

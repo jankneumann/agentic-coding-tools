@@ -34,7 +34,8 @@ WHEN policy authorizes switching but the switch is refused because the budget is
 THEN the pause SHALL NOT expire with the vendor's reset window
 AND SHALL end only on an explicit acknowledgement
 AND once the policy allows the switch, the next routing decision SHALL exclude the limited lane
-AND when the operator changes the policy to waiting instead, the phase SHALL resume on the limited lane without spending switch budget.
+AND when the operator changes the policy to waiting instead, the phase SHALL resume on the limited lane without spending switch budget
+AND a switch that was allowed but not dispatched before a restart, or that a resume attempts, SHALL be refused and recorded the same way when the current policy no longer allows it.
 
 #### Scenario: Reconciled failure keeps its replan request
 

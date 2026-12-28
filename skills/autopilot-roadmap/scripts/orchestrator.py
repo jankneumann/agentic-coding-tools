@@ -1499,6 +1499,12 @@ def _execute_item_phases(
             last_attempt.get("status") == "vendor_limit"
             and last_attempt.get("policy_action") == "fail_closed"
         )
+        # A switch allowed before a restart but not dispatched yet. It is already
+        # counted, but the operator may have set a cost ceiling since.
+        prior_routing_switch_pending = (
+            last_attempt.get("status") == "vendor_limit"
+            and last_attempt.get("policy_action") == "switch"
+        )
         # WAIT promises not to switch, so the limited lane is still the one to use
         # once the pause ends. Changing the policy releases it.
         awaited_agent_id = (
@@ -1672,28 +1678,32 @@ def _execute_item_phases(
                 routed_switch_count = _routed_switch_count(checkpoint, item_id)
                 routed_exclusions.append(observed_agent_id)
 
+            cost_ceiling_blocks_switch = (
+                roadmap.policy.cost_ceiling_usd is not None
+                and (prior_routing_fail_closed or prior_routing_switch_pending)
+            )
             # Returning to the awaited lane is not a switch, so it needs no budget.
             if awaited_agent_id is None and (
                 routed_switch_count > roadmap.policy.max_switch_attempts_per_item
+                or cost_ceiling_blocks_switch
                 or (
                     prior_routing_fail_closed
-                    and (
-                        roadmap.policy.cost_ceiling_usd is not None
-                        or routed_switch_count
-                        >= roadmap.policy.max_switch_attempts_per_item
-                    )
+                    and routed_switch_count
+                    >= roadmap.policy.max_switch_attempts_per_item
                 )
             ):
                 reason = (
-                    "Configured routing cost ceiling still cannot be evaluated; "
+                    "Configured routing cost ceiling cannot be evaluated; "
                     "remove the ceiling before resuming"
-                    if prior_routing_fail_closed
-                    and roadmap.policy.cost_ceiling_usd is not None
+                    if cost_ceiling_blocks_switch
                     else (
                         "Routing switch retry cap remains exhausted; "
                         "increase the item policy limit before resuming"
                     )
                 )
+                if prior_routing_switch_pending:
+                    # Never dispatched, so the switch is now refused, not spent.
+                    last_attempt["policy_action"] = "fail_closed"
                 _park_execution(
                     checkpoint=checkpoint,
                     manager=mgr,
@@ -1777,6 +1787,8 @@ def _execute_item_phases(
                         switch_count=_routed_switch_count(checkpoint, item_id),
                     )
                     if recovery.action == "fail_closed":
+                        # Saved with the pause, so the next resume knows about it.
+                        item_attempts[-1]["policy_action"] = "fail_closed"
                         _park_execution(
                             checkpoint=checkpoint,
                             manager=mgr,
