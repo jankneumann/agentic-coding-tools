@@ -821,6 +821,10 @@ def _fold_bytes(data: bytes) -> _Fold:
     fold.good_end = len(data) - len(tail)
     fold.line_count = len(lines)
     for number, raw in enumerate(lines, start=1):
+        if len(raw) + 1 > MAX_LINE_BYTES:
+            raise JournalCorrupt(
+                number, f"{len(raw) + 1} bytes long; the limit is {MAX_LINE_BYTES}"
+            )
         try:
             entry = json.loads(raw)
         except (ValueError, UnicodeDecodeError) as exc:
@@ -1441,7 +1445,8 @@ class EffectsJournal:
             if not isinstance(answer, ProbeResult) or answer.status == "unknown":
                 return "quarantined", policy, "probe_unknown", None
             if answer.status == "present":
-                return "completed", policy, None, answer.result or {}
+                result = {} if answer.result is None else answer.result
+                return "completed", policy, None, result
         if rec.attempts >= self.replay_budget:
             return "quarantined", policy, "replay_budget_exhausted", None
         return "rerun", policy, None, None

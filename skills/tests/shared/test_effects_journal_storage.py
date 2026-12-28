@@ -6,6 +6,7 @@ Corruption and Merge Handling; Bounded Entries Without Transcripts.
 
 from __future__ import annotations
 
+import json
 import os
 import sys
 import time
@@ -45,8 +46,6 @@ def _journal(tmp_path: Path, name: str = "effects.jsonl") -> ej.EffectsJournal:
 
 
 def _append(journal: ej.EffectsJournal, line: bytes) -> None:
-    import json
-
     entry = json.loads(line)
     journal._write(lambda _fold: entry)
 
@@ -293,3 +292,20 @@ def test_fold_of_a_full_journal_is_fast(tmp_path: Path) -> None:
     elapsed = time.perf_counter() - started
     assert len(records) == ej.MAX_JOURNAL_LINES // 2
     assert elapsed < 1.0, f"fold of 2000 lines took {elapsed:.3f}s (target <= 0.1s)"
+
+
+def test_a_line_over_the_byte_limit_is_corrupt(tmp_path: Path) -> None:
+    """The writer refuses such a line, so only a merge or a hand edit can add one."""
+    journal = _journal(tmp_path)
+    key = journal.begin(SCOPE, "pr_create", "head-branch", {}).key
+    journal.complete(key, {"id": "1"})
+    lines = journal.path.read_bytes().splitlines()
+    entry = json.loads(lines[-1])
+    entry["result"] = {f"field_{index}": "x" * 512 for index in range(8)}
+    ej._validate_entry(entry)
+    lines[-1] = json.dumps(entry).encode()
+    journal.path.write_bytes(b"\n".join(lines) + b"\n")
+
+    with pytest.raises(ej.JournalCorrupt, match="4096") as excinfo:
+        journal.lookup(key)
+    assert excinfo.value.line_number == len(lines)

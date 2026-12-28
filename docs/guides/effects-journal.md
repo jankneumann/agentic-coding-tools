@@ -146,10 +146,10 @@ returns an extended registry.
 - A torn final line (a partial last append) is skipped with a `torn_tail` warning and cut back
   on the next write. This is safe: a torn `started` means the effect had not begun, and a torn
   terminal event leaves the effect `started`, which is resolved by policy.
-- Any other invalid line, or a line whose key does not match its identity fields, raises
-  `JournalCorrupt` naming the line number, and every write is refused. The journal is never
-  repaired from loop state, git history or the coordinator; a human fixes or removes the
-  line.
+- Any other invalid line, a line over 4096 bytes, or a line whose key does not match its
+  identity fields, raises `JournalCorrupt` naming the line number, and every write is refused.
+  The journal is never repaired from loop state, git history or the coordinator; a human fixes
+  or removes the line.
 - The file merges with `merge=union` (see `.gitattributes`). After a merge, identical
   duplicate lines are ignored, `completed` stays `completed` (later conflicting events give a
   `merge_anomaly` warning), and any other illegal sequence quarantines the effect with reason

@@ -107,10 +107,12 @@ def test_verify_then_skip_re_runs_when_the_probe_finds_nothing(tmp_path: Path) -
         ({"pr_create": RecordingProbe(RuntimeError("gh timed out"))}, "probe_unknown"),
         ({"pr_create": lambda record: "present"}, "probe_unknown"),
         ({"pr_create": RecordingProbe(ej.ProbeResult.present({"bad": "a\nb"}))}, "probe_unknown"),
+        ({"pr_create": RecordingProbe(ej.ProbeResult.present([]))}, "probe_unknown"),
+        ({"pr_create": RecordingProbe(ej.ProbeResult.present(False))}, "probe_unknown"),
         ({}, "probe_missing"),
         (None, "probe_missing"),
     ],
-    ids=["unknown", "raises", "wrong-type", "invalid-result", "missing", "no-probes"],
+    ids=["unknown", "raises", "wrong-type", "invalid-result", "list-result", "false-result", "missing", "no-probes"],
 )
 def test_inconclusive_probe_quarantines(tmp_path: Path, probes: dict | None, reason: str) -> None:
     journal = _journal(tmp_path)

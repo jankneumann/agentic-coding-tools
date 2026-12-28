@@ -410,8 +410,8 @@ The system SHALL tolerate a torn final line (unparsable and without a trailing n
 skipping it and reporting a `torn_tail` warning. The next append SHALL first cut the file
 back to the end of the last complete line, under the append lock, so the fragment never
 becomes an interior line.
-Any other invalid line (unparsable JSON, schema violation, or a key that does not match the
-line's identity fields) MUST raise `JournalCorrupt` naming the line number, MUST refuse all
+Any other invalid line (unparsable JSON, schema violation, more than 4096 bytes with its
+newline, or a key that does not match the line's identity fields) MUST raise `JournalCorrupt` naming the line number, MUST refuse all
 writes, and MUST NOT be repaired from any other artifact. The repository SHALL declare
 `merge=union` for `openspec/changes/**/effects.jsonl`. When folding, a duplicate identical
 line SHALL be ignored, `completed` SHALL be absorbing, and an event sequence that is illegal
@@ -437,6 +437,11 @@ one already in the journal.
 #### Scenario: Tampered identity is detected
 
 - **WHEN** a line's `target` is edited so that its `key` no longer matches its identity fields
+- **THEN** reads raise `JournalCorrupt` naming that line
+
+#### Scenario: Oversized line is detected
+
+- **WHEN** a merge or a hand edit adds a schema-valid line longer than 4096 bytes
 - **THEN** reads raise `JournalCorrupt` naming that line
 
 #### Scenario: Two branches append and merge cleanly
