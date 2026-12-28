@@ -2,26 +2,26 @@
 
 **agent-coordinator** — Multi-agent coordination MCP server
 
-Generated: 2026-09-02T10:23:05+00:00  
-Git SHA: `51f1dad3216f8435df6d5deb9e754826a3bf297a`
+Generated: 2026-11-28T17:30:05+00:00  
+Git SHA: `3fb6ce67322aaab4a6f5c273833c7570bcc3863f`
 
 ## System Overview
 
 *Data sources: [architecture.graph.json](architecture.graph.json), [architecture.summary.json](architecture.summary.json), [python_analysis.json](python_analysis.json)*
 
-This is a **Python MCP server** with 77 modules exposing **96 MCP endpoints** (83 tools, 11 resources, 2 prompts), backed by **27 Postgres tables**. The codebase contains 1092 functions (436 async) and 250 classes.
+This is a **Python MCP server** with 90 modules exposing **110 MCP endpoints** (97 tools, 11 resources, 2 prompts), backed by **37 Postgres tables**. The codebase contains 1329 functions (526 async) and 321 classes.
 
 | Metric | Count |
 |--------|-------|
-| Total nodes | 1908 |
-| Total edges | 1203 |
-| Python modules | 77 |
-| Functions | 1092 (436 async) |
-| Classes | 250 |
-| Mcp Endpoints | 96 |
-| DB tables | 27 |
-| Python nodes | 1471 |
-| Sql nodes | 437 |
+| Total nodes | 2367 |
+| Total edges | 1428 |
+| Python modules | 90 |
+| Functions | 1329 (526 async) |
+| Classes | 321 |
+| Mcp Endpoints | 110 |
+| DB tables | 37 |
+| Python nodes | 1792 |
+| Sql nodes | 575 |
 
 ## Module Responsibility Map
 
@@ -29,22 +29,22 @@ This is a **Python MCP server** with 77 modules exposing **96 MCP endpoints** (8
 
 | Module | Layer | Role | In / Out |
 |--------|-------|------|----------|
-| `agents_config` | Foundation | Load and validate ``agents.yaml``. | 15 / 8 |
+| `agents_config` | Foundation | Agent names and human ids share one namespace (design D1). | 26 / 13 |
 | `approval` | Service | Parse a datetime value from various formats. | 14 / 2 |
 | `assurance` | Service | — | 0 / 0 |
-| `audit` | Foundation | Get the global audit service instance. | 50 / 6 |
-| `audit_triage` | Service | Validate a single classifier finding against the required schema. | 2 / 1 |
+| `audit` | Foundation | Get the global audit service instance. | 59 / 6 |
+| `audit_triage` | Service | Read the optional sidecar JSON, falling back to the module default. | 2 / 1 |
 | `axi_output` | Service | Detect truncation precisely via the limit+1 fetch pattern. | 11 / 0 |
 | `cloudflare_access` | Service | Add the Cloudflare Access middleware to ``app`` when enabled. | 2 / 0 |
 | `code_search` | Foundation | Return whether semantic code search is explicitly enabled. | 11 / 4 |
 | `code_search_authorization` | Service | Intersect caller narrowing with a server-owned grant or reject safely. | 5 / 0 |
 | `code_search_runtime` | Foundation | Read the default-off gate without importing optional search packages. | 22 / 3 |
-| `config` | Foundation | Resolve COORDINATOR_WORKDIR_ROOT — repo root when unset. | 77 / 3 |
-| `coordination_api` | Entry | Resolve effective API key by supported header precedence. | 1 / 222 |
-| `coordination_cli` | Service | Bridge async service calls to synchronous CLI. | 0 / 41 |
-| `coordination_mcp` | Entry | Own direct-search resources in the same loop that serves MCP calls. | 0 / 165 |
-| `db` | Foundation | Factory: returns the appropriate DatabaseClient based on config. | 47 / 4 |
-| `db_postgres` | Service | Parse an ISO-8601 timestamp if `val` looks like one. | 1 / 1 |
+| `config` | Foundation | Resolve COORDINATOR_WORKDIR_ROOT — repo root when unset. | 89 / 3 |
+| `coordination_api` | Entry | Expose the installed snapshot for request attribution and health. | 12 / 235 |
+| `coordination_cli` | Service | Bridge async service calls to synchronous CLI. | 0 / 42 |
+| `coordination_mcp` | Entry | Own direct-search resources in the same loop that serves MCP calls. | 0 / 171 |
+| `db` | Foundation | Factory: returns the appropriate DatabaseClient based on config. | 55 / 5 |
+| `db_postgres` | Service | Parse an ISO-8601 timestamp if `val` looks like one. | 2 / 1 |
 | `discovery` | Service | Get the global discovery service instance. | 16 / 8 |
 | `docker_manager` | Service | Return ``True`` if the ``colima`` binary is on PATH. | 0 / 0 |
 | `event_bus` | Foundation | Classify event urgency based on type. | 15 / 0 |
@@ -56,15 +56,16 @@ This is a **Python MCP server** with 77 modules exposing **96 MCP endpoints** (8
 | `github_coordination` | Service | Get the global GitHub coordination service instance. | 0 / 4 |
 | `github_openspec_fetcher` | Service | Extract the first H1 heading from proposal.md text. | 2 / 0 |
 | `github_prs_api` | Service | Parse GITHUB_REPOS env var.  Returns None on validation error. | 3 / 1 |
-| `guardrails` | Foundation | Reset cached metric instruments (for testing). | 12 / 10 |
+| `guardrails` | Foundation | Reset cached metric instruments (for testing). | 13 / 10 |
 | `handoffs` | Foundation | Get the global handoff service instance. | 11 / 9 |
 | `help_service` | Foundation | Return a compact overview of all capability groups. | 15 / 0 |
-| `http_proxy` | Service | Validate URL against SSRF allowlist. | 58 / 4 |
+| `http_proxy` | Service | Validate URL against SSRF allowlist. | 61 / 4 |
+| `isolation_contract` | Service | Validate a present value and name its provenance on failure. | 4 / 0 |
 | `issue_service` | Foundation | Render a PostgREST array literal for the ``cs`` (contains) operator. | 22 / 5 |
-| `kanban_viz_files` | Service | Load a schema file by name (e.g. ``saved-view.json``). | 5 / 5 |
-| `langfuse_middleware` | Service | Extract agent identity from the request API key. | 1 / 4 |
+| `kanban_viz_files` | Service | Locate a change's directory whether it is active or archived. | 5 / 5 |
+| `langfuse_middleware` | Service | Extract agent identity from the request API key. | 1 / 7 |
 | `langfuse_tracing` | Service | Initialize the Langfuse client from configuration. | 7 / 2 |
-| `locks` | Foundation | Lazy-init metric instruments. Returns None tuple when disabled. | 19 / 18 |
+| `locks` | Foundation | Lazy-init metric instruments. Returns None tuple when disabled. | 21 / 18 |
 | `memory` | Foundation | Get the global memory service instance. | 11 / 8 |
 | `merge_queue` | Foundation | Parse an ISO datetime string, returning None for empty/None. | 23 / 10 |
 | `merge_train` | Foundation | Return the set of partition keys an entry belongs to. | 5 / 5 |
@@ -72,10 +73,17 @@ This is a **Python MCP server** with 77 modules exposing **96 MCP endpoints** (8
 | `merge_train_types` | Service | Return the set of lock-key namespaces a repo-relative path likely belongs to. | 5 / 0 |
 | `merge_watcher` | Service | Provides: get_merge_watcher | 3 / 0 |
 | `migrations` | Service | Return sorted list of (sequence_number, filename, path) for all migration files. | 5 / 2 |
-| `model_routing` | Service | Pick a candidate, exploiting by default and exploring within budget. | 0 / 0 |
+| `model_routing` | Entry | Apply incumbent retention, then evidenced-only exploration (D3, D4). | 12 / 16 |
+| `model_routing.api` | Foundation | Apply incumbent retention, then evidenced-only exploration (D3, D4). | 0 / 0 |
+| `model_routing.catalog` | Service | Escape delimiters before interpolating a value into a DB filter string. | 0 / 0 |
+| `model_routing.configured_catalog` | Service | — | 0 / 0 |
 | `model_routing.exploration` | Service | Pick a candidate, exploiting by default and exploring within budget. | 0 / 0 |
 | `model_routing.feedback` | Service | Reject non-finite or out-of-range feedback values before aggregation. | 0 / 0 |
-| `model_routing.resolver` | Service | Blend benchmark prior with task-type posterior by sample-size confidence. | 0 / 0 |
+| `model_routing.ledger` | Service | — | 0 / 0 |
+| `model_routing.local_endpoints` | Service | Skip placeholder rows an endpoint has already moved past. | 0 / 0 |
+| `model_routing.refresher` | Service | Mark still-available OpenRouter rows absent from this response unavailable. | 0 / 0 |
+| `model_routing.resolver` | Service | True when a candidate's score rests on data rather than defaults. | 0 / 0 |
+| `model_routing.routing_policy` | Service | — | 0 / 0 |
 | `network_policies` | Service | Get the global network policy service instance. | 2 / 4 |
 | `notifications` | Service | Send an event notification. Returns True on success. | 3 / 6 |
 | `notifications.base` | Service | Send an event notification. Returns True on success. | 0 / 0 |
@@ -85,25 +93,30 @@ This is a **Python MCP server** with 77 modules exposing **96 MCP endpoints** (8
 | `notifications.telegram` | Service | Send an event notification as a Telegram message with Markdown formatting. | 0 / 0 |
 | `notifications.templates` | Service | Escape a value for safe HTML embedding. | 0 / 0 |
 | `notifications.webhook` | Service | POST JSON payload with event data to the webhook URL. | 0 / 0 |
+| `openbao_identity` | Service | Refresh off the event loop until the server cancels this task. | 3 / 1 |
 | `openspec_proposals_api` | Service | Return the repo root. | 4 / 7 |
 | `openspec_sources` | Service | Parse OPENSPEC_SOURCES env var value into SourceDescriptors. | 5 / 1 |
-| `policy_engine` | Foundation | Get the global policy engine based on configuration. | 23 / 21 |
+| `policy_engine` | Foundation | Get the global policy engine based on configuration. | 24 / 22 |
 | `policy_sync` | Service | Return the singleton PolicySyncService instance. | 0 / 0 |
 | `port_allocator` | Service | Return the global ``PortAllocatorService`` singleton. | 9 / 1 |
 | `profile_loader` | Service | Recursively merge *override* into a copy of *base*. | 3 / 0 |
 | `profiles` | Foundation | Get the global profiles service instance. | 12 / 7 |
 | `refresh_rpc_client` | Foundation | Shell out to ``affected_tests.py`` and parse the returned test list. | 6 / 0 |
+| `review_publisher` | Service | Sign the short-lived JWT that authenticates as the GitHub App. | 1 / 1 |
+| `review_queue` | Service | Get the global review queue service instance. | 6 / 7 |
+| `review_routes` | Entry | Register the ``/reviews`` routes, bound to the API's auth helpers. | 2 / 21 |
 | `risk_scorer` | Service | Get the global risk scorer instance. | 0 / 2 |
 | `session_grants` | Service | Parse a datetime value from various formats. | 5 / 3 |
 | `sse_log_redaction` | Service | Install the redaction filter on the named logger (idempotent). | 3 / 0 |
 | `status` | Service | Generate an 8-character URL-safe token. | 4 / 0 |
 | `sync_points` | Service | Return ``(clear, active_list)`` by reading the worktree registry. | 1 / 1 |
-| `teams` | Service | Get the global crew manifest (lazy singleton). | 2 / 3 |
+| `teams` | Service | Get the global crew manifest (lazy singleton). | 3 / 3 |
 | `telemetry` | Foundation | Initialize OpenTelemetry providers based on environment configuration. | 21 / 0 |
 | `trust_levels` | Service | — | 1 / 0 |
-| `trust_resolution` | Foundation | Record a failed trust resolution; never masks the original fault. | 9 / 8 |
-| `watchdog` | Service | Return the singleton WatchdogService. | 3 / 4 |
-| `work_queue` | Foundation | Get the global work queue service instance. | 17 / 32 |
+| `trust_resolution` | Foundation | Record a failed trust resolution; never masks the original fault. | 10 / 8 |
+| `vendor_registry` | Foundation | Compatibility name for consumers that call configured entries lanes. | 3 / 7 |
+| `watchdog` | Service | Read a positive interval without letting bad optional config disable watchdog. | 3 / 12 |
+| `work_queue` | Foundation | Return a bounded label for queue metrics. | 20 / 36 |
 | `worktrees_view` | Service | Default: parents[2] of this file = repo root. | 2 / 2 |
 
 **Layers**: Entry = exposes MCP endpoints; Service = domain logic; Foundation = imported by 3+ modules (config, db, audit).
@@ -114,35 +127,38 @@ This is a **Python MCP server** with 77 modules exposing **96 MCP endpoints** (8
 
 ```
 ┌─────────────────────────────────────────────────┐
-│  ENTRY       coordination_api, coordination_mcp  │
+│  ENTRY       coordination_api, coordination_mcp, model_routing, review_routes│
 │             ↓ imports ↓                          │
 │  SERVICE     approval, assurance, audit_triage, axi_output│
 │              cloudflare_access, code_search_authorization, coordination_cli, db_postgres│
 │              discovery, docker_manager, event_stream, feature_flags│
 │              git_adapter, github_classifier, github_coordination, github_openspec_fetcher│
-│              github_prs_api, http_proxy, kanban_viz_files, langfuse_middleware│
-│              langfuse_tracing, merge_train_service, merge_train_types, merge_watcher│
-│              migrations, model_routing, model_routing.exploration, model_routing.feedback│
-│              model_routing.resolver, network_policies, notifications, notifications.base│
-│              notifications.gmail, notifications.notifier, notifications.relay, notifications.telegram│
-│              notifications.templates, notifications.webhook, openspec_proposals_api, openspec_sources│
-│              policy_sync, port_allocator, profile_loader, risk_scorer│
-│              session_grants, sse_log_redaction, status, sync_points│
-│              teams, trust_levels, watchdog, worktrees_view│
+│              github_prs_api, http_proxy, isolation_contract, kanban_viz_files│
+│              langfuse_middleware, langfuse_tracing, merge_train_service, merge_train_types│
+│              merge_watcher, migrations, model_routing.catalog, model_routing.configured_catalog│
+│              model_routing.exploration, model_routing.feedback, model_routing.ledger, model_routing.local_endpoints│
+│              model_routing.refresher, model_routing.resolver, model_routing.routing_policy, network_policies│
+│              notifications, notifications.base, notifications.gmail, notifications.notifier│
+│              notifications.relay, notifications.telegram, notifications.templates, notifications.webhook│
+│              openbao_identity, openspec_proposals_api, openspec_sources, policy_sync│
+│              port_allocator, profile_loader, review_publisher, review_queue│
+│              risk_scorer, session_grants, sse_log_redaction, status│
+│              sync_points, teams, trust_levels, watchdog│
+│              worktrees_view                      │
 │             ↓ imports ↓                          │
-│  FOUNDATION  agents_config, audit, code_search, code_search_runtime, config, db, event_bus, feature_registry, guardrails, handoffs, help_service, issue_service, locks, memory, merge_queue, merge_train, policy_engine, profiles, refresh_rpc_client, telemetry, trust_resolution, work_queue│
+│  FOUNDATION  agents_config, audit, code_search, code_search_runtime, config, db, event_bus, feature_registry, guardrails, handoffs, help_service, issue_service, locks, memory, merge_queue, merge_train, model_routing.api, policy_engine, profiles, refresh_rpc_client, telemetry, trust_resolution, vendor_registry, work_queue│
 └─────────────────────────────────────────────────┘
 ```
 
 **Single points of failure** — changes to these modules ripple widely:
 
-- `config` — imported by 24 modules
-- `db` — imported by 21 modules
-- `audit` — imported by 15 modules
+- `config` — imported by 27 modules
+- `db` — imported by 25 modules
+- `audit` — imported by 18 modules
+- `agents_config` — imported by 9 modules
 - `policy_engine` — imported by 6 modules
 - `telemetry` — imported by 6 modules
 - `feature_registry` — imported by 5 modules
-- `agents_config` — imported by 4 modules
 - `code_search` — imported by 4 modules
 - `event_bus` — imported by 4 modules
 - `guardrails` — imported by 4 modules
@@ -155,8 +171,10 @@ This is a **Python MCP server** with 77 modules exposing **96 MCP endpoints** (8
 - `memory` — imported by 3 modules
 - `merge_queue` — imported by 3 modules
 - `merge_train` — imported by 3 modules
+- `model_routing.api` — imported by 3 modules
 - `refresh_rpc_client` — imported by 3 modules
 - `trust_resolution` — imported by 3 modules
+- `vendor_registry` — imported by 3 modules
 - `work_queue` — imported by 3 modules
 
 ## Entry Points
@@ -186,7 +204,7 @@ This is a **Python MCP server** with 77 modules exposing **96 MCP endpoints** (8
 | `coordinate_file_edit` | Template for safely editing a file with coordination. |
 | `start_work_session` | Template for starting a coordinated work session. |
 
-### Other (83)
+### Other (97)
 
 | Endpoint | Description |
 |----------|-------------|
@@ -233,8 +251,10 @@ This is a **Python MCP server** with 77 modules exposing **96 MCP endpoints** (8
 | `/kanban-viz/audit` | Append a UI audit event (coordinator-owned, design D10). |
 | `/kanban-viz/saved-views/{slug}` | Write a saved-view JSON file (coordinator-owned, design D10). |
 | `/live` | Cheap liveness probe for container platforms. |
+| `/locks` | List active locks held by the authenticated agent. |
 | `/locks/acquire` | Acquire a file lock. Cloud agents call this before modifying files. |
 | `/locks/release` | Release a file lock. |
+| `/locks/release-by-agent` | Idempotently release active locks held by the authenticated agent. |
 | `/locks/status/{path:path}` | Check lock status for a file. Read-only, no API key required. |
 | `/locks/{path:path}` | Force-release a lock regardless of holder (destructive-write). |
 | `/memory/query` | Query relevant memories for a task. |
@@ -264,13 +284,25 @@ This is a **Python MCP server** with 77 modules exposing **96 MCP endpoints** (8
 | `/ports/status` | List all active port allocations. Read-only, no API key required. |
 | `/profiles/me` | Get the calling agent's profile. |
 | `/ready` | Readiness probe that verifies required dependencies. |
+| `/reviews/jobs` | Enqueue a review of one PR head; a new head supersedes older ones. |
+| `/reviews/results` | Record a claimed pass's lane results; publish once the job is terminal. |
+| `/reviews/rounds` | The latest (or a given) round for a PR head, with every lane result. |
+| `/routing/catalog` |  |
+| `/routing/decisions/{decision_id}` |  |
+| `/routing/feedback` |  |
+| `/routing/select_model` |  |
+| `/routing/usage` |  |
 | `/search/code` |  |
 | `/search/code/status` |  |
 | `/status/report` | Accept status reports from agent hooks (Stop/SubagentStop). |
 | `/sync-points/status` | Return the blocker state of the three sync-point skills. |
+| `/vendors` |  |
+| `/vendors/{agent_id}/availability` |  |
+| `/vendors/{agent_id}/rate-limit-observations` |  |
 | `/work/claim` | Claim a task from the work queue. |
 | `/work/complete` | Mark a task as completed. |
 | `/work/get` | Get a specific task by ID. |
+| `/work/reconcile` |  |
 | `/work/submit` | Submit new work to the queue. |
 | `/worktrees/active` | Return active worktree entries from .git-worktrees/.registry.json. |
 
@@ -278,93 +310,93 @@ This is a **Python MCP server** with 77 modules exposing **96 MCP endpoints** (8
 
 *Data source: [architecture.diagnostics.json](architecture.diagnostics.json)*
 
-**2755 findings** across 4 categories:
+**3390 findings** across 4 categories:
 
-### Orphan — 1221
+### Orphan — 1520
 
-1221 symbols are unreachable from any entrypoint — may be dead code or missing wiring.
+1520 symbols are unreachable from any entrypoint — may be dead code or missing wiring.
 
 - '__init__' is unreachable from any entrypoint or test
 - 'agents_config' is unreachable from any entrypoint or test
+- '_ci' is unreachable from any entrypoint or test
 - 'PollConfig' is unreachable from any entrypoint or test
 - 'ModeConfig' is unreachable from any entrypoint or test
-- 'CliConfig' is unreachable from any entrypoint or test
-- ... and 1216 more
+- ... and 1515 more
 
-### Reachability — 96
+### Reachability — 110
 
-96 entrypoints have downstream dependencies but no DB writes or side effects.
+110 entrypoints have downstream dependencies but no DB writes or side effects.
 
-Breakdown: 88 info, 8 warning.
+Breakdown: 102 info, 8 warning.
 
 - Entrypoint 'acquire_lock' has downstream dependencies but none touch a DB or produce side effects
 - Entrypoint 'release_lock' has downstream dependencies but none touch a DB or produce side effects
 - Entrypoint 'check_lock_status' has downstream dependencies but none touch a DB or produce side effects
-- Entrypoint 'store_memory' has downstream dependencies but none touch a DB or produce side effects
-- Entrypoint 'query_memories' has downstream dependencies but none touch a DB or produce side effects
-- ... and 91 more
+- Entrypoint 'list_locks_by_agent' has downstream dependencies but none touch a DB or produce side effects
+- Entrypoint 'release_locks_by_agent' has downstream dependencies but none touch a DB or produce side effects
+- ... and 105 more
 
-### Test Coverage — 1342
+### Test Coverage — 1650
 
-1342 functions lack test references — consider adding tests for critical paths.
+1650 functions lack test references — consider adding tests for critical paths.
 
+- Function '_ci' has no corresponding test references
 - Function 'PollConfig' has no corresponding test references
 - Function 'ModeConfig' has no corresponding test references
 - Function 'CliConfig' has no corresponding test references
 - Function 'SdkConfig' has no corresponding test references
-- Function 'AgentEntry' has no corresponding test references
-- ... and 1337 more
+- ... and 1645 more
 
-### Disconnected Flow (expected) — 96
+### Disconnected Flow (expected) — 110
 
-96 MCP routes have no frontend callers — expected (clients are AI agents).
+110 MCP routes have no frontend callers — expected (clients are AI agents).
 
 - Backend route 'acquire_lock' has no frontend callers
 - Backend route 'release_lock' has no frontend callers
 - Backend route 'check_lock_status' has no frontend callers
-- Backend route 'store_memory' has no frontend callers
-- Backend route 'query_memories' has no frontend callers
-- ... and 91 more
+- Backend route 'list_locks_by_agent' has no frontend callers
+- Backend route 'release_locks_by_agent' has no frontend callers
+- ... and 105 more
 
 ## High-Impact Nodes
 
 *Data sources: [high_impact_nodes.json](high_impact_nodes.json), [parallel_zones.json](parallel_zones.json)*
 
-118 nodes with >= 5 transitive dependents. Changes to these ripple through the codebase — test thoroughly.
+146 nodes with >= 5 transitive dependents. Changes to these ripple through the codebase — test thoroughly.
 
 | Node | Dependents | Risk |
 |------|------------|------|
-| `config.get_config` | 182 | Critical — affects 182 downstream functions (30 modules affected) |
-| `http_proxy._error_response` | 109 | Critical — affects 109 downstream functions (modules: coordination_mcp, http_proxy) |
-| `http_proxy.get_client` | 109 | Critical — affects 109 downstream functions (modules: coordination_mcp, http_proxy) |
-| `http_proxy._request` | 108 | Critical — affects 108 downstream functions (modules: coordination_mcp, http_proxy) |
-| `http_proxy._agent_identity` | 72 | Critical — affects 72 downstream functions (modules: coordination_mcp, http_proxy) |
-| `policy_engine.get_policy_engine` | 43 | Critical — affects 43 downstream functions (6 modules affected) |
-| `audit.get_audit_service` | 42 | Critical — affects 42 downstream functions (15 modules affected) |
-| `config` | 32 | Critical — affects 32 downstream functions (32 modules affected) |
-| `coordination_api.resolve_identity` | 31 | Critical — affects 31 downstream functions (modules: coordination_api) |
-| `coordination_cli._print_dict` | 28 | Critical — affects 28 downstream functions (modules: coordination_cli) |
-| `db.create_db_client` | 28 | Critical — affects 28 downstream functions (24 modules affected) |
-| `coordination_api.authorize_operation` | 27 | Critical — affects 27 downstream functions (modules: coordination_api) |
-| `coordination_cli._output` | 27 | Critical — affects 27 downstream functions (modules: coordination_cli) |
-| `db.get_db` | 27 | Critical — affects 27 downstream functions (23 modules affected) |
-| `db_postgres` | 26 | Critical — affects 26 downstream functions (26 modules affected) |
-| `profile_loader.interpolate` | 26 | Critical — affects 26 downstream functions (9 modules affected) |
-| `coordination_cli._run` | 25 | Critical — affects 25 downstream functions (modules: coordination_cli) |
-| `db` | 25 | Critical — affects 25 downstream functions (25 modules affected) |
-| `profile_loader._load_secrets_file` | 25 | Critical — affects 25 downstream functions (9 modules affected) |
-| `teams.CrewManifest.validate` | 25 | Critical — affects 25 downstream functions (8 modules affected) |
-| `agents_config._default_agents_path` | 21 | Critical — affects 21 downstream functions (8 modules affected) |
-| `agents_config._default_secrets_path` | 21 | Critical — affects 21 downstream functions (8 modules affected) |
-| `agents_config.load_agents_config._parse_mode` | 21 | Critical — affects 21 downstream functions (8 modules affected) |
-| `code_search_authorization._is_normalized_relative` | 21 | Critical — affects 21 downstream functions (modules: code_search, code_search_authorization) |
-| `agents_config.load_agents_config` | 20 | Critical — affects 20 downstream functions (8 modules affected) |
-| `code_search_authorization.validate_safe_glob` | 20 | Critical — affects 20 downstream functions (modules: code_search, code_search_authorization) |
-| `merge_queue.get_merge_queue_service` | 20 | Critical — affects 20 downstream functions (modules: coordination_api, coordination_cli, coordination_mcp) |
-| `feature_registry.get_feature_registry_service` | 19 | High — test `feature_registry` changes thoroughly (5 modules affected) |
-| `issue_service.get_issue_service` | 19 | High — test `issue_service` changes thoroughly (modules: coordination_api, coordination_mcp) |
-| `audit` | 17 | High — test `audit` changes thoroughly (16 modules affected) |
-| ... | | 88 more |
+| `config.get_config` | 196 | Critical — affects 196 downstream functions (34 modules affected) |
+| `http_proxy._error_response` | 115 | Critical — affects 115 downstream functions (modules: coordination_mcp, http_proxy) |
+| `http_proxy.get_client` | 115 | Critical — affects 115 downstream functions (modules: coordination_mcp, http_proxy) |
+| `http_proxy._request` | 114 | Critical — affects 114 downstream functions (modules: coordination_mcp, http_proxy) |
+| `http_proxy._agent_identity` | 68 | Critical — affects 68 downstream functions (modules: coordination_mcp, http_proxy) |
+| `audit.get_audit_service` | 52 | Critical — affects 52 downstream functions (18 modules affected) |
+| `policy_engine.get_policy_engine` | 51 | Critical — affects 51 downstream functions (7 modules affected) |
+| `teams.CrewManifest.validate` | 45 | Critical — affects 45 downstream functions (10 modules affected) |
+| `config` | 44 | Critical — affects 44 downstream functions (39 modules affected) |
+| `coordination_api.resolve_identity` | 38 | Critical — affects 38 downstream functions (modules: coordination_api, review_routes) |
+| `db_postgres` | 38 | Critical — affects 38 downstream functions (33 modules affected) |
+| `db` | 37 | Critical — affects 37 downstream functions (32 modules affected) |
+| `profile_loader.interpolate` | 35 | Critical — affects 35 downstream functions (11 modules affected) |
+| `coordination_api.authorize_operation` | 34 | Critical — affects 34 downstream functions (modules: coordination_api, review_routes) |
+| `profile_loader._load_secrets_file` | 34 | Critical — affects 34 downstream functions (11 modules affected) |
+| `db.create_db_client` | 32 | Critical — affects 32 downstream functions (27 modules affected) |
+| `agents_config._check_principal_namespace` | 31 | Critical — affects 31 downstream functions (10 modules affected) |
+| `agents_config._check_probe_blocks` | 31 | Critical — affects 31 downstream functions (10 modules affected) |
+| `agents_config._default_agents_path` | 31 | Critical — affects 31 downstream functions (10 modules affected) |
+| `db.get_db` | 31 | Critical — affects 31 downstream functions (26 modules affected) |
+| `agents_config._default_secrets_path` | 30 | Critical — affects 30 downstream functions (10 modules affected) |
+| `agents_config.load_agents_config._parse_mode` | 30 | Critical — affects 30 downstream functions (10 modules affected) |
+| `agents_config.load_agents_config` | 29 | Critical — affects 29 downstream functions (10 modules affected) |
+| `coordination_cli._print_dict` | 29 | Critical — affects 29 downstream functions (modules: coordination_cli) |
+| `audit` | 28 | Critical — affects 28 downstream functions (24 modules affected) |
+| `audit_triage` | 28 | Critical — affects 28 downstream functions (24 modules affected) |
+| `coordination_cli._output` | 28 | Critical — affects 28 downstream functions (modules: coordination_cli) |
+| `coordination_cli._run` | 26 | Critical — affects 26 downstream functions (modules: coordination_cli) |
+| `agents_config.get_agents_config` | 23 | Critical — affects 23 downstream functions (9 modules affected) |
+| `code_search_authorization` | 21 | Critical — affects 21 downstream functions (18 modules affected) |
+| ... | | 116 more |
 
 ## Code Health Indicators
 
@@ -374,9 +406,9 @@ Breakdown: 88 info, 8 warning.
 
 | Indicator | Value |
 |-----------|-------|
-| Async ratio | 436/1092 (40%) |
-| Docstring coverage | 781/1092 (72%) |
-| Dead code candidates | 502 |
+| Async ratio | 526/1329 (40%) |
+| Docstring coverage | 856/1329 (64%) |
+| Dead code candidates | 625 |
 
 ### Hot Functions
 
@@ -384,35 +416,35 @@ Functions called by the most other functions — changes here have wide blast ra
 
 | Function | Callers |
 |----------|---------|
-| `http_proxy._request` | 54 |
-| `config.get_config` | 49 |
-| `http_proxy.get_config` | 49 |
-| `http_proxy._agent_identity` | 36 |
-| `audit.get_audit_service` | 35 |
-| `coordination_api.resolve_identity` | 31 |
-| `coordination_api.authorize_operation` | 27 |
-| `db.get_db` | 26 |
-| `coordination_cli._run` | 25 |
-| `git_adapter.SubprocessGitAdapter._run` | 25 |
+| `config.get_config` | 58 |
+| `http_proxy._request` | 58 |
+| `http_proxy.get_config` | 58 |
+| `audit.get_audit_service` | 41 |
+| `coordination_api.resolve_identity` | 38 |
+| `coordination_api.authorize_operation` | 34 |
+| `http_proxy._agent_identity` | 34 |
+| `db.get_db` | 30 |
+| `coordination_cli._run` | 26 |
+| `git_adapter.SubprocessGitAdapter._run` | 26 |
 
 ### Dead Code Candidates
 
-502 functions are unreachable from entrypoints via static analysis. Some may be used dynamically (e.g., classmethods, test helpers).
+625 functions are unreachable from entrypoints via static analysis. Some may be used dynamically (e.g., classmethods, test helpers).
 
-- **agents_config** (10): `mutations`, `get_mcp_env`, `reset_agents_config`, `get_agent_isolation`, `get_phase_mapping`, `reset_archetypes_config`, ... (+4)
+- **agents_config** (12): `_ci`, `load_human_principals`, `mutations`, `get_mcp_env`, `reset_agents_config`, `get_agent_isolation`, ... (+6)
 - **approval** (8): `db`, `submit_request`, `check_request`, `decide_request`, `expire_stale_requests`, `list_pending`, ... (+2)
-- **audit** (6): `from_dict`, `db`, `log_operation`, `_insert_audit_entry`, `query`, `timed`
+- **audit** (7): `from_dict`, `db`, `log_operation`, `drain`, `_insert_audit_entry`, `query`, ... (+1)
 - **audit_triage** (5): `push`, `drain_all`, `load_prompt`, `drain_and_classify`, `reset_triage_buffer`
 - **cloudflare_access** (4): `_signing_key`, `verify`, `_is_exempt`, `_deny`
 - **code_search** (14): `validate_main_key`, `validate_patterns`, `validate_reference`, `validate_languages`, `validate_paths`, `require_non_main_index`, ... (+8)
 - **code_search_authorization** (4): `allow_path_regexes`, `deny_path_regexes`, `path_regexes`, `allows`
 - **code_search_runtime** (18): `validate_truth_table`, `clear`, `embed_one`, `state_counts`, `status_snapshot`, `status`, ... (+12)
-- **config** (5): `is_enabled`, `create_client`, `from_env`, `from_env`, `reset_config`
-- **coordination_api** (7): `optional_api_key`, `create_coordination_api`, `lifespan`, `code_search_problem_handler`, `request_validation_handler`, `verify_code_search_principal`, ... (+1)
-- **coordination_cli** (27): `cmd_health`, `cmd_feature_register`, `cmd_feature_deregister`, `cmd_feature_show`, `cmd_feature_list`, `cmd_feature_conflicts`, ... (+21)
-- **coordination_mcp** (63): `_mcp_lifespan`, `acquire_lock`, `release_lock`, `check_locks`, `get_work`, `complete_work`, ... (+57)
+- **config** (6): `is_enabled`, `create_client`, `from_env`, `from_env`, `publisher_enabled`, `reset_config`
+- **coordination_api** (10): `validate_reset_and_scope`, `optional_api_key`, `create_coordination_api`, `lifespan`, `code_search_problem_handler`, `projection_problem_handler`, ... (+4)
+- **coordination_cli** (28): `cmd_health`, `cmd_feature_register`, `cmd_feature_deregister`, `cmd_feature_show`, `cmd_feature_list`, `cmd_feature_conflicts`, ... (+22)
+- **coordination_mcp** (65): `_mcp_lifespan`, `select_model_for_task`, `acquire_lock`, `release_lock`, `check_locks`, `get_work`, ... (+59)
 - **db** (17): `rpc`, `query`, `insert`, `update`, `delete`, `close`, ... (+11)
-- **db_postgres** (7): `_get_pool`, `rpc`, `query`, `insert`, `update`, `delete`, ... (+1)
+- **db_postgres** (9): `_encode_jsonb_param`, `_register_jsonb_codecs`, `_get_pool`, `rpc`, `query`, `insert`, ... (+3)
 - **discovery** (5): `db`, `register`, `discover`, `heartbeat`, `cleanup_dead_agents`
 - **docker_manager** (2): `start_container`, `wait_for_healthy`
 - **event_bus** (14): `to_json`, `running`, `failed`, `on_event`, `off_event`, `start`, ... (+8)
@@ -425,20 +457,23 @@ Functions called by the most other functions — changes here have wide blast ra
 - **guardrails** (5): `reset_guardrail_instruments`, `from_dict`, `db`, `_load_patterns`, `check_operation`
 - **handoffs** (4): `db`, `write`, `read`, `get_recent`
 - **help_service** (1): `_register`
-- **issue_service** (10): `db`, `create`, `list_issues`, `show`, `update`, `close`, ... (+4)
-- **kanban_viz_files** (1): `_load_schema`
+- **http_proxy** (2): `proxy_list_locks_by_agent`, `proxy_release_locks_by_agent`
+- **isolation_contract** (1): `configured_isolation_value`
+- **issue_service** (12): `db`, `create`, `list_issues`, `show`, `update`, `close`, ... (+6)
+- **kanban_viz_files** (2): `_change_dir`, `_load_schema`
 - **langfuse_middleware** (1): `dispatch`
 - **langfuse_tracing** (4): `create_span`, `end_span`, `trace_operation`, `reset_langfuse`
-- **locks** (8): `is_valid_lock_key`, `db`, `acquire`, `release`, `check`, `extend`, ... (+2)
+- **locks** (9): `is_valid_lock_key`, `db`, `acquire`, `release`, `check`, `release_by_agent`, ... (+3)
 - **memory** (3): `db`, `remember`, `recall`
 - **merge_queue** (8): `db`, `registry`, `enqueue`, `get_queue`, `get_next_to_merge`, `run_pre_merge_checks`, ... (+2)
 - **merge_train** (6): `validate_post_speculation_claims`, `reset_blocked_entry`, `reset_abandoned_entry`, `execute_wave_merge`, `cleanup_orphaned_speculative_refs`, `gc_aged_speculative_refs`
 - **merge_train_service** (20): `db`, `registry`, `git_adapter`, `refresh_client`, `_load_entries`, `_save_entry`, ... (+14)
 - **merge_train_types** (5): `is_terminal`, `to_metadata_dict`, `all_passed`, `all_entries`, `total_entry_count`
 - **merge_watcher** (4): `start`, `stop`, `_loop`, `_tick`
-- **model_routing** (6): `exhausted`, `choose`, `aggregate`, `normalize_vendor_switch`, `normalize_vendor_notes`, `score_and_rank`
+- **model_routing** (57): `validate_unique_lists`, `list_candidates`, `list_entries`, `record_decision`, `record_decision_and_audit`, `get_decision`, ... (+51)
 - **network_policies** (2): `db`, `check_domain`
 - **notifications** (38): `send`, `test`, `supports_reply`, `send`, `test`, `supports_reply`, ... (+32)
+- **openbao_identity** (11): `ensure_session`, `read_agent_key`, `reader_factory`, `state`, `usable`, `identity_status`, ... (+5)
 - **openspec_sources** (1): `warm_local_sources`
 - **policy_engine** (25): `db`, `check_operation`, `_do_check_operation`, `check_network_access`, `list_policy_versions`, `rollback_policy`, ... (+19)
 - **policy_sync** (13): `start`, `stop`, `on_policy_change`, `running`, `on_policy_change`, `start`, ... (+7)
@@ -446,6 +481,9 @@ Functions called by the most other functions — changes here have wide blast ra
 - **profile_loader** (2): `resolve_dynamic_dsn`, `_replace`
 - **profiles** (6): `from_dict`, `db`, `invalidate_cache`, `get_profile`, `check_operation`, `_log_denial`
 - **refresh_rpc_client** (4): `is_graph_stale`, `trigger_refresh`, `get_refresh_status`, `_invoke`
+- **review_publisher** (1): `_installation_token`
+- **review_queue** (7): `db`, `_call`, `submit_job`, `record_lanes`, `get_round`, `claim_publication`, ... (+1)
+- **review_routes** (1): `verify_review_submitter`
 - **risk_scorer** (10): `db`, `compute_score`, `get_violation_count`, `_trust_factor`, `_operation_factor`, `_resource_factor`, ... (+4)
 - **session_grants** (7): `db`, `request_grant`, `get_active_grants`, `has_grant`, `revoke_grants`, `_row_to_grant`, ... (+1)
 - **sse_log_redaction** (3): `filter`, `_scrub`, `redact_token`
@@ -453,24 +491,25 @@ Functions called by the most other functions — changes here have wide blast ra
 - **sync_points** (1): `get_sync_points_status`
 - **teams** (8): `can_claim`, `from_dict`, `get_role`, `vendors_for`, `validate_against`, `_claimability_errors`, ... (+2)
 - **telemetry** (4): `set_attribute`, `set_status`, `record_exception`, `reset_telemetry`
-- **watchdog** (14): `db`, `running`, `start`, `stop`, `run_once`, `_loop`, ... (+8)
-- **work_queue** (10): `db`, `_resolve_trust_level`, `claim`, `complete`, `submit`, `get_pending`, ... (+4)
+- **vendor_registry** (22): `db`, `agents`, `_agent`, `list_vendors`, `list_lanes`, `get_vendor`, ... (+16)
+- **watchdog** (23): `db`, `vendor_registry`, `running`, `start`, `stop`, `run_once`, ... (+17)
+- **work_queue** (12): `as_input_data`, `db`, `_resolve_trust_level`, `claim`, `complete`, `submit`, ... (+6)
 
 ## Parallel Modification Zones
 
 *Data source: [parallel_zones.json](parallel_zones.json)*
 
-**1192 independent groups** identified. The largest interconnected group has 544 modules; 1496 modules are leaf nodes (safe to modify in isolation).
+**1504 independent groups** identified. The largest interconnected group has 645 modules; 1861 modules are leaf nodes (safe to modify in isolation).
 
-**41 high-impact modules** act as coupling points — parallel changes touching these need coordination.
+**58 high-impact modules** act as coupling points — parallel changes touching these need coordination.
 
 ### Interconnected Groups
 
-**Group 0** (544 members spanning 55 modules): `agents_config`, `approval`, `audit`, `audit_triage`, `axi_output`, `cloudflare_access`, `code_search`, `code_search_runtime`
-  ... and 47 more modules
+**Group 0** (645 members spanning 61 modules): `agents_config`, `approval`, `audit`, `audit_triage`, `axi_output`, `cloudflare_access`, `code_search`, `code_search_runtime`
+  ... and 53 more modules
 
-**Group 1** (56 members spanning 56 modules): `agents_config`, `approval`, `audit`, `audit_triage`, `axi_output`, `cloudflare_access`, `code_search`, `code_search_authorization`
-  ... and 48 more modules
+**Group 1** (69 members spanning 63 modules): `agents_config`, `approval`, `audit`, `audit_triage`, `axi_output`, `cloudflare_access`, `code_search`, `code_search_authorization`
+  ... and 55 more modules
 
 **Group 2** (35 members spanning 2 modules): `code_search`, `code_search_authorization`
 
@@ -482,15 +521,15 @@ Functions called by the most other functions — changes here have wide blast ra
 
 **Group 6** (9 members spanning 1 modules): `code_search_runtime`
 
-**Group 7** (6 members spanning 1 modules): `docker_manager`
+**Group 7** (9 members spanning 1 modules): `model_routing`
 
-**Group 8** (6 members spanning 1 modules): `git_adapter`
+**Group 8** (9 members spanning 1 modules): `vendor_registry`
 
-**Group 9** (6 members spanning 1 modules): `model_routing`
+**Group 9** (6 members spanning 1 modules): `docker_manager`
 
-### Leaf Modules (1496)
+### Leaf Modules (1861)
 
-1496 modules have no dependents — changes are fully isolated. 1169 of the 1192 groups are singletons.
+1861 modules have no dependents — changes are fully isolated. 1468 of the 1504 groups are singletons.
 
 ## Architecture Diagrams
 
@@ -500,8 +539,8 @@ Functions called by the most other functions — changes here have wide blast ra
 
 ```mermaid
 flowchart TB
-    Backend["Backend (1471 nodes)"]
-    Database["Database (437 nodes)"]
+    Backend["Backend (1792 nodes)"]
+    Database["Database (575 nodes)"]
 ```
 
 ### Backend Components
@@ -509,22 +548,22 @@ flowchart TB
 ```mermaid
 flowchart TB
     __init__["__init__ (1 symbols)"]
-    agents_config["agents_config (63 symbols)"]
+    agents_config["agents_config (78 symbols)"]
     approval["approval (14 symbols)"]
     assurance["assurance (1 symbols)"]
-    audit["audit (17 symbols)"]
-    audit_triage["audit_triage (11 symbols)"]
+    audit["audit (18 symbols)"]
+    audit_triage["audit_triage (14 symbols)"]
     axi_output["axi_output (4 symbols)"]
     cloudflare_access["cloudflare_access (12 symbols)"]
     code_search["code_search (37 symbols)"]
     code_search_authorization["code_search_authorization (40 symbols)"]
     code_search_runtime["code_search_runtime (45 symbols)"]
-    config["config (45 symbols)"]
-    coordination_api["coordination_api (148 symbols)"]
-    coordination_cli["coordination_cli (34 symbols)"]
-    coordination_mcp["coordination_mcp (80 symbols)"]
+    config["config (48 symbols)"]
+    coordination_api["coordination_api (168 symbols)"]
+    coordination_cli["coordination_cli (35 symbols)"]
+    coordination_mcp["coordination_mcp (82 symbols)"]
     db["db (23 symbols)"]
-    db_postgres["db_postgres (17 symbols)"]
+    db_postgres["db_postgres (20 symbols)"]
     discovery["discovery (20 symbols)"]
     docker_manager["docker_manager (8 symbols)"]
     event_bus["event_bus (22 symbols)"]
@@ -539,23 +578,31 @@ flowchart TB
     guardrails["guardrails (16 symbols)"]
     handoffs["handoffs (14 symbols)"]
     help_service["help_service (6 symbols)"]
-    http_proxy["http_proxy (69 symbols)"]
-    issue_service["issue_service (23 symbols)"]
-    kanban_viz_files["kanban_viz_files (10 symbols)"]
+    http_proxy["http_proxy (73 symbols)"]
+    isolation_contract["isolation_contract (6 symbols)"]
+    issue_service["issue_service (27 symbols)"]
+    kanban_viz_files["kanban_viz_files (11 symbols)"]
     langfuse_middleware["langfuse_middleware (5 symbols)"]
     langfuse_tracing["langfuse_tracing (10 symbols)"]
-    locks["locks (19 symbols)"]
+    locks["locks (20 symbols)"]
     memory["memory (13 symbols)"]
     merge_queue["merge_queue (17 symbols)"]
     merge_train["merge_train (30 symbols)"]
     merge_train_service["merge_train_service (29 symbols)"]
     merge_train_types["merge_train_types (14 symbols)"]
     merge_watcher["merge_watcher (8 symbols)"]
-    migrations["migrations (5 symbols)"]
+    migrations["migrations (7 symbols)"]
     model_routing____init__["model_routing.__init__ (1 symbols)"]
-    model_routing__exploration["model_routing.exploration (5 symbols)"]
+    model_routing__api["model_routing.api (58 symbols)"]
+    model_routing__catalog["model_routing.catalog (22 symbols)"]
+    model_routing__configured_catalog["model_routing.configured_catalog (6 symbols)"]
+    model_routing__exploration["model_routing.exploration (6 symbols)"]
     model_routing__feedback["model_routing.feedback (8 symbols)"]
-    model_routing__resolver["model_routing.resolver (11 symbols)"]
+    model_routing__ledger["model_routing.ledger (13 symbols)"]
+    model_routing__local_endpoints["model_routing.local_endpoints (11 symbols)"]
+    model_routing__refresher["model_routing.refresher (9 symbols)"]
+    model_routing__resolver["model_routing.resolver (22 symbols)"]
+    model_routing__routing_policy["model_routing.routing_policy (24 symbols)"]
     network_policies["network_policies (8 symbols)"]
     notifications____init__["notifications.__init__ (1 symbols)"]
     notifications__base["notifications.base (10 symbols)"]
@@ -565,6 +612,7 @@ flowchart TB
     notifications__telegram["notifications.telegram (11 symbols)"]
     notifications__templates["notifications.templates (11 symbols)"]
     notifications__webhook["notifications.webhook (8 symbols)"]
+    openbao_identity["openbao_identity (20 symbols)"]
     openspec_proposals_api["openspec_proposals_api (16 symbols)"]
     openspec_sources["openspec_sources (10 symbols)"]
     policy_engine["policy_engine (36 symbols)"]
@@ -573,6 +621,9 @@ flowchart TB
     profile_loader["profile_loader (14 symbols)"]
     profiles["profiles (15 symbols)"]
     refresh_rpc_client["refresh_rpc_client (12 symbols)"]
+    review_publisher["review_publisher (11 symbols)"]
+    review_queue["review_queue (14 symbols)"]
+    review_routes["review_routes (7 symbols)"]
     risk_scorer["risk_scorer (14 symbols)"]
     session_grants["session_grants (13 symbols)"]
     sse_log_redaction["sse_log_redaction (6 symbols)"]
@@ -583,12 +634,15 @@ flowchart TB
     tests__test_architecture["tests.test_architecture (52 symbols)"]
     trust_levels["trust_levels (2 symbols)"]
     trust_resolution["trust_resolution (5 symbols)"]
-    watchdog["watchdog (18 symbols)"]
-    work_queue["work_queue (24 symbols)"]
+    vendor_registry["vendor_registry (30 symbols)"]
+    watchdog["watchdog (28 symbols)"]
+    work_queue["work_queue (32 symbols)"]
     worktrees_view["worktrees_view (4 symbols)"]
     agents_config -->|"call"| audit
     agents_config -->|"call"| config
     agents_config -->|"call"| db
+    agents_config -->|"call"| isolation_contract
+    agents_config -->|"call, import"| model_routing__api
     agents_config -->|"call"| profile_loader
     agents_config -->|"call"| profiles
     agents_config -->|"call"| teams
@@ -631,17 +685,21 @@ flowchart TB
     coordination_api -->|"call, import"| merge_train_service
     coordination_api -->|"call, import"| merge_watcher
     coordination_api -->|"call, import"| migrations
+    coordination_api -->|"call, import"| model_routing__api
     coordination_api -->|"call, import"| notifications__notifier
+    coordination_api -->|"call, import"| openbao_identity
     coordination_api -->|"call, import"| openspec_proposals_api
     coordination_api -->|"call, import"| policy_engine
     coordination_api -->|"call, import"| port_allocator
     coordination_api -->|"call, import"| profiles
     coordination_api -->|"call, import"| refresh_rpc_client
+    coordination_api -->|"call, import"| review_routes
     coordination_api -->|"call, import"| session_grants
     coordination_api -->|"call, import"| sse_log_redaction
     coordination_api -->|"import"| sync_points
     coordination_api -->|"call, import"| telemetry
     coordination_api -->|"call, import"| trust_resolution
+    coordination_api -->|"import"| vendor_registry
     coordination_api -->|"call, import"| watchdog
     coordination_api -->|"call, import"| work_queue
     coordination_api -->|"import"| worktrees_view
@@ -677,6 +735,7 @@ flowchart TB
     coordination_mcp -->|"import"| merge_train
     coordination_mcp -->|"call, import"| merge_train_service
     coordination_mcp -->|"call, import"| migrations
+    coordination_mcp -->|"call, import"| model_routing__api
     coordination_mcp -->|"call, import"| policy_engine
     coordination_mcp -->|"call, import"| port_allocator
     coordination_mcp -->|"call, import"| profiles
@@ -685,7 +744,7 @@ flowchart TB
     coordination_mcp -->|"call, import"| telemetry
     coordination_mcp -->|"call, import"| work_queue
     db -->|"call, import"| config
-    db -->|"import"| db_postgres
+    db -->|"call, import"| db_postgres
     db_postgres -->|"import"| config
     discovery -->|"call, import"| audit
     discovery -->|"call, import"| config
@@ -717,6 +776,7 @@ flowchart TB
     issue_service -->|"call"| discovery
     kanban_viz_files -->|"call, import"| config
     langfuse_middleware -->|"call, import"| config
+    langfuse_middleware -->|"call, import"| coordination_api
     langfuse_middleware -->|"call, import"| langfuse_tracing
     langfuse_tracing -->|"call, import"| config
     locks -->|"call"| approval
@@ -744,6 +804,22 @@ flowchart TB
     merge_train_service -->|"import"| merge_train_types
     merge_train_service -->|"import"| refresh_rpc_client
     migrations -->|"call, import"| config
+    model_routing__api -->|"call, import"| audit
+    model_routing__api -->|"import"| http_proxy
+    model_routing__api -->|"call"| model_routing__catalog
+    model_routing__api -->|"call"| model_routing__exploration
+    model_routing__api -->|"call"| model_routing__ledger
+    model_routing__api -->|"call"| model_routing__resolver
+    model_routing__api -->|"call"| model_routing__routing_policy
+    model_routing__api -->|"import"| vendor_registry
+    model_routing__catalog -->|"call, import"| db
+    model_routing__configured_catalog -->|"call, import"| agents_config
+    model_routing__configured_catalog -->|"call"| model_routing__catalog
+    model_routing__ledger -->|"call, import"| db
+    model_routing__ledger -->|"call"| model_routing__catalog
+    model_routing__local_endpoints -->|"call, import"| agents_config
+    model_routing__resolver -->|"call"| isolation_contract
+    model_routing__routing_policy -->|"call, import"| agents_config
     network_policies -->|"call, import"| config
     network_policies -->|"call, import"| db
     notifications__gmail -->|"call"| db
@@ -751,6 +827,7 @@ flowchart TB
     notifications__gmail -->|"call"| notifications__templates
     notifications__gmail -->|"call"| status
     notifications__notifier -->|"call"| notifications__templates
+    openbao_identity -->|"import"| agents_config
     openspec_proposals_api -->|"call"| github_openspec_fetcher
     openspec_proposals_api -->|"call"| openspec_sources
     openspec_sources -->|"call"| openspec_proposals_api
@@ -766,6 +843,14 @@ flowchart TB
     profiles -->|"call, import"| audit
     profiles -->|"call, import"| config
     profiles -->|"call, import"| db
+    review_publisher -->|"import"| config
+    review_queue -->|"call, import"| audit
+    review_queue -->|"call, import"| config
+    review_queue -->|"call, import"| db
+    review_routes -->|"call, import"| config
+    review_routes -->|"call"| coordination_api
+    review_routes -->|"import"| review_publisher
+    review_routes -->|"call, import"| review_queue
     risk_scorer -->|"call, import"| db
     session_grants -->|"call"| approval
     session_grants -->|"call, import"| db
@@ -775,8 +860,18 @@ flowchart TB
     trust_resolution -->|"call, import"| audit
     trust_resolution -->|"call, import"| config
     trust_resolution -->|"call, import"| profiles
+    vendor_registry -->|"call, import"| agents_config
+    vendor_registry -->|"call, import"| db
+    vendor_registry -->|"call, import"| isolation_contract
+    watchdog -->|"call, import"| audit
     watchdog -->|"call, import"| db
     watchdog -->|"call, import"| event_bus
+    watchdog -->|"import"| model_routing__catalog
+    watchdog -->|"import"| model_routing__configured_catalog
+    watchdog -->|"import"| model_routing__ledger
+    watchdog -->|"import"| model_routing__local_endpoints
+    watchdog -->|"import"| model_routing__refresher
+    watchdog -->|"import"| vendor_registry
     work_queue -->|"call, import"| agents_config
     work_queue -->|"call, import"| audit
     work_queue -->|"call, import"| config
@@ -866,6 +961,7 @@ erDiagram
         TEXT agent_id
         TEXT agent_type
         TIMESTAMPTZ created_at
+        TEXT delegated_from
         INT duration_ms
         UNKNOWN enable
         TEXT error_message
@@ -1054,6 +1150,35 @@ erDiagram
         TEXT summary
         TEXT tags
     }
+    public__model_catalog {
+        BOOLEAN available
+        TEXT base_url
+        JSONB benchmark_priors
+        NUMERIC_12_6_ completion_usd_per_mtok
+        INTEGER context_window
+        TEXT endpoint_kind
+        BIGSERIAL id
+        TEXT model
+        NUMERIC_10_2_ p50_latency_ms
+        NUMERIC_12_6_ prompt_usd_per_mtok
+        NUMERIC_5_2_ quota_headroom_pct
+        TIMESTAMPTZ quota_reset_at
+        TEXT quota_source
+        TIMESTAMPTZ refreshed_at
+        BOOLEAN stale
+        TEXT vendor
+    }
+    public__model_posteriors {
+        BIGINT catalog_id
+        INTEGER half_life_days
+        BIGSERIAL id
+        BOOLEAN low_confidence
+        TEXT metric
+        DOUBLE_PRECISION sample_size
+        TEXT task_type
+        TIMESTAMPTZ updated_at
+        DOUBLE_PRECISION value
+    }
     public__network_access_log {
         TEXT agent_id
         BOOLEAN allowed
@@ -1096,6 +1221,65 @@ erDiagram
         TEXT pattern
         TEXT severity
     }
+    public__review_jobs {
+        TEXT base_sha
+        TIMESTAMPTZ created_at
+        TIMESTAMPTZ deadline
+        TEXT head_sha
+        UUID id
+        INTEGER lanes_required
+        INTEGER passes
+        INTEGER pr
+        TEXT publish_error
+        TIMESTAMPTZ published_at
+        TEXT repo
+        BIGINT review_id
+        TEXT risk
+        INTEGER round
+        TEXT status
+        TEXT submitted_by
+        UUID task_id
+        TIMESTAMPTZ updated_at
+    }
+    public__review_lane_results {
+        TIMESTAMPTZ created_at
+        TEXT error
+        JSONB findings
+        UUID job_id
+        TEXT model
+        TEXT vendor
+        TEXT verdict
+    }
+    public__routing_decisions {
+        JSONB alternatives
+        JSONB budget_state
+        TIMESTAMPTZ created_at
+        UUID decision_id
+        JSONB excluded
+        BOOLEAN exploration
+        BOOLEAN fallback
+        TEXT outcome_ref
+        TEXT policy_version
+        JSONB request
+        JSONB retention
+        JSONB selected
+    }
+    public__routing_spend_ledger {
+        NUMERIC_12_6_ actual_usd
+        BIGINT completion_tokens
+        NUMERIC_12_6_ counterfactual_usd
+        UUID decision_id
+        TEXT endpoint_kind
+        BOOLEAN exploration
+        TEXT generation_id
+        BIGSERIAL id
+        TEXT model
+        TIMESTAMPTZ occurred_at
+        BIGINT prompt_tokens
+        BOOLEAN tokens_estimated
+        TEXT vendor
+        TEXT work_unit_ref
+    }
     public__session_permission_grants {
         TEXT agent_id
         TEXT approved_by
@@ -1105,6 +1289,28 @@ erDiagram
         TEXT justification
         TEXT operation
         TEXT session_id
+    }
+    public__vendor_probe_state {
+        TEXT agent_id
+        JSONB metadata
+        TEXT observation_id
+        TIMESTAMPTZ observed_at
+        TEXT reason
+        TEXT source_agent_id
+        TIMESTAMPTZ stale_after
+        TEXT status
+    }
+    public__vendor_rate_limits {
+        TEXT agent_id
+        JSONB metadata
+        TEXT model
+        TEXT observation_id
+        TIMESTAMPTZ observed_at
+        TEXT payload_hash
+        TEXT reason
+        TIMESTAMPTZ reset_at
+        TEXT scope
+        TEXT source_agent_id
     }
     public__verification_policies {
         JSONB config
@@ -1150,5 +1356,15 @@ erDiagram
         UUID parent_id
         INTEGER priority
         TEXT task_type
+    }
+    public__work_queue_projection_heads {
+        TEXT change_id
+        TEXT phase
+        INTEGER transition_sequence
+        TIMESTAMPTZ updated_at
+    }
+    public__work_queue_projection_ownership {
+        TIMESTAMPTZ created_at
+        UUID task_id
     }
 ```

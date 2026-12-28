@@ -8,7 +8,7 @@ Environment variables:
     AGENT_TYPE: Type of agent (claude_code, codex, etc.)
     SESSION_ID: Optional session identifier
     LOCK_TTL_MINUTES: Default lock TTL (default: 120)
-    DB_BACKEND: Database backend - "supabase" (default) or "postgres"
+    DB_BACKEND: Database backend - "postgres" (default) or "supabase"
     POSTGRES_DSN: PostgreSQL connection string (when DB_BACKEND=postgres)
     POSTGRES_POOL_MIN: Minimum pool size (default: 2)
     POSTGRES_POOL_MAX: Maximum pool size (default: 10)
@@ -36,6 +36,7 @@ Environment variables:
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import logging
 import os
@@ -136,7 +137,7 @@ class DatabaseConfig:
     @classmethod
     def from_env(cls) -> DatabaseConfig:
         return cls(
-            backend=os.environ.get("DB_BACKEND", "supabase"),
+            backend=os.environ.get("DB_BACKEND", "postgres"),
             postgres=PostgresConfig.from_env(),
         )
 
@@ -252,8 +253,8 @@ class OpenBaoConfig:
 
     Environment variables:
         BAO_ADDR: OpenBao server URL (e.g., http://localhost:8200)
-        BAO_ROLE_ID: AppRole role ID for authentication
-        BAO_SECRET_ID: AppRole secret ID for authentication
+        BAO_INTERNAL_ROLE_ID: Internal AppRole role ID for authentication
+        BAO_INTERNAL_SECRET_ID: Internal AppRole secret ID for authentication
         BAO_MOUNT_PATH: KV v2 mount path (default: "secret")
         BAO_SECRET_PATH: Secret data path (default: "coordinator")
         BAO_TIMEOUT: Connection timeout in seconds (default: 5)
@@ -272,8 +273,8 @@ class OpenBaoConfig:
     def from_env(cls) -> OpenBaoConfig:
         return cls(
             addr=os.environ.get("BAO_ADDR", ""),
-            role_id=os.environ.get("BAO_ROLE_ID", ""),
-            secret_id=os.environ.get("BAO_SECRET_ID", ""),
+            role_id=os.environ.get("BAO_INTERNAL_ROLE_ID", ""),
+            secret_id=os.environ.get("BAO_INTERNAL_SECRET_ID", ""),
             mount_path=os.environ.get("BAO_MOUNT_PATH", "secret"),
             secret_path=os.environ.get("BAO_SECRET_PATH", "coordinator"),
             timeout=int(os.environ.get("BAO_TIMEOUT", "5")),
@@ -289,17 +290,19 @@ class OpenBaoConfig:
 
         Raises:
             RuntimeError: If OpenBao is not configured (BAO_ADDR not set).
-            ValueError: If BAO_ROLE_ID or BAO_SECRET_ID is missing.
+            ValueError: If BAO_INTERNAL_ROLE_ID or BAO_INTERNAL_SECRET_ID is missing.
             ConnectionError: If the server is unreachable within the timeout.
         """
         if not self.is_enabled():
             raise RuntimeError("OpenBao is not configured")
 
         if not self.role_id:
-            raise ValueError("BAO_ROLE_ID environment variable is required when BAO_ADDR is set")
+            raise ValueError(
+                "BAO_INTERNAL_ROLE_ID environment variable is required when BAO_ADDR is set"
+            )
         if not self.secret_id:
             raise ValueError(
-                "BAO_SECRET_ID environment variable is required when BAO_ADDR is set"
+                "BAO_INTERNAL_SECRET_ID environment variable is required when BAO_ADDR is set"
             )
 
         import hvac
@@ -311,13 +314,11 @@ class OpenBaoConfig:
             # Distinguish connection errors from auth errors
             exc_str = str(exc)
             if "connect" in exc_str.lower() or "timeout" in exc_str.lower():
-                raise ConnectionError(
-                    f"OpenBao unreachable at {self.addr}: {exc}"
-                ) from exc
+                raise ConnectionError(f"OpenBao unreachable at {self.addr}") from None
             raise RuntimeError(
                 f"OpenBao authentication failed at {self.addr} "
-                f"(role_id={self.role_id!r}): {exc}"
-            ) from exc
+                f"(role_id={self.role_id!r})"
+            ) from None
 
         if not client.is_authenticated():
             raise RuntimeError(
@@ -399,6 +400,63 @@ class PortAllocatorConfig:
 
 
 @dataclass
+class ReviewQueueConfig:
+    """Cross-host PR review queue (factory Phase 1).
+
+    Environment variables:
+        REVIEW_PRODUCER_TOKEN: Submit-only credential for the GitHub Action
+            producer. It authorizes ``POST /reviews/jobs`` and nothing else,
+            which is why it is not an entry in COORDINATION_API_KEYS.
+        REVIEW_ALLOWED_REPOS: Comma-separated ``owner/name`` allowlist. The
+            producer token reaches only listed repos (empty = none); API-key
+            callers are limited by it only when it is non-empty.
+        REVIEW_MAX_PASSES: Claim passes per job before it is published as
+            unreachable (default 3).
+        REVIEW_GITHUB_APP_ID / REVIEW_GITHUB_APP_INSTALLATION_ID /
+        REVIEW_GITHUB_APP_PRIVATE_KEY: GitHub App used to post the
+            consolidated review. Publishing is disabled unless all three are set.
+        REVIEW_GITHUB_API_URL: GitHub REST base (default https://api.github.com).
+    """
+
+    producer_token: str = ""
+    allowed_repos: frozenset[str] = frozenset()
+    max_passes: int = 3
+    github_app_id: str = ""
+    github_app_installation_id: str = ""
+    github_app_private_key: str = ""
+    github_api_url: str = "https://api.github.com"
+
+    @classmethod
+    def from_env(cls) -> ReviewQueueConfig:
+        raw_repos = os.environ.get("REVIEW_ALLOWED_REPOS", "")
+        return cls(
+            producer_token=os.environ.get("REVIEW_PRODUCER_TOKEN", "").strip(),
+            allowed_repos=frozenset(
+                r.strip() for r in raw_repos.split(",") if r.strip()
+            ),
+            max_passes=max(1, int(os.environ.get("REVIEW_MAX_PASSES", "3"))),
+            github_app_id=os.environ.get("REVIEW_GITHUB_APP_ID", "").strip(),
+            github_app_installation_id=os.environ.get(
+                "REVIEW_GITHUB_APP_INSTALLATION_ID", ""
+            ).strip(),
+            # Env files commonly carry PEMs with literal "\n" escapes.
+            github_app_private_key=os.environ.get(
+                "REVIEW_GITHUB_APP_PRIVATE_KEY", ""
+            ).replace("\\n", "\n"),
+            github_api_url=os.environ.get(
+                "REVIEW_GITHUB_API_URL", "https://api.github.com"
+            ).rstrip("/"),
+        )
+
+    def publisher_enabled(self) -> bool:
+        return bool(
+            self.github_app_id
+            and self.github_app_installation_id
+            and self.github_app_private_key
+        )
+
+
+@dataclass
 class ApiConfig:
     """HTTP API configuration."""
 
@@ -417,7 +475,11 @@ class ApiConfig:
 
         raw_identities = os.environ.get("COORDINATION_API_KEY_IDENTITIES")
         identities: dict[str, dict[str, str]] = {}
-        if raw_identities:
+        if os.environ.get("BAO_ADDR"):
+            # A configured Bao reader owns the complete key-to-principal map.
+            # Keep static keys for cutover diagnostics, never for auth.
+            identities = {}
+        elif raw_identities:
             try:
                 identities = json.loads(raw_identities)
             except json.JSONDecodeError:
@@ -480,6 +542,8 @@ class CloudflareAccessConfig:
         default_factory=lambda: ["/live", "/ready", "/health", "/metrics"]
     )
     jwks_cache_seconds: int = 3600
+    # Exact peer IPs that skip verification (a local non-Cloudflare proxy).
+    trusted_peers: list[str] = field(default_factory=list)
 
     @classmethod
     def from_env(cls) -> CloudflareAccessConfig:
@@ -504,6 +568,16 @@ class CloudflareAccessConfig:
         else:
             exempt_paths = ["/live", "/ready", "/health", "/metrics"]
 
+        # Exact addresses only: a CIDR or hostname would widen the exception
+        # beyond the one container it exists for. Fail at startup, not later.
+        trusted_peers = [
+            p.strip()
+            for p in os.environ.get("CF_ACCESS_TRUSTED_PEERS", "").split(",")
+            if p.strip()
+        ]
+        for peer in trusted_peers:
+            ipaddress.ip_address(peer)
+
         return cls(
             enabled=enabled,
             team_domain=team_domain,
@@ -512,6 +586,7 @@ class CloudflareAccessConfig:
             jwks_cache_seconds=int(
                 os.environ.get("CF_ACCESS_JWKS_CACHE_SECONDS", "3600")
             ),
+            trusted_peers=trusted_peers,
         )
 
 
@@ -659,6 +734,9 @@ class Config:
         default_factory=PolicyEngineConfig.from_env
     )
     api: ApiConfig = field(default_factory=ApiConfig.from_env)
+    review_queue: ReviewQueueConfig = field(
+        default_factory=ReviewQueueConfig.from_env
+    )
     cloudflare_access: CloudflareAccessConfig = field(
         default_factory=CloudflareAccessConfig.from_env
     )
@@ -699,7 +777,7 @@ class Config:
                 f"Failed to load profile '{profile_name}': {exc}"
             ) from exc
 
-        db_backend = os.environ.get("DB_BACKEND", "supabase")
+        db_backend = os.environ.get("DB_BACKEND", "postgres")
         try:
             supabase_config: SupabaseConfig | None = SupabaseConfig.from_env()
         except ValueError:
@@ -724,6 +802,7 @@ class Config:
             network_policy=NetworkPolicyConfig.from_env(),
             policy_engine=PolicyEngineConfig.from_env(),
             api=ApiConfig.from_env(),
+            review_queue=ReviewQueueConfig.from_env(),
             cloudflare_access=CloudflareAccessConfig.from_env(),
             port_allocator=PortAllocatorConfig.from_env(),
             openbao=OpenBaoConfig.from_env(),

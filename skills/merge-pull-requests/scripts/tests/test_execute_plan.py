@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import json
 import sys
 from pathlib import Path
 
@@ -12,6 +13,7 @@ SCRIPTS = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(SCRIPTS))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import execute_plan  # noqa: E402
 from execute_plan import (  # noqa: E402
     ExecutionDependencies,
     canonical_scripts_dir,
@@ -19,6 +21,30 @@ from execute_plan import (  # noqa: E402
 )
 from plan_storage import FilePlanStore  # noqa: E402
 from test_merge_plan_contract import valid_plan  # noqa: E402
+from verdict_binding import bind, patch_id_from_diff  # noqa: E402
+
+HEAD = "c" * 40
+MOVED = "e" * 40
+DIFF = (
+    "diff --git a/x.txt b/x.txt\n"
+    "index 0000000..1111111 100644\n"
+    "--- a/x.txt\n"
+    "+++ b/x.txt\n"
+    "@@ -1 +1 @@\n"
+    "-old\n"
+    "+new\n"
+)
+HUMAN = {"login": "human", "vendor": None, "session_id": None}
+
+
+def clean_review() -> dict:
+    return {
+        "eligibility": {"eligible": True, "reason": "needs_review"},
+        "dispatched": True,
+        "vendors": [{"success": True, "vendor": "codex", "agent_id": "codex-local"}],
+        "error": None,
+        "consensus": {"summary": {"blocking_count": 0}},
+    }
 
 
 def passing_status(**overrides) -> dict:
@@ -30,6 +56,7 @@ def passing_status(**overrides) -> dict:
         "checks_passing": True,
         "check_details": [{"name": "tests", "state": "SUCCESS"}],
         "can_merge": True,
+        "head_sha": HEAD,
     }
     status.update(overrides)
     return status
@@ -48,14 +75,10 @@ def dependencies(**overrides) -> ExecutionDependencies:
             "unresolved_count": 0,
             "unresolved_threads": [],
         },
-        "review_vendor": lambda _pr, _origin, _comments: {
-            "eligibility": {"eligible": True, "reason": "needs_review"},
-            "dispatched": True,
-            "vendors": [{"success": True, "vendor": "reviewer"}],
-            "error": None,
-            "consensus": {"summary": {"blocking_count": 0}},
-        },
-        "merge": lambda _pr, _strategy: {"success": True, "status": "merged"},
+        "review_vendor": lambda _pr, _origin, _comments, _author: clean_review(),
+        "merge": lambda _pr, _strategy, _head, _waiver: {"success": True, "status": "merged"},
+        "pr_diff": lambda _pr: DIFF,
+        "pr_author": lambda _pr: dict(HUMAN),
     }
     values.update(overrides)
     return ExecutionDependencies(**values)
@@ -186,8 +209,7 @@ def test_unresolved_comments_persist_summary_and_return_delegation(
     )
 
     assert result["action"] == "delegate_comments"
-    assert "iterate-on-implementation" in result["delegation"][0]
-    assert "quick-task" in result["delegation"][1]
+    assert result["delegation"][0].startswith("/quick-task")
     node = FilePlanStore(path).load()["nodes"][1]
     assert node["state"]["unresolved_comments"] == 2
     assert "src/a.py" in node["state"]["unresolved_comment_summary"]
@@ -230,7 +252,7 @@ def test_sync_point_guard_blocks_before_live_checks_or_merge(tmp_path: Path) -> 
                 "reason": "active agents hold worktrees",
             },
             get_live_status=lambda _pr: calls.append("live") or passing_status(),
-            merge=lambda _pr, _strategy: calls.append("merge") or {"success": True},
+            merge=lambda *_args: calls.append("merge") or {"success": True},
         ),
     )
 
@@ -290,7 +312,7 @@ def test_refresh_accepts_historical_overlap_when_merge_base_and_ci_are_fresh(
         dependencies=dependencies(
             check_staleness=overlap_classifier,
             refresh_branch=lambda _pr: calls.__setitem__("refresh", 1) or {"success": True},
-            merge=lambda _pr, _strategy: (
+            merge=lambda *_args: (
                 calls.__setitem__("merge", 1) or {"success": True, "status": "merged"}
             ),
         ),
@@ -420,7 +442,7 @@ def test_crash_after_remote_merge_is_reconciled_on_retry(tmp_path: Path) -> None
     plan["nodes"][0]["state"]["outcome"] = "merged"
     path = persisted_plan(tmp_path, plan)
 
-    def crash_after_merge(_pr: int, _strategy: str) -> dict:
+    def crash_after_merge(_pr: int, _strategy: str, *_rest) -> dict:
         raise RuntimeError("process crashed after GitHub accepted merge")
 
     with pytest.raises(RuntimeError, match="process crashed"):
@@ -446,11 +468,18 @@ def test_crash_after_remote_merge_is_reconciled_on_retry(tmp_path: Path) -> None
 def test_vendor_review_eligible_without_verdict_blocks(tmp_path: Path) -> None:
     plan = valid_plan()
     plan["nodes"][0]["state"]["outcome"] = "merged"
+    node = plan["nodes"][1]
+    node["origin"] = "other"
+    node["auto_executable"] = False
+    node["definition"]["kind"] = "implementation"
+    node["definition"]["remediation_skill"] = "quick-task"
+    node["definition"]["gates"] = ["required_review"]
     path = persisted_plan(tmp_path, plan)
 
     result = execute_node(
         path,
         11,
+        approve_gate=True,
         dependencies=dependencies(
             review_vendor=lambda *_args: {
                 "eligibility": {"eligible": True, "reason": "needs_review"},
@@ -481,7 +510,8 @@ def test_final_save_failure_leaves_reconcilable_in_progress_claim(
 
         def _save_locked(self, pending: dict) -> None:
             self.saves += 1
-            if self.saves == 2:
+            # 1: claim, 2: review evidence before the merge, 3: final outcome.
+            if self.saves == 3:
                 raise OSError("final plan save failed")
             super()._save_locked(pending)
 
@@ -493,7 +523,7 @@ def test_final_save_failure_leaves_reconcilable_in_progress_claim(
             claim_id="save-failure-run",
             store=FailFinalSaveStore(path),
             dependencies=dependencies(
-                merge=lambda pr, _strategy: (
+                merge=lambda pr, *_rest: (
                     merge_calls.append(pr) or {"success": True, "status": "merged"}
                 ),
             ),
@@ -514,3 +544,772 @@ def test_final_save_failure_leaves_reconcilable_in_progress_claim(
         ),
     )
     assert result["action"] == "reconciled"
+
+
+def test_plan_kind_delegation_uses_iterate_on_plan() -> None:
+    from execute_plan import _delegation_commands
+
+    node = valid_plan()["nodes"][0]
+    node["definition"]["kind"] = "plan"
+    node["definition"]["remediation_skill"] = "iterate-on-plan"
+    node["definition"]["change_id"] = "add-widget"
+    commands = _delegation_commands(node, "openspec/add-widget")
+    assert commands == ["/iterate-on-plan add-widget --vendor-review"]
+
+
+def test_implementation_kind_delegation_uses_iterate_on_implementation() -> None:
+    from execute_plan import _delegation_commands
+
+    node = valid_plan()["nodes"][0]
+    commands = _delegation_commands(node, "openspec/first")
+    assert commands == ["/iterate-on-implementation first --vendor-review"]
+
+
+def test_cheap_path_skips_vendor_review_and_records_a_policy_waiver(tmp_path: Path) -> None:
+    plan = valid_plan()
+    plan["nodes"][0]["state"]["outcome"] = "merged"
+    path = persisted_plan(tmp_path, plan)
+    merges: list[tuple] = []
+
+    result = execute_node(
+        path,
+        11,
+        dependencies=dependencies(
+            review_vendor=lambda pr, *_rest: pytest.fail(
+                "cheap-path must not dispatch vendor review"
+            ),
+            pr_author=lambda _pr: pytest.fail("cheap-path needs no author lookup"),
+            merge=lambda *args: merges.append(args) or {"success": True, "status": "merged"},
+        ),
+    )
+    assert result["outcome"] == "merged"
+    loaded = FilePlanStore(path).load()
+    assert loaded["last_merged_pr"] == 11
+    assert loaded["compact_requested"] is True
+    waiver = loaded["nodes"][1]["state"]["review_waiver"]
+    assert waiver["source"] == "policy"
+    assert waiver["eligibility_reason"] == "automation_cheap_path"
+    assert result["vendor_review"]["review_waiver"] == waiver
+    assert merges == [(11, "squash", HEAD, waiver)]
+
+
+def _gated_implementation_plan(stored_verdict: dict | None = None) -> dict:
+    plan = valid_plan()
+    plan["nodes"][0]["state"]["outcome"] = "merged"
+    node = plan["nodes"][1]
+    node["origin"] = "other"
+    node["auto_executable"] = False
+    node["definition"]["kind"] = "implementation"
+    node["definition"]["remediation_skill"] = "iterate-on-implementation"
+    node["definition"]["change_id"] = "first"
+    node["definition"]["gates"] = ["required_review"]
+    if stored_verdict is not None:
+        node["state"]["vendor_verdict"] = stored_verdict
+    return plan
+
+
+def _stored(head_sha: str, patch_id: str | None) -> dict:
+    return bind(clean_review(), head_sha=head_sha, patch_id=patch_id, author=HUMAN)
+
+
+def test_current_stored_verdict_skips_vendor_review(tmp_path: Path) -> None:
+    path = persisted_plan(tmp_path, _gated_implementation_plan(_stored(HEAD, None)))
+
+    result = execute_node(
+        path,
+        11,
+        approve_gate=True,
+        dependencies=dependencies(
+            review_vendor=lambda pr, *_rest: pytest.fail(
+                "a current verdict must skip vendor_review.py"
+            ),
+            pr_diff=lambda _pr: pytest.fail("a current head needs no patch-id"),
+        ),
+    )
+    assert result["outcome"] == "merged"
+    assert result["vendor_review"]["reused_stored_verdict"] is True
+    assert result["vendor_review"]["binding"]["head_sha"] == HEAD
+
+
+def test_rebased_stored_verdict_skips_vendor_review(tmp_path: Path) -> None:
+    stored = _stored(MOVED, patch_id_from_diff(DIFF))
+    path = persisted_plan(tmp_path, _gated_implementation_plan(stored))
+
+    result = execute_node(
+        path,
+        11,
+        approve_gate=True,
+        dependencies=dependencies(
+            review_vendor=lambda pr, *_rest: pytest.fail(
+                "a rebased verdict must skip vendor_review.py"
+            ),
+        ),
+    )
+    assert result["outcome"] == "merged"
+    assert result["vendor_review"]["reused_stored_verdict"] is True
+
+
+def test_stale_stored_verdict_is_superseded_by_a_fresh_bound_review(tmp_path: Path) -> None:
+    path = persisted_plan(tmp_path, _gated_implementation_plan(_stored(MOVED, "0" * 40)))
+    dispatched: list[int] = []
+
+    result = execute_node(
+        path,
+        11,
+        approve_gate=True,
+        dependencies=dependencies(
+            review_vendor=lambda pr, *_rest: dispatched.append(pr) or clean_review(),
+        ),
+    )
+    assert dispatched == [11]
+    assert result["outcome"] == "merged"
+    evidence = result["vendor_review"]
+    assert evidence["superseded_verdict"] == f"stale verdict: reviewed {MOVED[:7]}, live {HEAD[:7]}"
+    assert evidence["binding"]["head_sha"] == HEAD
+    assert evidence["binding"]["patch_id"] == patch_id_from_diff(DIFF)
+    stored = FilePlanStore(path).load()["nodes"][1]["state"]["vendor_verdict"]
+    assert stored["binding"]["head_sha"] == HEAD
+
+
+def test_stored_verdict_with_blocking_findings_is_not_reused(tmp_path: Path) -> None:
+    stored = _stored(HEAD, None)
+    stored["consensus"] = {"summary": {"blocking_count": 2}}
+    path = persisted_plan(tmp_path, _gated_implementation_plan(stored))
+    dispatched: list[int] = []
+
+    result = execute_node(
+        path,
+        11,
+        approve_gate=True,
+        dependencies=dependencies(
+            review_vendor=lambda pr, *_rest: dispatched.append(pr) or clean_review(),
+        ),
+    )
+    assert dispatched == [11]
+    assert result["outcome"] == "merged"
+
+
+def test_every_stored_review_is_bound_to_the_live_head(tmp_path: Path) -> None:
+    path = persisted_plan(tmp_path, _gated_implementation_plan())
+    authors: list[dict] = []
+    author = {"login": "bot", "vendor": "codex", "session_id": "s-1"}
+
+    execute_node(
+        path,
+        11,
+        approve_gate=True,
+        dependencies=dependencies(
+            pr_author=lambda _pr: dict(author),
+            review_vendor=lambda _pr, _origin, _comments, who: (
+                authors.append(who) or clean_review()
+            ),
+        ),
+    )
+    assert authors == [author]
+    binding = FilePlanStore(path).load()["nodes"][1]["state"]["vendor_verdict"]["binding"]
+    assert binding["head_sha"] == HEAD
+    assert binding["author"] == author
+
+
+def test_small_pr_ineligibility_records_a_policy_waiver(tmp_path: Path) -> None:
+    path = persisted_plan(tmp_path, _gated_implementation_plan())
+
+    result = execute_node(
+        path,
+        11,
+        approve_gate=True,
+        dependencies=dependencies(
+            review_vendor=lambda *_args: {
+                "eligibility": {"eligible": False, "reason": "small_pr"},
+                "consensus": None,
+            },
+        ),
+    )
+    assert result["outcome"] == "merged"
+    waiver = FilePlanStore(path).load()["nodes"][1]["state"]["review_waiver"]
+    assert waiver["source"] == "policy"
+    assert waiver["eligibility_reason"] == "small_pr"
+    assert result["vendor_review"]["review_waiver"] == waiver
+
+
+@pytest.mark.parametrize("reason", ["draft_pr", "changes_requested", "something_new"])
+def test_unwaivable_ineligibility_blocks(tmp_path: Path, reason: str) -> None:
+    path = persisted_plan(tmp_path, _gated_implementation_plan())
+
+    result = execute_node(
+        path,
+        11,
+        approve_gate=True,
+        dependencies=dependencies(
+            review_vendor=lambda *_args: {
+                "eligibility": {"eligible": False, "reason": reason},
+                "consensus": None,
+            },
+            merge=lambda *_args: pytest.fail("an unwaived ineligible review must not merge"),
+        ),
+    )
+    assert result["action"] == "vendor_review_gate"
+    assert result["outcome"] == "pending"
+    state = FilePlanStore(path).load()["nodes"][1]["state"]
+    assert state["review_waiver"] is None
+
+
+def test_head_mismatch_merge_failure_stays_pending(tmp_path: Path) -> None:
+    path = persisted_plan(tmp_path, _gated_implementation_plan())
+
+    result = execute_node(
+        path,
+        11,
+        approve_gate=True,
+        dependencies=dependencies(
+            merge=lambda *_args: {"success": False, "head_mismatch": True, "error": "modified"},
+        ),
+    )
+    assert result["action"] == "merge_failed"
+    assert result["outcome"] == "pending"
+    assert "head mismatch" in result["reason"]
+    assert FilePlanStore(path).load()["nodes"][1]["state"]["outcome"] == "pending"
+
+
+def test_unknown_pr_author_blocks_before_review(tmp_path: Path) -> None:
+    path = persisted_plan(tmp_path, _gated_implementation_plan())
+
+    def no_author(_pr: int) -> dict:
+        raise RuntimeError("gh pr view failed")
+
+    result = execute_node(
+        path,
+        11,
+        approve_gate=True,
+        dependencies=dependencies(
+            pr_author=no_author,
+            review_vendor=lambda *_args: pytest.fail("review needs a known author"),
+        ),
+    )
+    assert result["outcome"] == "pending"
+    assert "author could not be determined" in result["reason"]
+
+
+def test_missing_live_head_blocks(tmp_path: Path) -> None:
+    path = persisted_plan(tmp_path, _gated_implementation_plan())
+
+    result = execute_node(
+        path,
+        11,
+        approve_gate=True,
+        dependencies=dependencies(
+            get_live_status=lambda _pr: passing_status(head_sha=None),
+            merge=lambda *_args: pytest.fail("an unpinnable merge must not run"),
+        ),
+    )
+    assert result["outcome"] == "pending"
+    assert result["reason"] == "live head sha unavailable"
+
+
+# --- --waive-review (operator waiver) ----------------------------------------
+
+
+def _failing_dependencies() -> ExecutionDependencies:
+    def fail(*_args):
+        pytest.fail("a rejected waiver must not touch any dependency")
+
+    return ExecutionDependencies(
+        guard_sync_point=fail, get_live_status=fail, check_staleness=fail,
+        refresh_branch=fail, analyze_comments=fail, review_vendor=fail,
+        merge=fail, pr_diff=fail, pr_author=fail,
+    )
+
+
+@pytest.mark.parametrize("reason", ["", "   "])
+def test_blank_waive_review_exits_2_before_any_side_effect(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reason: str,
+) -> None:
+    path = persisted_plan(tmp_path, _gated_implementation_plan())
+    before = path.read_text(encoding="utf-8")
+    monkeypatch.setattr(execute_plan, "DEFAULT_DEPENDENCIES", _failing_dependencies())
+    monkeypatch.setattr(
+        sys, "argv",
+        ["execute_plan.py", "--execute", str(path), "--pr", "11", "--approve-gate",
+         "--waive-review", reason],
+    )
+
+    with pytest.raises(SystemExit) as exit_info:
+        execute_plan.main()
+
+    assert exit_info.value.code == 2
+    assert path.read_text(encoding="utf-8") == before
+
+
+def test_waive_review_records_operator_waiver_and_merges(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    path = persisted_plan(tmp_path, _gated_implementation_plan())
+    merges: list[tuple] = []
+    monkeypatch.setenv("USER", "jan")
+    monkeypatch.setattr(
+        execute_plan,
+        "DEFAULT_DEPENDENCIES",
+        dependencies(
+            review_vendor=lambda *_args: {
+                "eligibility": {"eligible": True, "reason": "needs_review"},
+                "dispatched": False,
+                "vendors": [],
+                "consensus": None,
+                "error": "review vendor unavailable",
+            },
+            merge=lambda *args: merges.append(args) or {"success": True, "status": "merged"},
+        ),
+    )
+    monkeypatch.setattr(
+        sys, "argv",
+        ["execute_plan.py", "--execute", str(path), "--pr", "11", "--approve-gate",
+         "--waive-review", "hotfix approved in incident channel"],
+    )
+
+    assert execute_plan.main() == 0
+
+    waiver = FilePlanStore(path).load()["nodes"][1]["state"]["review_waiver"]
+    assert waiver["source"] == "operator"
+    assert waiver["reason"] == "hotfix approved in incident channel"
+    assert waiver["approver"] == "jan"
+    printed = json.loads(capsys.readouterr().out)
+    assert printed["vendor_review"]["review_waiver"] == waiver
+    assert merges == [(11, "squash", HEAD, waiver)]
+
+
+def test_operator_waiver_does_not_override_change_requests(tmp_path: Path) -> None:
+    path = persisted_plan(tmp_path, _gated_implementation_plan())
+
+    result = execute_node(
+        path,
+        11,
+        approve_gate=True,
+        waive_review="ship it",
+        waiver_approver="jan",
+        dependencies=dependencies(
+            review_vendor=lambda *_args: {
+                "eligibility": {"eligible": False, "reason": "changes_requested"},
+                "consensus": None,
+            },
+            merge=lambda *_args: pytest.fail("change requests must block"),
+        ),
+    )
+    assert result["action"] == "vendor_review_gate"
+    assert "change requests" in result["reason"]
+
+
+def test_execute_plan_source_does_not_checkout_or_commit_pr_branch() -> None:
+    source = (Path(__file__).resolve().parent.parent / "execute_plan.py").read_text(
+        encoding="utf-8"
+    )
+    assert "git checkout" not in source
+    assert "git commit" not in source
+    assert "git push" not in source
+
+
+def test_proposal_accepted_allows_openspec_merge_after_dedicated_workflow(
+    tmp_path: Path,
+) -> None:
+    path = persisted_plan(tmp_path)
+    result = execute_node(
+        path,
+        10,
+        proposal_accepted=True,
+        dependencies=dependencies(),
+    )
+    assert result["outcome"] == "merged"
+
+
+def test_malformed_stored_binding_is_superseded_not_reused(tmp_path: Path) -> None:
+    stored = _stored(HEAD, None)
+    stored["binding"] = {"head_sha": HEAD}
+    path = persisted_plan(tmp_path, _gated_implementation_plan(stored))
+    dispatched: list[int] = []
+
+    result = execute_node(
+        path,
+        11,
+        approve_gate=True,
+        dependencies=dependencies(
+            review_vendor=lambda pr, *_rest: dispatched.append(pr) or clean_review(),
+        ),
+    )
+    assert dispatched == [11]
+    assert result["outcome"] == "merged"
+    evidence = result["vendor_review"]
+    assert evidence.get("reused_stored_verdict") is not True
+    assert evidence["superseded_verdict"].startswith("malformed stored verdict binding")
+    assert evidence["binding"]["author"] == HUMAN
+
+
+def test_review_evidence_is_persisted_before_the_merge_call(tmp_path: Path) -> None:
+    path = persisted_plan(tmp_path, _gated_implementation_plan())
+    seen: dict = {}
+
+    def crash_after_remote_merge(*_args):
+        seen["state"] = copy.deepcopy(FilePlanStore(path).load()["nodes"][1]["state"])
+        raise SystemExit("process died after GitHub accepted the merge")
+
+    with pytest.raises(SystemExit):
+        execute_node(
+            path,
+            11,
+            approve_gate=True,
+            claim_id="claim-1",
+            waive_review="hotfix approved in incident channel",
+            waiver_approver="jan",
+            dependencies=dependencies(merge=crash_after_remote_merge),
+        )
+
+    state = seen["state"]
+    assert state["outcome"] == "in_progress"
+    assert state["claimed_by"] == "claim-1"
+    assert state["vendor_verdict"]["binding"]["head_sha"] == HEAD
+    assert state["review_waiver"]["source"] == "operator"
+    assert state["review_waiver"]["approver"] == "jan"
+    persisted = FilePlanStore(path).load()["nodes"][1]["state"]
+    assert persisted["review_waiver"] == state["review_waiver"]
+
+
+@pytest.mark.parametrize("reviewers", [[], [{"family": "openai"}]])
+def test_stored_binding_with_empty_or_anonymous_reviewers_is_not_reused(
+    tmp_path: Path, reviewers: list,
+) -> None:
+    stored = _stored(HEAD, None)
+    stored["binding"]["reviewers"] = reviewers
+    path = persisted_plan(tmp_path, _gated_implementation_plan(stored))
+    dispatched: list[int] = []
+
+    result = execute_node(
+        path,
+        11,
+        approve_gate=True,
+        dependencies=dependencies(
+            review_vendor=lambda pr, *_rest: dispatched.append(pr) or clean_review(),
+        ),
+    )
+    assert dispatched == [11]
+    assert result["vendor_review"].get("reused_stored_verdict") is not True
+    assert result["vendor_review"]["binding"]["reviewers"][0]["agent_id"] == "codex-local"
+
+
+# --- plan-iteration scenarios (PR #701 remediation) ---------------------------
+
+
+# Scenario ID: merge-pull-requests.missing-live-head-blocks
+@pytest.mark.parametrize("head_sha", [None, "", "not-a-sha", "C" * 40, "c" * 39])
+def test_missing_or_malformed_live_head_blocks_a_waived_merge(
+    tmp_path: Path, head_sha: str | None,
+) -> None:
+    path = persisted_plan(tmp_path, _gated_implementation_plan())
+
+    result = execute_node(
+        path,
+        11,
+        approve_gate=True,
+        waive_review="hotfix approved in incident channel",
+        waiver_approver="jan",
+        dependencies=dependencies(
+            get_live_status=lambda _pr: passing_status(head_sha=head_sha),
+            merge=lambda *_args: pytest.fail("a merge without a live head must not run"),
+        ),
+    )
+    assert result["outcome"] == "pending"
+    assert result["reason"] == "live head sha unavailable"
+    state = FilePlanStore(path).load()["nodes"][1]["state"]
+    assert state["blocking_reason"] == "live head sha unavailable"
+
+
+def test_missing_live_head_blocks_the_cheap_path(tmp_path: Path) -> None:
+    plan = valid_plan()
+    plan["nodes"][0]["state"]["outcome"] = "merged"
+    path = persisted_plan(tmp_path, plan)
+
+    result = execute_node(
+        path,
+        11,
+        dependencies=dependencies(
+            get_live_status=lambda _pr: passing_status(head_sha=None),
+            merge=lambda *_args: pytest.fail("a merge without a live head must not run"),
+        ),
+    )
+    assert result["outcome"] == "pending"
+    assert result["reason"] == "live head sha unavailable"
+
+
+# Scenario ID: merge-pull-requests.stale-policy-waiver-cleared
+def _stale_small_pr_waiver() -> dict:
+    return {
+        "reason": "vendor review not required by policy (small_pr)",
+        "source": "policy",
+        "approver": "policy",
+        "recorded_at": "2026-11-01T00:00:00Z",
+        "eligibility_reason": "small_pr",
+        "waived_head_sha": HEAD,
+    }
+
+
+def test_stored_policy_waiver_is_cleared_when_the_pr_becomes_eligible(tmp_path: Path) -> None:
+    plan = _gated_implementation_plan()
+    plan["nodes"][1]["state"]["review_waiver"] = _stale_small_pr_waiver()
+    path = persisted_plan(tmp_path, plan)
+
+    result = execute_node(
+        path,
+        11,
+        approve_gate=True,
+        claim_id="run-1",
+        dependencies=dependencies(
+            review_vendor=lambda *_args: {
+                "eligibility": {"eligible": True, "reason": "needs_review"},
+                "dispatched": False,
+                "vendors": [],
+                "consensus": None,
+                "error": "review vendor unavailable",
+            },
+            merge=lambda *_args: pytest.fail("a stale policy waiver must not merge"),
+        ),
+    )
+    assert result["action"] == "vendor_review_gate"
+    assert result["outcome"] == "pending"
+    assert FilePlanStore(path).load()["nodes"][1]["state"]["review_waiver"] is None
+
+
+def test_stored_policy_waiver_is_cleared_when_the_live_reason_differs(tmp_path: Path) -> None:
+    plan = _gated_implementation_plan()
+    state = plan["nodes"][1]["state"]
+    state["review_waiver"] = _stale_small_pr_waiver()
+    # Replaying the same claim must not resurrect a policy waiver either.
+    state["outcome"] = "in_progress"
+    state["claimed_by"] = "run-1"
+    path = persisted_plan(tmp_path, plan)
+
+    result = execute_node(
+        path,
+        11,
+        approve_gate=True,
+        claim_id="run-1",
+        dependencies=dependencies(
+            review_vendor=lambda *_args: {
+                "eligibility": {"eligible": False, "reason": "draft_pr"},
+                "consensus": None,
+            },
+            merge=lambda *_args: pytest.fail("a stale policy waiver must not merge"),
+        ),
+    )
+    assert result["outcome"] == "pending"
+    assert FilePlanStore(path).load()["nodes"][1]["state"]["review_waiver"] is None
+
+
+def test_policy_waiver_records_the_live_head(tmp_path: Path) -> None:
+    path = persisted_plan(tmp_path, _gated_implementation_plan())
+
+    execute_node(
+        path,
+        11,
+        approve_gate=True,
+        dependencies=dependencies(
+            review_vendor=lambda *_args: {
+                "eligibility": {"eligible": False, "reason": "small_pr"},
+                "consensus": None,
+            },
+        ),
+    )
+    waiver = FilePlanStore(path).load()["nodes"][1]["state"]["review_waiver"]
+    assert waiver["waived_head_sha"] == HEAD
+
+
+def test_operator_waiver_records_the_live_head(tmp_path: Path) -> None:
+    path = persisted_plan(tmp_path, _gated_implementation_plan())
+    merges: list[tuple] = []
+
+    execute_node(
+        path,
+        11,
+        approve_gate=True,
+        waive_review="hotfix approved in incident channel",
+        waiver_approver="jan",
+        dependencies=dependencies(
+            review_vendor=lambda *_args: {
+                "eligibility": {"eligible": True, "reason": "needs_review"},
+                "dispatched": False,
+                "vendors": [],
+                "consensus": None,
+                "error": "review vendor unavailable",
+            },
+            merge=lambda *args: merges.append(args) or {"success": True, "status": "merged"},
+        ),
+    )
+    assert merges[0][3]["waived_head_sha"] == HEAD
+
+
+def test_replayed_operator_waiver_is_cleared_when_the_head_moved(tmp_path: Path) -> None:
+    plan = _gated_implementation_plan()
+    state = plan["nodes"][1]["state"]
+    state["outcome"] = "in_progress"
+    state["claimed_by"] = "run-1"
+    state["review_waiver"] = {
+        "reason": "hotfix approved in incident channel",
+        "source": "operator",
+        "approver": "jan",
+        "recorded_at": "2026-11-01T00:00:00Z",
+        "eligibility_reason": None,
+        "waived_head_sha": MOVED,
+    }
+    path = persisted_plan(tmp_path, plan)
+
+    result = execute_node(
+        path,
+        11,
+        approve_gate=True,
+        claim_id="run-1",
+        dependencies=dependencies(
+            review_vendor=lambda *_args: {
+                "eligibility": {"eligible": True, "reason": "needs_review"},
+                "dispatched": False,
+                "vendors": [],
+                "consensus": None,
+                "error": "review vendor unavailable",
+            },
+            merge=lambda *_args: pytest.fail("a waiver for another head must not merge"),
+        ),
+    )
+    assert result["outcome"] == "pending"
+    assert FilePlanStore(path).load()["nodes"][1]["state"]["review_waiver"] is None
+
+
+def test_replayed_operator_waiver_for_the_live_head_still_applies(tmp_path: Path) -> None:
+    plan = _gated_implementation_plan()
+    state = plan["nodes"][1]["state"]
+    state["outcome"] = "in_progress"
+    state["claimed_by"] = "run-1"
+    state["review_waiver"] = {
+        "reason": "hotfix approved in incident channel",
+        "source": "operator",
+        "approver": "jan",
+        "recorded_at": "2026-11-01T00:00:00Z",
+        "eligibility_reason": None,
+        "waived_head_sha": HEAD,
+    }
+    path = persisted_plan(tmp_path, plan)
+
+    result = execute_node(
+        path,
+        11,
+        approve_gate=True,
+        claim_id="run-1",
+        dependencies=dependencies(
+            review_vendor=lambda *_args: {
+                "eligibility": {"eligible": True, "reason": "needs_review"},
+                "dispatched": False,
+                "vendors": [],
+                "consensus": None,
+                "error": "review vendor unavailable",
+            },
+        ),
+    )
+    assert result["outcome"] == "merged"
+
+
+# Scenario ID: merge-pull-requests.head-moved-during-review-blocks
+def test_head_moved_during_review_is_not_bound_and_blocks(tmp_path: Path) -> None:
+    path = persisted_plan(tmp_path, _gated_implementation_plan())
+
+    def moved_review(*_args) -> dict:
+        review = clean_review()
+        review["reviewed_head_sha"] = HEAD
+        review["head_moved"] = True
+        return review
+
+    result = execute_node(
+        path,
+        11,
+        approve_gate=True,
+        dependencies=dependencies(
+            review_vendor=moved_review,
+            merge=lambda *_args: pytest.fail("a review of a moving head must not merge"),
+        ),
+    )
+    assert result["action"] == "vendor_review_gate"
+    assert result["outcome"] == "pending"
+    assert result["reason"] == "head moved during review"
+    verdict = FilePlanStore(path).load()["nodes"][1]["state"]["vendor_verdict"]
+    assert not (verdict or {}).get("binding")
+
+
+def test_fresh_review_binds_the_pre_dispatch_head(tmp_path: Path) -> None:
+    path = persisted_plan(tmp_path, _gated_implementation_plan())
+
+    def review_of_older_head(*_args) -> dict:
+        review = clean_review()
+        review["reviewed_head_sha"] = MOVED
+        review["head_moved"] = False
+        return review
+
+    result = execute_node(
+        path,
+        11,
+        approve_gate=True,
+        dependencies=dependencies(
+            review_vendor=review_of_older_head,
+            merge=lambda *_args: pytest.fail("a review of another head must not merge"),
+        ),
+    )
+    assert result["outcome"] == "pending"
+    binding = FilePlanStore(path).load()["nodes"][1]["state"]["vendor_verdict"]["binding"]
+    assert binding["head_sha"] == MOVED
+
+
+# Scenario ID: merge-pull-requests.earlier-commit-author-rejected
+def test_reviewer_that_authored_an_earlier_commit_blocks(tmp_path: Path) -> None:
+    path = persisted_plan(tmp_path, _gated_implementation_plan())
+    author = {
+        "login": "bot",
+        "vendor": "claude_code",
+        "session_id": "later-session",
+        "authors": [
+            {"vendor": "codex", "session_id": "codex-local"},
+            {"vendor": "claude_code", "session_id": "later-session"},
+        ],
+    }
+
+    result = execute_node(
+        path,
+        11,
+        approve_gate=True,
+        dependencies=dependencies(
+            pr_author=lambda _pr: dict(author),
+            merge=lambda *_args: pytest.fail("a self-review must not merge"),
+        ),
+    )
+    assert result["outcome"] == "pending"
+    assert "self-review" in result["reason"]
+    binding = FilePlanStore(path).load()["nodes"][1]["state"]["vendor_verdict"]["binding"]
+    assert {"vendor": "codex", "session_id": "codex-local"} in binding["authors"]
+
+
+def test_stored_verdict_from_an_earlier_commit_author_is_not_reused(tmp_path: Path) -> None:
+    path = persisted_plan(tmp_path, _gated_implementation_plan(_stored(HEAD, None)))
+    author = {
+        "login": "bot",
+        "vendor": "claude_code",
+        "session_id": "later-session",
+        "authors": [
+            {"vendor": "codex", "session_id": "codex-local"},
+            {"vendor": "claude_code", "session_id": "later-session"},
+        ],
+    }
+    dispatched: list[int] = []
+
+    result = execute_node(
+        path,
+        11,
+        approve_gate=True,
+        dependencies=dependencies(
+            pr_author=lambda _pr: dict(author),
+            review_vendor=lambda pr, *_rest: dispatched.append(pr) or clean_review(),
+            merge=lambda *_args: pytest.fail("a self-review must not merge"),
+        ),
+    )
+    assert dispatched == [11]
+    assert result["outcome"] == "pending"

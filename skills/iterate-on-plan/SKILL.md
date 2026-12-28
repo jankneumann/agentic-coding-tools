@@ -149,8 +149,8 @@ If any core files are missing, abort and recommend running `/plan-feature` first
 ### 3. Run Baseline Validation
 
 ```bash
-# Strict validation as starting point
-openspec validate $CHANGE_ID --strict
+# Strict validation + plan lint as starting point (lint findings are critical; see references/plan-lint.md)
+openspec validate $CHANGE_ID --strict; python3 "<skill-base-dir>/../plan-feature/scripts/plan_lint.py" $CHANGE_ID
 ```
 
 Record any validation failures. These become automatic critical-level findings in the first iteration.
@@ -327,6 +327,9 @@ Produce a **structured plan analysis** with findings in this format:
 | `convergence.merge-<aspect>-<vA>-and-<vB>` | Multiple variants picked for the same aspect (data_model / api / tests / layout) — humans wanted bits of both | Refine `design.md` to combine the picked elements; don't silently pick one |
 | `convergence.rewrite-<aspect>` | Zero variants picked for an aspect — none of them got it right | Rewrite the aspect in `design.md` from other context (proposal, spec deltas) — don't carry forward any variant's take |
 | `convergence.prefer-variant-<aspect>` | Single variant picked for an aspect (default source recorded in synthesis_plan) | The pick is unambiguous; refine to use that variant's approach |
+| `convergence.reframe` | Arena record present and the variants' changed-path divergence (mean pairwise Jaccard) exceeds its threshold (high) | Variants disagree on structure: revisit the proposal's framing in `design.md` before converging on the winner |
+| `convergence.graft-<vid>-<part>` | Arena record names a non-aspect part grafted from a non-winning variant (at most 2 grafts; more fails closed) | Fold that named part from `<vid>` into the winner's design; keep the winner as the base |
+| `convergence.arena-unrecorded` | Findings file has no arena record (legacy) — no winner, graft cap or divergence check applied (low) | Note it; re-run `/prototype-feature` if a recorded selection matters |
 | `workflow.prototype-recommended` | NOT a convergence finding — the **inverse advisory** emitted by step 6.5 when this iteration produces ≥3 high-criticality clarity+feasibility findings (D8) | Suggest running `/prototype-feature` BEFORE the next iteration; never auto-trigger |
 
 ### 6. Check Termination Conditions
@@ -385,8 +388,8 @@ For findings that are outside the scope of the current proposal:
 ### 8. Run Quality Checks
 
 ```bash
-# Validate proposal structure
-openspec validate $CHANGE_ID --strict
+# Validate proposal structure and plan lint (references/plan-lint.md)
+openspec validate $CHANGE_ID --strict; python3 "<skill-base-dir>/../plan-feature/scripts/plan_lint.py" $CHANGE_ID
 ```
 
 Additionally verify:

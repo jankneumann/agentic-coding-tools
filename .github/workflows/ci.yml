@@ -5,22 +5,134 @@ on:
     branches: [main]
   pull_request:
   merge_group:
+  workflow_dispatch:
+    inputs:
+      runner_lane:
+        description: "Runner lane for routed jobs: auto follows the CI_RUNNER_LANE repository variable"
+        type: choice
+        options: [auto, hosted, self-hosted]
+        default: auto
 
 permissions:
   contents: read
 
+# Cancel a superseded run rather than letting it finish alongside its successor.
+#
+# Only pull_request runs are cancelled. A push to main or a merge_group entry
+# must always run to completion, because nothing re-runs them later — cancelling
+# those would leave main with no recorded verdict.
+#
+# Two hung `test-integration` jobs on PR #463 ran concurrently for this reason:
+# the second push did not cancel the first, so both sat burning runner time.
+# The design here is taken from the earlier, unmerged `ci-pipeline-speedup`
+# branch, which measured 3 superseded runs out of 30 still executing to
+# completion.
+concurrency:
+  # Safety lives in the GROUP, not in the flag.
+  #
+  # This previously read `cancel-in-progress: ${{ github.event_name ==
+  # 'pull_request' }}`, which *looks* like "only cancel PR runs" and is not.
+  # A `${{ }}` expression yields a string, and a non-empty string — including
+  # "false" — is truthy for this field, so every event cancelled its
+  # predecessor. Pushes to main share the group `CI-refs/heads/main`, so a merge
+  # landing while the previous merge was still building killed that run.
+  #
+  # Observed, not theorised: 3 of the last 40 main runs were cancelled. On
+  # 2026-09-10 three merges 13s apart produced ok / CANCELLED / ok, and on
+  # 2026-09-04 the same shape. In both clusters the last run survives and the
+  # middle one dies, which is what `cancel-in-progress: true` does. Two pushes
+  # 40s apart (8efb87d1 -> b47dcaad) both survived, because a run that already
+  # finished cannot be cancelled. `1ad5da69` is on main today with no CI verdict
+  # of its own — exactly what the old comment here promised could not happen.
+  #
+  # Keying the group on `github.run_id` for anything that is not a pull request
+  # makes each such run a singleton: nothing else can join its group, so nothing
+  # can cancel it, whatever the flag evaluates to. Pull requests still key on the
+  # PR number and still supersede properly. The flag is now plainly `true`
+  # because that is what it always effectively was; writing it honestly is what
+  # stops the next reader trusting a condition that never applied.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
-  test:
-    runs-on: ubuntu-latest
+  test-openbao-credentials:
+    runs-on: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && ((github.event_name == 'workflow_dispatch' && inputs.runner_lane != 'auto') && inputs.runner_lane || vars.CI_RUNNER_LANE) == 'self-hosted' && fromJSON('["self-hosted","linux","ARM64","gx10"]') || 'ubuntu-latest' }}
+    timeout-minutes: 10
     defaults:
       run:
-        working-directory: agent-coordinator
+        working-directory: packages/openbao-credentials
 
+    steps:
+      - name: Refuse ineligible events on self-hosted runner
+        if: runner.environment == 'self-hosted' && !(github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
+        shell: bash
+        working-directory: ${{ github.workspace }}
+        run: |
+          echo "::error::Only push, workflow_dispatch and same-repository pull_request runs may execute on self-hosted runners (fork PRs and merge_group never); routing expression bypassed."
+          exit 1
+      - uses: actions/checkout@v7
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          # D6: the runner image sets UV_CACHE_DIR to this path; without it setup-uv would
+          # redirect the cache to $RUNNER_TEMP and an opted-in shared cache would go unused.
+          cache-local-path: /home/runner/.cache/uv
+
+      - name: Set up Python 3.12
+        run: uv python install 3.12
+
+      - name: Install locked dependencies
+        run: uv sync --locked
+
+      - name: Test shared OpenBao credentials package
+        run: uv run pytest tests -q
+
+  test-openbao-live:
+    # Hosted lane (container-engine): see .github/runner-lanes.yaml for the reason.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
 
       - name: Install uv
         uses: astral-sh/setup-uv@v7
+
+      - name: Set up Python 3.12
+        run: uv python install 3.12
+
+      - name: Install locked skill dependencies
+        run: uv sync --project skills --locked --all-extras
+
+      - name: Test isolated Langfuse credentials helper
+        run: skills/.venv/bin/python -m pytest skills/bao-vault/scripts/tests/test_langfuse_env.py -q
+
+      - name: Run pinned live OpenBao conformance matrix
+        run: bash skills/bao-vault/scripts/tests/integration/run_live_matrix.sh
+
+  test:
+    runs-on: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && ((github.event_name == 'workflow_dispatch' && inputs.runner_lane != 'auto') && inputs.runner_lane || vars.CI_RUNNER_LANE) == 'self-hosted' && fromJSON('["self-hosted","linux","ARM64","gx10"]') || 'ubuntu-latest' }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: agent-coordinator
+
+    steps:
+      - name: Refuse ineligible events on self-hosted runner
+        if: runner.environment == 'self-hosted' && !(github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
+        shell: bash
+        working-directory: ${{ github.workspace }}
+        run: |
+          echo "::error::Only push, workflow_dispatch and same-repository pull_request runs may execute on self-hosted runners (fork PRs and merge_group never); routing expression bypassed."
+          exit 1
+      - uses: actions/checkout@v7
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          # D6: the runner image sets UV_CACHE_DIR to this path; without it setup-uv would
+          # redirect the cache to $RUNNER_TEMP and an opted-in shared cache would go unused.
+          cache-local-path: /home/runner/.cache/uv
 
       - name: Set up Python 3.12
         run: uv python install 3.12
@@ -38,16 +150,28 @@ jobs:
         run: uv run pytest -m "not e2e and not integration"
 
   test-infra-skills:
-    runs-on: ubuntu-latest
+    runs-on: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && ((github.event_name == 'workflow_dispatch' && inputs.runner_lane != 'auto') && inputs.runner_lane || vars.CI_RUNNER_LANE) == 'self-hosted' && fromJSON('["self-hosted","linux","ARM64","gx10"]') || 'ubuntu-latest' }}
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: skills
 
     steps:
+      - name: Refuse ineligible events on self-hosted runner
+        if: runner.environment == 'self-hosted' && !(github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
+        shell: bash
+        working-directory: ${{ github.workspace }}
+        run: |
+          echo "::error::Only push, workflow_dispatch and same-repository pull_request runs may execute on self-hosted runners (fork PRs and merge_group never); routing expression bypassed."
+          exit 1
       - uses: actions/checkout@v7
 
       - name: Install uv
         uses: astral-sh/setup-uv@v7
+        with:
+          # D6: the runner image sets UV_CACHE_DIR to this path; without it setup-uv would
+          # redirect the cache to $RUNNER_TEMP and an opted-in shared cache would go unused.
+          cache-local-path: /home/runner/.cache/uv
 
       - name: Set up Python 3.12
         run: uv python install 3.12
@@ -60,8 +184,15 @@ jobs:
       - name: Lint (ruff)
         run: uv run ruff check .
 
+      # The bridge's _generated/ bindings are derived from the promoted
+      # contracts; fail when a contract edit was not followed by regeneration
+      # (generate-coordinator-clients-from-contracts).
+      - name: Bridge bindings are current
+        run: uv run python coordination-bridge/scripts/generate_bindings.py --check
+
       - name: Validate standalone skill install payload
         run: |
+          bash install.sh --mode copy --force --deps none --openspec-assets none --openspec-cli none --python-tools none
           bash install.sh --check
           uv run python validate-feature/scripts/linters/dependency_direction.py --skills-root .
 
@@ -114,12 +245,16 @@ jobs:
             tests/archive-roadmap \
             tests/autopilot \
             tests/autopilot-roadmap \
+            tests/candidate-work \
+            tests/collect-transcripts \
             tests/coordinator-task-status-renderer \
             tests/docs \
             tests/githooks \
             tests/integration \
+            tests/improve-harness \
             tests/iterate-on-plan \
             tests/langfuse \
+            tests/multiplayer-simulation \
             tests/phase-record-compaction \
             tests/plan-roadmap \
             tests/playwright-validator \
@@ -143,13 +278,25 @@ jobs:
           exit $status
 
   test-skills:
-    runs-on: ubuntu-latest
+    runs-on: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && ((github.event_name == 'workflow_dispatch' && inputs.runner_lane != 'auto') && inputs.runner_lane || vars.CI_RUNNER_LANE) == 'self-hosted' && fromJSON('["self-hosted","linux","ARM64","gx10"]') || 'ubuntu-latest' }}
+    timeout-minutes: 10
 
     steps:
+      - name: Refuse ineligible events on self-hosted runner
+        if: runner.environment == 'self-hosted' && !(github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
+        shell: bash
+        working-directory: ${{ github.workspace }}
+        run: |
+          echo "::error::Only push, workflow_dispatch and same-repository pull_request runs may execute on self-hosted runners (fork PRs and merge_group never); routing expression bypassed."
+          exit 1
       - uses: actions/checkout@v7
 
       - name: Install uv
         uses: astral-sh/setup-uv@v7
+        with:
+          # D6: the runner image sets UV_CACHE_DIR to this path; without it setup-uv would
+          # redirect the cache to $RUNNER_TEMP and an opted-in shared cache would go unused.
+          cache-local-path: /home/runner/.cache/uv
 
       - name: Set up Python 3.12
         run: uv python install 3.12
@@ -161,10 +308,76 @@ jobs:
       - name: Run skills tests
         run: agent-coordinator/.venv/bin/python -m pytest skills/bug-scrub/tests/ skills/fix-scrub/tests/ -v
 
-  validate-specs:
-    runs-on: ubuntu-latest
+  # Non-blocking by design (design D6): a stale skill audit is a prompt to
+  # re-run /skill-audit, not a defect in the change under review. Fails soft so
+  # an unrelated archetypes.yaml edit never blocks a merge.
+  skill-audit-freshness:
+    runs-on: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && ((github.event_name == 'workflow_dispatch' && inputs.runner_lane != 'auto') && inputs.runner_lane || vars.CI_RUNNER_LANE) == 'self-hosted' && fromJSON('["self-hosted","linux","ARM64","gx10"]') || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    continue-on-error: true
 
     steps:
+      - name: Refuse ineligible events on self-hosted runner
+        if: runner.environment == 'self-hosted' && !(github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
+        shell: bash
+        working-directory: ${{ github.workspace }}
+        run: |
+          echo "::error::Only push, workflow_dispatch and same-repository pull_request runs may execute on self-hosted runners (fork PRs and merge_group never); routing expression bypassed."
+          exit 1
+      - uses: actions/checkout@v7
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          # D6: the runner image sets UV_CACHE_DIR to this path; without it setup-uv would
+          # redirect the cache to $RUNNER_TEMP and an opted-in shared cache would go unused.
+          cache-local-path: /home/runner/.cache/uv
+
+      - name: Set up Python 3.12
+        run: uv python install 3.12
+
+      - name: Install dependencies
+        run: uv sync --all-extras
+        working-directory: agent-coordinator
+
+      - name: Check skill-audit report freshness
+        run: |
+          set +e
+          out="$(agent-coordinator/.venv/bin/python skills/skill-audit/scripts/skill_audit.py --all --check-freshness 2>&1)"
+          printf '%s\n' "$out"
+          # Two different facts, reported separately. A skill whose report's
+          # roster hash no longer matches archetypes.yaml has genuinely drifted
+          # and is worth re-auditing. A skill with no report at all has simply
+          # never been audited, which is the steady state for most of the
+          # corpus and is not drift.
+          drifted=$(printf '%s\n' "$out" | grep 'STALE' | grep -vc 'no report under' || true)
+          never=$(printf '%s\n' "$out" | grep -c 'no report under' || true)
+          if [ "${drifted:-0}" -gt 0 ]; then
+            printf '::warning title=skill-audit freshness::%s\n' \
+              "$drifted skill audit(s) drifted against the current archetypes.yaml. Re-run /skill-audit <skill> to refresh."
+          fi
+          if [ "${never:-0}" -gt 0 ]; then
+            printf '::notice title=skill-audit coverage::%s\n' \
+              "$never skill(s) have never been audited. Run /skill-audit <skill> to add coverage."
+          fi
+          # Always green. Per design D6 this job reports; it never gates. The
+          # underlying command exits 1 whenever any skill lacks a report, which
+          # is true for most of the corpus and would pin this check red forever,
+          # drowning the drift signal it exists to carry.
+          exit 0
+
+  validate-specs:
+    runs-on: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && ((github.event_name == 'workflow_dispatch' && inputs.runner_lane != 'auto') && inputs.runner_lane || vars.CI_RUNNER_LANE) == 'self-hosted' && fromJSON('["self-hosted","linux","ARM64","gx10"]') || 'ubuntu-latest' }}
+    timeout-minutes: 10
+
+    steps:
+      - name: Refuse ineligible events on self-hosted runner
+        if: runner.environment == 'self-hosted' && !(github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
+        shell: bash
+        working-directory: ${{ github.workspace }}
+        run: |
+          echo "::error::Only push, workflow_dispatch and same-repository pull_request runs may execute on self-hosted runners (fork PRs and merge_group never); routing expression bypassed."
+          exit 1
       - uses: actions/checkout@v7
 
       # Pinned via `.openspec-version`, not `@latest` (issue #318). `--strict`
@@ -174,6 +387,12 @@ jobs:
       # publish. Bump the pin by editing that one file; every other install
       # site (scripts/setup-cli.sh, the session-bootstrap scripts,
       # skills/install.sh) reads it too, so local and CI cannot disagree.
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          # The hosted image preinstalls node/npm; the self-hosted runner image does not (D10).
+          node-version: '22'
+
       - name: Install openspec
         run: npm install -g "@fission-ai/openspec@$(tr -d '[:space:]' < .openspec-version)"
 
@@ -221,9 +440,17 @@ jobs:
   # of it, because at those points there is no other branch to inherit from. The
   # rule itself lives in gate.py, not here — this job selects it and nothing more.
   context-drift-gate:
-    runs-on: ubuntu-latest
+    runs-on: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && ((github.event_name == 'workflow_dispatch' && inputs.runner_lane != 'auto') && inputs.runner_lane || vars.CI_RUNNER_LANE) == 'self-hosted' && fromJSON('["self-hosted","linux","ARM64","gx10"]') || 'ubuntu-latest' }}
+    timeout-minutes: 10
 
     steps:
+      - name: Refuse ineligible events on self-hosted runner
+        if: runner.environment == 'self-hosted' && !(github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
+        shell: bash
+        working-directory: ${{ github.workspace }}
+        run: |
+          echo "::error::Only push, workflow_dispatch and same-repository pull_request runs may execute on self-hosted runners (fork PRs and merge_group never); routing expression bypassed."
+          exit 1
       - uses: actions/checkout@v7
         with:
           # The gate scopes work-package context-impact validation to
@@ -233,6 +460,10 @@ jobs:
 
       - name: Install uv
         uses: astral-sh/setup-uv@v7
+        with:
+          # D6: the runner image sets UV_CACHE_DIR to this path; without it setup-uv would
+          # redirect the cache to $RUNNER_TEMP and an opted-in shared cache would go unused.
+          cache-local-path: /home/runner/.cache/uv
 
       - name: Set up Python 3.12
         run: uv python install 3.12
@@ -338,6 +569,84 @@ jobs:
           path: ${{ runner.temp }}/context-gate-metrics.jsonl
           if-no-files-found: ignore
 
+  # Contract breaking-change gate (generate-coordinator-clients-from-contracts,
+  # design D4). Compares every promoted OpenAPI document under
+  # `openspec/contracts/**/openapi/` that the branch changes against its
+  # merge-base version with a pinned oasdiff, and fails on any ERR-level finding
+  # not acknowledged in a touched change's
+  # `contracts/accepted-breaking-changes.yaml`.
+  #
+  # oasdiff is pinned as a Go module version (scripts/contract_gate/oasdiff.sum),
+  # installed with `go install` under Go's checksum-database verification;
+  # fetch_oasdiff.py refuses to install if that verification is disabled or the
+  # go.mod hash differs from the recorded one. Go 1.26 is what v1.33.0 requires.
+  #
+  # Runs on all three events, like context-drift-gate, with the comparison base
+  # chosen per event inside the step: the PR's target branch, the merge group's
+  # base commit, or the pre-push tip of main (so a push compares exactly the
+  # commits it landed).
+  contract-breaking-change-gate:
+    runs-on: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && ((github.event_name == 'workflow_dispatch' && inputs.runner_lane != 'auto') && inputs.runner_lane || vars.CI_RUNNER_LANE) == 'self-hosted' && fromJSON('["self-hosted","linux","ARM64","gx10"]') || 'ubuntu-latest' }}
+    timeout-minutes: 10
+
+    steps:
+      - name: Refuse ineligible events on self-hosted runner
+        if: runner.environment == 'self-hosted' && !(github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
+        shell: bash
+        working-directory: ${{ github.workspace }}
+        run: |
+          echo "::error::Only push, workflow_dispatch and same-repository pull_request runs may execute on self-hosted runners (fork PRs and merge_group never); routing expression bypassed."
+          exit 1
+      - uses: actions/checkout@v7
+        with:
+          # The gate needs the merge base and the base versions of each document.
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: '1.26.x'
+          cache: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          # D6: the runner image sets UV_CACHE_DIR to this path; without it setup-uv would
+          # redirect the cache to $RUNNER_TEMP and an opted-in shared cache would go unused.
+          cache-local-path: /home/runner/.cache/uv
+
+      - name: Set up Python 3.12
+        run: uv python install 3.12
+
+      - name: Install skills deps
+        working-directory: skills
+        run: uv sync --all-extras
+
+      - name: Test the gate
+        run: skills/.venv/bin/python -m pytest scripts/contract_gate/tests -q
+
+      - name: Install and verify oasdiff
+        run: skills/.venv/bin/python scripts/contract_gate/fetch_oasdiff.py --bin-dir "$RUNNER_TEMP/bin"
+
+      - name: Check promoted contracts for breaking changes
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          MERGE_GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          case "$EVENT_NAME" in
+            pull_request) BASE="origin/$BASE_REF" ;;
+            merge_group)  BASE="$MERGE_GROUP_BASE_SHA" ;;
+            push)         BASE="$PUSH_BEFORE_SHA" ;;
+            *)
+              echo "::error::contract gate: unhandled event '$EVENT_NAME'"
+              exit 1
+              ;;
+          esac
+          skills/.venv/bin/python scripts/contract_gate/check_breaking.py \
+            --base "$BASE" --oasdiff "$RUNNER_TEMP/bin/oasdiff"
+
   # Coverage no-decrease ratchet (introduce-fitness-function-gates, design D5).
   #
   # Deliberately its own job rather than a `--cov` flag bolted onto `test` and
@@ -356,14 +665,25 @@ jobs:
   # pyproject: coverage is a CI-only concern here, and neither package's
   # dependency set should grow for it.
   coverage-ratchet:
-    runs-on: ubuntu-latest
+    runs-on: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && ((github.event_name == 'workflow_dispatch' && inputs.runner_lane != 'auto') && inputs.runner_lane || vars.CI_RUNNER_LANE) == 'self-hosted' && fromJSON('["self-hosted","linux","ARM64","gx10"]') || 'ubuntu-latest' }}
     timeout-minutes: 20
 
     steps:
+      - name: Refuse ineligible events on self-hosted runner
+        if: runner.environment == 'self-hosted' && !(github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
+        shell: bash
+        working-directory: ${{ github.workspace }}
+        run: |
+          echo "::error::Only push, workflow_dispatch and same-repository pull_request runs may execute on self-hosted runners (fork PRs and merge_group never); routing expression bypassed."
+          exit 1
       - uses: actions/checkout@v7
 
       - name: Install uv
         uses: astral-sh/setup-uv@v7
+        with:
+          # D6: the runner image sets UV_CACHE_DIR to this path; without it setup-uv would
+          # redirect the cache to $RUNNER_TEMP and an opted-in shared cache would go unused.
+          cache-local-path: /home/runner/.cache/uv
 
       - name: Set up Python 3.12
         run: uv python install 3.12
@@ -402,16 +722,28 @@ jobs:
   # that isn't COPY'd (e.g., `from gen_eval import ...` when
   # the gen-eval wheel isn't in .venv or evaluation/ isn't bundled).
   check-docker-imports:
-    runs-on: ubuntu-latest
+    runs-on: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && ((github.event_name == 'workflow_dispatch' && inputs.runner_lane != 'auto') && inputs.runner_lane || vars.CI_RUNNER_LANE) == 'self-hosted' && fromJSON('["self-hosted","linux","ARM64","gx10"]') || 'ubuntu-latest' }}
+    timeout-minutes: 10
     defaults:
       run:
         working-directory: agent-coordinator
 
     steps:
+      - name: Refuse ineligible events on self-hosted runner
+        if: runner.environment == 'self-hosted' && !(github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
+        shell: bash
+        working-directory: ${{ github.workspace }}
+        run: |
+          echo "::error::Only push, workflow_dispatch and same-repository pull_request runs may execute on self-hosted runners (fork PRs and merge_group never); routing expression bypassed."
+          exit 1
       - uses: actions/checkout@v7
 
       - name: Install uv
         uses: astral-sh/setup-uv@v7
+        with:
+          # D6: the runner image sets UV_CACHE_DIR to this path; without it setup-uv would
+          # redirect the cache to $RUNNER_TEMP and an opted-in shared cache would go unused.
+          cache-local-path: /home/runner/.cache/uv
 
       - name: Set up Python 3.12
         run: uv python install 3.12
@@ -433,7 +765,9 @@ jobs:
   # (e.g., missing system libraries, PYTHONPATH issues, lazy imports from
   # third-party code).
   docker-smoke-import:
+    # Hosted lane (container-engine): see .github/runner-lanes.yaml for the reason.
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     # Build context is now repo root (D8 Strategy A) so the Dockerfile can
     # COPY both agent-coordinator/ and packages/gen-eval/ in a single build.
     # No working-directory override — the build-push-action uses context: .
@@ -473,6 +807,10 @@ jobs:
               'src.http_proxy',
               'src.config',
               'gen_eval.mcp_service',
+              # system_one_decisions — shared seam for calibrated System One
+              # (TypeSafe Jev) decisions, fallback-only for now.
+              'system_one_decisions',
+              'openbao_credentials',
           ]
 
           failures = []
@@ -501,10 +839,18 @@ jobs:
           "
 
   formal-coordination:
-    runs-on: ubuntu-latest
+    runs-on: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && ((github.event_name == 'workflow_dispatch' && inputs.runner_lane != 'auto') && inputs.runner_lane || vars.CI_RUNNER_LANE) == 'self-hosted' && fromJSON('["self-hosted","linux","ARM64","gx10"]') || 'ubuntu-latest' }}
+    timeout-minutes: 10
     continue-on-error: true
 
     steps:
+      - name: Refuse ineligible events on self-hosted runner
+        if: runner.environment == 'self-hosted' && !(github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
+        shell: bash
+        working-directory: ${{ github.workspace }}
+        run: |
+          echo "::error::Only push, workflow_dispatch and same-repository pull_request runs may execute on self-hosted runners (fork PRs and merge_group never); routing expression bypassed."
+          exit 1
       - uses: actions/checkout@v7
 
       - name: Install Java
@@ -517,7 +863,9 @@ jobs:
         run: .github/scripts/run_tlc.sh
 
   test-integration:
+    # Hosted lane (container-engine): see .github/runner-lanes.yaml for the reason.
     runs-on: ubuntu-latest
+    timeout-minutes: 15
 
     services:
       postgres:
@@ -547,10 +895,17 @@ jobs:
 
       - name: Apply database migrations
         run: |
+          set -euo pipefail
           sudo apt-get install -y postgresql-client
           for f in agent-coordinator/database/migrations/*.sql; do
-            PGPASSWORD=postgres psql -h localhost -p 54322 -U postgres -d postgres -f "$f"
+            PGPASSWORD=postgres psql -v ON_ERROR_STOP=1 -h localhost -p 54322 -U postgres -d postgres -f "$f"
           done
+          PGPASSWORD=postgres \
+          POSTGRES_USER=postgres \
+          POSTGRES_DB=postgres \
+          PGHOST=localhost \
+          PGPORT=54322 \
+            bash agent-coordinator/database/migrations/999_record_schema_migrations.sh
 
       - name: Wait for DB readiness
         run: cd agent-coordinator && uv run python scripts/wait_for_db.py
@@ -567,6 +922,7 @@ jobs:
           COORDINATOR_PROFILE: local
 
   gen-eval:
+    # Hosted lane (container-engine): see .github/runner-lanes.yaml for the reason.
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
@@ -634,17 +990,28 @@ jobs:
   gen-eval-tests:
     # Package-level unit tests for packages/gen-eval/ (task 3.4, D10).
     # Runs in parallel with other jobs; does NOT require a live DB.
-    runs-on: ubuntu-latest
+    runs-on: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && ((github.event_name == 'workflow_dispatch' && inputs.runner_lane != 'auto') && inputs.runner_lane || vars.CI_RUNNER_LANE) == 'self-hosted' && fromJSON('["self-hosted","linux","ARM64","gx10"]') || 'ubuntu-latest' }}
     timeout-minutes: 15
     defaults:
       run:
         working-directory: packages/gen-eval
 
     steps:
+      - name: Refuse ineligible events on self-hosted runner
+        if: runner.environment == 'self-hosted' && !(github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
+        shell: bash
+        working-directory: ${{ github.workspace }}
+        run: |
+          echo "::error::Only push, workflow_dispatch and same-repository pull_request runs may execute on self-hosted runners (fork PRs and merge_group never); routing expression bypassed."
+          exit 1
       - uses: actions/checkout@v7
 
       - name: Install uv
         uses: astral-sh/setup-uv@v7
+        with:
+          # D6: the runner image sets UV_CACHE_DIR to this path; without it setup-uv would
+          # redirect the cache to $RUNNER_TEMP and an opted-in shared cache would go unused.
+          cache-local-path: /home/runner/.cache/uv
 
       - name: Set up Python 3.12
         run: uv python install 3.12
@@ -711,6 +1078,187 @@ jobs:
           path: packages/gen-eval/evaluation/.reports/
           if-no-files-found: ignore
 
+  # Package-level unit tests for packages/code-search/.
+  #
+  # Added 2026-09-08. Until then this suite ran nowhere: CI covered two of the
+  # four `packages/` trees, so when `complete-incremental-semantic-indexing` was
+  # archived on 2026-07-25 and moved its contract schemas under
+  # `openspec/changes/archive/`, 14 assertions in `test_incremental_contracts.py`
+  # went red and stayed red for six weeks. Nothing was wrong with the code; there
+  # was simply no observer.
+  #
+  # Installs `--extra dev` only, NOT `--all-extras`. The `index` extra pulls
+  # cocoindex + sentence-transformers (and thus torch), which is minutes of
+  # download for three tests. Those three carry `@pytest.mark.requires_embedder`
+  # and the suite's own conftest skips them when cocoindex is unimportable, so
+  # the omission is visible in the run's skip count rather than silent.
+  #
+  # No lint step: this package has no ruff configuration and 78 default-profile
+  # findings. Adopting a style here is its own change, not a precondition for
+  # running the tests that already exist.
+  code-search-tests:
+    runs-on: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && ((github.event_name == 'workflow_dispatch' && inputs.runner_lane != 'auto') && inputs.runner_lane || vars.CI_RUNNER_LANE) == 'self-hosted' && fromJSON('["self-hosted","linux","ARM64","gx10"]') || 'ubuntu-latest' }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: packages/code-search
+
+    steps:
+      - name: Refuse ineligible events on self-hosted runner
+        if: runner.environment == 'self-hosted' && !(github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
+        shell: bash
+        working-directory: ${{ github.workspace }}
+        run: |
+          echo "::error::Only push, workflow_dispatch and same-repository pull_request runs may execute on self-hosted runners (fork PRs and merge_group never); routing expression bypassed."
+          exit 1
+      - uses: actions/checkout@v7
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          # D6: the runner image sets UV_CACHE_DIR to this path; without it setup-uv would
+          # redirect the cache to $RUNNER_TEMP and an opted-in shared cache would go unused.
+          cache-local-path: /home/runner/.cache/uv
+
+      - name: Set up Python 3.12
+        run: uv python install 3.12
+
+      - name: Install code-search with dev extras
+        run: uv sync --extra dev
+
+      - name: Run pytest
+        run: uv run pytest
+
+  # Package-level unit tests for packages/system-one-decisions/.
+  #
+  # Modeled on code-search-tests above: same no-lint rationale applies (no
+  # ruff/mypy config in this package yet) — a style pass is its own change,
+  # not a precondition for running the tests that already exist.
+  system-one-decisions-tests:
+    runs-on: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && ((github.event_name == 'workflow_dispatch' && inputs.runner_lane != 'auto') && inputs.runner_lane || vars.CI_RUNNER_LANE) == 'self-hosted' && fromJSON('["self-hosted","linux","ARM64","gx10"]') || 'ubuntu-latest' }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: packages/system-one-decisions
+
+    steps:
+      - name: Refuse ineligible events on self-hosted runner
+        if: runner.environment == 'self-hosted' && !(github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
+        shell: bash
+        working-directory: ${{ github.workspace }}
+        run: |
+          echo "::error::Only push, workflow_dispatch and same-repository pull_request runs may execute on self-hosted runners (fork PRs and merge_group never); routing expression bypassed."
+          exit 1
+      - uses: actions/checkout@v7
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          # D6: the runner image sets UV_CACHE_DIR to this path; without it setup-uv would
+          # redirect the cache to $RUNNER_TEMP and an opted-in shared cache would go unused.
+          cache-local-path: /home/runner/.cache/uv
+
+      - name: Set up Python 3.12
+        run: uv python install 3.12
+
+      - name: Install system-one-decisions with dev extras
+        run: uv sync --extra dev
+
+      - name: Run pytest
+        run: uv run pytest
+
+  # Package tests for packages/test-oracle-audit/ (OpenSpec pilot-test-quality-audit).
+  # Runs every stage in dry-run against committed fixture projects: no API keys,
+  # no network, and audited pytest runs use the current interpreter (--python).
+  test-oracle-audit-tests:
+    runs-on: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && ((github.event_name == 'workflow_dispatch' && inputs.runner_lane != 'auto') && inputs.runner_lane || vars.CI_RUNNER_LANE) == 'self-hosted' && fromJSON('["self-hosted","linux","ARM64","gx10"]') || 'ubuntu-latest' }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: packages/test-oracle-audit
+
+    steps:
+      - name: Refuse ineligible events on self-hosted runner
+        if: runner.environment == 'self-hosted' && !(github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
+        shell: bash
+        working-directory: ${{ github.workspace }}
+        run: |
+          echo "::error::Only push, workflow_dispatch and same-repository pull_request runs may execute on self-hosted runners (fork PRs and merge_group never); routing expression bypassed."
+          exit 1
+      - uses: actions/checkout@v7
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          # D6: the runner image sets UV_CACHE_DIR to this path; without it setup-uv would
+          # redirect the cache to $RUNNER_TEMP and an opted-in shared cache would go unused.
+          cache-local-path: /home/runner/.cache/uv
+
+      - name: Set up Python 3.12
+        run: uv python install 3.12
+
+      - name: Install test-oracle-audit with dev extras
+        run: uv sync --extra dev
+
+      - name: Run pytest
+        run: uv run pytest -q
+
+      - name: Lint
+        run: uv run ruff check .
+
+  # Package-level unit tests, lint and types for packages/agent-scenarios/.
+  #
+  # Added 2026-09-08 alongside code-search-tests, for the same reason: this tree
+  # had a full suite and no CI job. Its tests were green, but `strict = true` in
+  # its own pyproject had never been enforced and had accumulated 12 errors, and
+  # its uv.lock had drifted from packages/gen-eval's dev group.
+  #
+  # mypy blocks here rather than carrying the `continue-on-error: true` that
+  # gen-eval-tests uses: the package is clean under --strict as of this commit,
+  # so a non-blocking step would only invite it to rot again.
+  agent-scenarios-tests:
+    runs-on: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && ((github.event_name == 'workflow_dispatch' && inputs.runner_lane != 'auto') && inputs.runner_lane || vars.CI_RUNNER_LANE) == 'self-hosted' && fromJSON('["self-hosted","linux","ARM64","gx10"]') || 'ubuntu-latest' }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: packages/agent-scenarios
+
+    steps:
+      - name: Refuse ineligible events on self-hosted runner
+        if: runner.environment == 'self-hosted' && !(github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
+        shell: bash
+        working-directory: ${{ github.workspace }}
+        run: |
+          echo "::error::Only push, workflow_dispatch and same-repository pull_request runs may execute on self-hosted runners (fork PRs and merge_group never); routing expression bypassed."
+          exit 1
+      - uses: actions/checkout@v7
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          # D6: the runner image sets UV_CACHE_DIR to this path; without it setup-uv would
+          # redirect the cache to $RUNNER_TEMP and an opted-in shared cache would go unused.
+          cache-local-path: /home/runner/.cache/uv
+
+      - name: Set up Python 3.12
+        run: uv python install 3.12
+
+      - name: Install agent-scenarios with all extras
+        # gen-eval is a path dependency; --locked asserts uv.lock is in sync
+        # with both pyproject files rather than silently re-resolving.
+        run: uv sync --all-extras --locked
+
+      - name: Lint (ruff)
+        run: uv run ruff check .
+
+      - name: Type-check (mypy)
+        run: uv run mypy src/
+
+      - name: Run pytest
+        # The `gx10` marker covers tests needing live vendor CLIs; they are not
+        # available on a hosted runner and deselect here rather than erroring.
+        run: uv run pytest -m "not gx10"
+
   # Full-capability requirement-traceability sweep (task 5.7, design D12).
   #
   # ONE job on all three declared events (`push` to main, `pull_request`,
@@ -730,9 +1278,17 @@ jobs:
   # non-blocking run — see D12 for why this is an invariant, not a
   # coincidence.
   requirement-traceability-sweep:
-    runs-on: ubuntu-latest
+    runs-on: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && ((github.event_name == 'workflow_dispatch' && inputs.runner_lane != 'auto') && inputs.runner_lane || vars.CI_RUNNER_LANE) == 'self-hosted' && fromJSON('["self-hosted","linux","ARM64","gx10"]') || 'ubuntu-latest' }}
+    timeout-minutes: 10
 
     steps:
+      - name: Refuse ineligible events on self-hosted runner
+        if: runner.environment == 'self-hosted' && !(github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
+        shell: bash
+        working-directory: ${{ github.workspace }}
+        run: |
+          echo "::error::Only push, workflow_dispatch and same-repository pull_request runs may execute on self-hosted runners (fork PRs and merge_group never); routing expression bypassed."
+          exit 1
       - uses: actions/checkout@v7
         with:
           # Change-id derivation diffs against the PR/merge-group base
@@ -741,6 +1297,10 @@ jobs:
 
       - name: Install uv
         uses: astral-sh/setup-uv@v7
+        with:
+          # D6: the runner image sets UV_CACHE_DIR to this path; without it setup-uv would
+          # redirect the cache to $RUNNER_TEMP and an opted-in shared cache would go unused.
+          cache-local-path: /home/runner/.cache/uv
 
       - name: Set up Python 3.12
         run: uv python install 3.12
@@ -898,8 +1458,40 @@ jobs:
             push)
               # Union mode: every on-branch delta shadows the archive at once.
               # Report-only — its exit status must not depend on what it found.
+              #
+              # Non-blocking is right (a run that fires after the merge cannot
+              # stop it going red), but until 2026-09-09 it was also silent: the
+              # verdict went to a log nobody opens, so accumulated debt only ever
+              # surfaced when some unrelated pull request happened to touch a
+              # change directory and hit the *blocking* mode. Whoever wrote that
+              # PR then inherited it. Annotating keeps the merge unblocked while
+              # putting the finding on the commit and in the run summary, so the
+              # debt is attributable to the merge that introduced it.
               echo "requirement-traceability sweep: post-merge report (union of every on-branch delta, non-blocking)"
-              run_gate ""
+              run_gate "" | tee /tmp/traceability-union.log
+              gate_rc=${PIPESTATUS[0]}
+              if [[ $gate_rc -ne 0 ]]; then
+                echo "::warning::requirement-traceability sweep: main carries unaccounted requirements (gate exit ${gate_rc}). Not blocking this merge — see the job summary, and cite or excuse them before the next pull request inherits the failure."
+                # `${GITHUB_STEP_SUMMARY:-}` on purpose: this fragment is executed
+                # verbatim by skills/tests/validate-feature/test_ci_sweep_wiring.py,
+                # where that variable does not exist. Under `set -u` an unbound
+                # variable is fatal regardless of `set +e`, so the bare form turned
+                # a non-blocking report into a failing job outside Actions.
+                if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+                  {
+                    echo "### Requirement traceability — post-merge debt"
+                    echo
+                    echo "The union sweep over every on-branch delta exited ${gate_rc}."
+                    echo "This does not block the merge. It blocks the next pull request that touches a change directory."
+                    echo
+                    echo '```'
+                    sed -n '/^errors:/,/^$/p;/^forward failures:/,/^$/p;/^reverse failures:/,/^$/p' /tmp/traceability-union.log
+                    echo '```'
+                  } >> "$GITHUB_STEP_SUMMARY"
+                fi
+              elif [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+                echo "### Requirement traceability — clean" >> "$GITHUB_STEP_SUMMARY"
+              fi
               echo "requirement-traceability sweep: post-merge run never blocks; exiting 0 regardless of the result above"
               exit 0
               ;;
@@ -924,18 +1516,28 @@ jobs:
     # construction. The live measurement is deliberately NOT a CI job — it needs
     # a real index and minutes of indexing — and its output, the committed
     # report under docs/evaluation/semantic-context/, is what CI reads.
-    runs-on: ubuntu-latest
+    runs-on: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && ((github.event_name == 'workflow_dispatch' && inputs.runner_lane != 'auto') && inputs.runner_lane || vars.CI_RUNNER_LANE) == 'self-hosted' && fromJSON('["self-hosted","linux","ARM64","gx10"]') || 'ubuntu-latest' }}
     timeout-minutes: 15
     defaults:
       run:
         working-directory: packages/context-eval
 
     steps:
+      - name: Refuse ineligible events on self-hosted runner
+        if: runner.environment == 'self-hosted' && !(github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
+        shell: bash
+        working-directory: ${{ github.workspace }}
+        run: |
+          echo "::error::Only push, workflow_dispatch and same-repository pull_request runs may execute on self-hosted runners (fork PRs and merge_group never); routing expression bypassed."
+          exit 1
       - uses: actions/checkout@v7
 
       - name: Install uv
         uses: astral-sh/setup-uv@v7
         with:
+          # D6: the runner image sets UV_CACHE_DIR to this path; without it setup-uv would
+          # redirect the cache to $RUNNER_TEMP and an opted-in shared cache would go unused.
+          cache-local-path: /home/runner/.cache/uv
           # Pinned, like every tool below and like the openspec CLI in
           # validate-specs. That one used to float on `@latest`, which let a
           # local 1.1.1 and CI's 1.6.0 disagree about the same tree and nearly
@@ -990,10 +1592,17 @@ jobs:
     # It adds nothing at runtime and reaches no service: no database, no
     # embedder, no coordinator. It reads one committed source constant and one
     # committed report.
-    runs-on: ubuntu-latest
+    runs-on: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && ((github.event_name == 'workflow_dispatch' && inputs.runner_lane != 'auto') && inputs.runner_lane || vars.CI_RUNNER_LANE) == 'self-hosted' && fromJSON('["self-hosted","linux","ARM64","gx10"]') || 'ubuntu-latest' }}
     timeout-minutes: 10
 
     steps:
+      - name: Refuse ineligible events on self-hosted runner
+        if: runner.environment == 'self-hosted' && !(github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
+        shell: bash
+        working-directory: ${{ github.workspace }}
+        run: |
+          echo "::error::Only push, workflow_dispatch and same-repository pull_request runs may execute on self-hosted runners (fork PRs and merge_group never); routing expression bypassed."
+          exit 1
       - uses: actions/checkout@v7
         with:
           # Full history, because one of the six expiry conditions asks git
@@ -1006,6 +1615,9 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@v7
         with:
+          # D6: the runner image sets UV_CACHE_DIR to this path; without it setup-uv would
+          # redirect the cache to $RUNNER_TEMP and an opted-in shared cache would go unused.
+          cache-local-path: /home/runner/.cache/uv
           # Pinned, like the `context-eval` job above and for the same reason:
           # `ci.yml` already carries one unpinned installer (issue #318) whose
           # drift let a local and a CI version disagree about the same tree.
@@ -1078,6 +1690,7 @@ jobs:
       github.event_name == 'pull_request'
       && github.event.pull_request.user.login == 'dependabot[bot]'
       && github.event.pull_request.head.repo.full_name == github.repository
+    # Hosted lane (privileged-token): see .github/runner-lanes.yaml for the reason.
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
@@ -1257,13 +1870,25 @@ jobs:
   #     point, where `cleanup-feature` performs the canonical spec merge.
   #   * decisions.timeline  — already covered by validate-decision-index above.
   validate-context-producers:
-    runs-on: ubuntu-latest
+    runs-on: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && ((github.event_name == 'workflow_dispatch' && inputs.runner_lane != 'auto') && inputs.runner_lane || vars.CI_RUNNER_LANE) == 'self-hosted' && fromJSON('["self-hosted","linux","ARM64","gx10"]') || 'ubuntu-latest' }}
+    timeout-minutes: 10
 
     steps:
+      - name: Refuse ineligible events on self-hosted runner
+        if: runner.environment == 'self-hosted' && !(github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
+        shell: bash
+        working-directory: ${{ github.workspace }}
+        run: |
+          echo "::error::Only push, workflow_dispatch and same-repository pull_request runs may execute on self-hosted runners (fork PRs and merge_group never); routing expression bypassed."
+          exit 1
       - uses: actions/checkout@v7
 
       - name: Install uv
         uses: astral-sh/setup-uv@v7
+        with:
+          # D6: the runner image sets UV_CACHE_DIR to this path; without it setup-uv would
+          # redirect the cache to $RUNNER_TEMP and an opted-in shared cache would go unused.
+          cache-local-path: /home/runner/.cache/uv
 
       - name: Set up Python 3.12
         run: uv python install 3.12
@@ -1288,17 +1913,89 @@ jobs:
             exit 1
           fi
 
+  # Rule-to-enforcer registry (docs/enforcement/rules.yaml): every registry-backed
+  # rule's enforcer must still fail on its recorded commit, the AGENTS.md table must
+  # match the registry, and no waiver may be expired or incomplete. Proofs export
+  # old commits, so this job needs full history (fetch-depth: 0).
+  enforcement-proofs:
+    runs-on: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && ((github.event_name == 'workflow_dispatch' && inputs.runner_lane != 'auto') && inputs.runner_lane || vars.CI_RUNNER_LANE) == 'self-hosted' && fromJSON('["self-hosted","linux","ARM64","gx10"]') || 'ubuntu-latest' }}
+    timeout-minutes: 20
+
+    steps:
+      - name: Refuse ineligible events on self-hosted runner
+        if: runner.environment == 'self-hosted' && !(github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
+        shell: bash
+        working-directory: ${{ github.workspace }}
+        run: |
+          echo "::error::Only push, workflow_dispatch and same-repository pull_request runs may execute on self-hosted runners (fork PRs and merge_group never); routing expression bypassed."
+          exit 1
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          # D6: the runner image sets UV_CACHE_DIR to this path; without it setup-uv would
+          # redirect the cache to $RUNNER_TEMP and an opted-in shared cache would go unused.
+          cache-local-path: /home/runner/.cache/uv
+
+      - name: Set up Python 3.12
+        run: uv python install 3.12
+
+      - name: Install skills deps
+        working-directory: skills
+        run: uv sync --all-extras
+
+      - name: Registry structure
+        run: skills/.venv/bin/python scripts/enforcement_registry.py check
+
+      - name: AGENTS.md rule table matches the registry
+        run: skills/.venv/bin/python scripts/enforcement_registry.py render --check
+
+      - name: Waivers are complete and unexpired
+        run: skills/.venv/bin/python scripts/enforcement_registry.py waivers
+
+      - name: Every enforcer fails on its recorded commit
+        run: skills/.venv/bin/python scripts/prove_enforcer.py --all
+
+      # New changes must pass; changes in docs/enforcement/plan-lint-baseline.txt
+      # only warn, and the baseline may not gain entries relative to the base branch.
+      - name: Plan artifacts pass plan-lint (grandfathered changes warn)
+        run: skills/.venv/bin/python skills/plan-feature/scripts/plan_lint.py --all --github --base-ref "origin/${{ github.base_ref || 'main' }}"
+
+      - name: Principle files are well-formed
+        run: skills/.venv/bin/python scripts/principle_files.py check
+
+      - name: AGENTS.md principle index matches the files
+        run: skills/.venv/bin/python scripts/principle_files.py render --check
+
+      - name: Session-log principle citations name existing principles
+        run: skills/.venv/bin/python scripts/principle_files.py citations --all
+
   # The codebase-atlas renderer must keep working, and its view-model must stay
   # deterministic — that property is what makes `make atlas-check` meaningful.
   # The rendered HTML itself is gitignored, so it is never checked for drift here.
   test-codebase-atlas:
-    runs-on: ubuntu-latest
+    runs-on: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && ((github.event_name == 'workflow_dispatch' && inputs.runner_lane != 'auto') && inputs.runner_lane || vars.CI_RUNNER_LANE) == 'self-hosted' && fromJSON('["self-hosted","linux","ARM64","gx10"]') || 'ubuntu-latest' }}
+    timeout-minutes: 10
 
     steps:
+      - name: Refuse ineligible events on self-hosted runner
+        if: runner.environment == 'self-hosted' && !(github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
+        shell: bash
+        working-directory: ${{ github.workspace }}
+        run: |
+          echo "::error::Only push, workflow_dispatch and same-repository pull_request runs may execute on self-hosted runners (fork PRs and merge_group never); routing expression bypassed."
+          exit 1
       - uses: actions/checkout@v7
 
       - name: Install uv
         uses: astral-sh/setup-uv@v7
+        with:
+          # D6: the runner image sets UV_CACHE_DIR to this path; without it setup-uv would
+          # redirect the cache to $RUNNER_TEMP and an opted-in shared cache would go unused.
+          cache-local-path: /home/runner/.cache/uv
 
       - name: Set up Python 3.12
         run: uv python install 3.12

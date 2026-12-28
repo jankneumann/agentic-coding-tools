@@ -1,19 +1,19 @@
 {
-  "generated_at": "2026-09-02T10:23:05+00:00",
+  "generated_at": "2026-11-28T17:30:05+00:00",
   "summary": {
-    "total_comments": 2506,
-    "total_with_markers": 20,
+    "total_comments": 2805,
+    "total_with_markers": 21,
     "marker_totals": {
       "NOTE": 4,
       "BUG": 4,
-      "WARNING": 4,
+      "WARNING": 5,
       "WARN": 4,
       "DEPRECATED": 3,
       "TODO": 1
     },
-    "total_graph_nodes": 1908,
-    "documented_nodes": 275,
-    "documentation_coverage": 0.144
+    "total_graph_nodes": 2367,
+    "documented_nodes": 321,
+    "documentation_coverage": 0.136
   },
   "marker_hotspots": [
     {
@@ -118,24 +118,31 @@
       "markers": {
         "NOTE": 1
       }
+    },
+    {
+      "file": "work_queue.py",
+      "total_markers": 1,
+      "markers": {
+        "WARNING": 1
+      }
     }
   ],
   "node_marker_map": {
     "py:config.ApiConfig.from_env": {
-      "comment_count": 8,
+      "comment_count": 10,
       "markers": [
         "BUG",
         "WARNING"
       ]
     },
     "py:coordination_api.create_coordination_api.lifespan": {
-      "comment_count": 33,
+      "comment_count": 34,
       "markers": [
         "WARN"
       ]
     },
     "py:coordination_api.create_coordination_api": {
-      "comment_count": 103,
+      "comment_count": 111,
       "markers": [
         "NOTE"
       ]
@@ -145,12 +152,18 @@
       "markers": [
         "WARN"
       ]
+    },
+    "py:work_queue.WorkQueueService.complete": {
+      "comment_count": 11,
+      "markers": [
+        "WARNING"
+      ]
     }
   },
   "file_summaries": [
     {
       "file": "agents_config.py",
-      "total_comments": 299,
+      "total_comments": 319,
       "with_markers": 2,
       "languages": [
         "python"
@@ -174,7 +187,7 @@
     },
     {
       "file": "audit.py",
-      "total_comments": 7,
+      "total_comments": 14,
       "with_markers": 0,
       "languages": [
         "python"
@@ -182,7 +195,7 @@
     },
     {
       "file": "audit_triage.py",
-      "total_comments": 9,
+      "total_comments": 15,
       "with_markers": 0,
       "languages": [
         "python"
@@ -190,7 +203,7 @@
     },
     {
       "file": "cloudflare_access.py",
-      "total_comments": 14,
+      "total_comments": 18,
       "with_markers": 0,
       "languages": [
         "python"
@@ -214,7 +227,7 @@
     },
     {
       "file": "config.py",
-      "total_comments": 35,
+      "total_comments": 41,
       "with_markers": 2,
       "languages": [
         "python"
@@ -222,7 +235,7 @@
     },
     {
       "file": "coordination_api.py",
-      "total_comments": 232,
+      "total_comments": 254,
       "with_markers": 2,
       "languages": [
         "python"
@@ -246,7 +259,7 @@
     },
     {
       "file": "db.py",
-      "total_comments": 3,
+      "total_comments": 9,
       "with_markers": 0,
       "languages": [
         "python"
@@ -254,7 +267,7 @@
     },
     {
       "file": "db_postgres.py",
-      "total_comments": 11,
+      "total_comments": 32,
       "with_markers": 0,
       "languages": [
         "python"
@@ -262,7 +275,7 @@
     },
     {
       "file": "discovery.py",
-      "total_comments": 6,
+      "total_comments": 7,
       "with_markers": 0,
       "languages": [
         "python"
@@ -286,7 +299,7 @@
     },
     {
       "file": "event_stream.py",
-      "total_comments": 40,
+      "total_comments": 46,
       "with_markers": 0,
       "languages": [
         "python"
@@ -366,7 +379,7 @@
     },
     {
       "file": "http_proxy.py",
-      "total_comments": 69,
+      "total_comments": 74,
       "with_markers": 0,
       "languages": [
         "python"
@@ -453,8 +466,24 @@
       ]
     },
     {
+      "file": "kanban-viz/src/__tests__/proxyAuth.test.tsx",
+      "total_comments": 4,
+      "with_markers": 0,
+      "languages": [
+        "typescript"
+      ]
+    },
+    {
       "file": "kanban-viz/src/__tests__/runtime.test.ts",
       "total_comments": 4,
+      "with_markers": 0,
+      "languages": [
+        "typescript"
+      ]
+    },
+    {
+      "file": "kanban-viz/src/__tests__/setup.ts",
+      "total_comments": 5,
       "with_markers": 0,
       "languages": [
         "typescript"
@@ -693,6 +722,14 @@
       ]
     },
     {
+      "file": "kanban-viz/src/lib/coordinatorAuth.ts",
+      "total_comments": 4,
+      "with_markers": 0,
+      "languages": [
+        "typescript"
+      ]
+    },
+    {
       "file": "kanban-viz/src/lib/reversibility.ts",
       "total_comments": 5,
       "with_markers": 0,
@@ -806,7 +843,23 @@
     },
     {
       "file": "migrations.py",
-      "total_comments": 11,
+      "total_comments": 39,
+      "with_markers": 0,
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "file": "model_routing/api.py",
+      "total_comments": 34,
+      "with_markers": 0,
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "file": "model_routing/catalog.py",
+      "total_comments": 5,
       "with_markers": 0,
       "languages": [
         "python"
@@ -814,7 +867,7 @@
     },
     {
       "file": "model_routing/exploration.py",
-      "total_comments": 4,
+      "total_comments": 5,
       "with_markers": 0,
       "languages": [
         "python"
@@ -829,8 +882,32 @@
       ]
     },
     {
+      "file": "model_routing/local_endpoints.py",
+      "total_comments": 2,
+      "with_markers": 0,
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "file": "model_routing/refresher.py",
+      "total_comments": 3,
+      "with_markers": 0,
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "file": "model_routing/resolver.py",
-      "total_comments": 17,
+      "total_comments": 32,
+      "with_markers": 0,
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "file": "model_routing/routing_policy.py",
+      "total_comments": 4,
       "with_markers": 0,
       "languages": [
         "python"
@@ -879,6 +956,14 @@
     {
       "file": "notifications/templates.py",
       "total_comments": 1,
+      "with_markers": 0,
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "file": "openbao_identity.py",
+      "total_comments": 4,
       "with_markers": 0,
       "languages": [
         "python"
@@ -934,7 +1019,7 @@
     },
     {
       "file": "profiles.py",
-      "total_comments": 8,
+      "total_comments": 18,
       "with_markers": 0,
       "languages": [
         "python"
@@ -943,6 +1028,22 @@
     {
       "file": "refresh_rpc_client.py",
       "total_comments": 31,
+      "with_markers": 0,
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "file": "review_publisher.py",
+      "total_comments": 2,
+      "with_markers": 0,
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "file": "review_routes.py",
+      "total_comments": 4,
       "with_markers": 0,
       "languages": [
         "python"
@@ -1006,7 +1107,15 @@
     },
     {
       "file": "trust_resolution.py",
-      "total_comments": 5,
+      "total_comments": 14,
+      "with_markers": 0,
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "file": "vendor_registry.py",
+      "total_comments": 13,
       "with_markers": 0,
       "languages": [
         "python"
@@ -1014,7 +1123,7 @@
     },
     {
       "file": "watchdog.py",
-      "total_comments": 17,
+      "total_comments": 29,
       "with_markers": 0,
       "languages": [
         "python"
@@ -1022,8 +1131,8 @@
     },
     {
       "file": "work_queue.py",
-      "total_comments": 21,
-      "with_markers": 0,
+      "total_comments": 57,
+      "with_markers": 1,
       "languages": [
         "python"
       ]

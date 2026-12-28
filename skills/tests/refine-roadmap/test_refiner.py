@@ -407,3 +407,297 @@ def test_refinement_provenance_survives_runtime_round_trip_and_schema_validation
 
     assert validate_against_schema(data, "openspec/schemas/roadmap.schema.json", repo_root) == []
     assert Roadmap.from_dict(data).to_dict()["refinements"] == data["refinements"]
+
+
+# ---------------------------------------------------------------------------
+# Priority tiers (#553)
+#
+# Many roadmaps use `priority` as a tier (several items share 1, 2, 3), with
+# list order only breaking ties inside a tier (readiness sorts stably by
+# priority). Renumbering every item to its list position on split or reorder
+# erased those tiers across the whole roadmap: splitting one item of
+# skill-rightsizing would have rewritten all twenty priorities. Strict 1..N
+# roadmaps keep the renumbering, which is what their priorities mean.
+# ---------------------------------------------------------------------------
+
+
+def _tiered_roadmap(repo_root: Path) -> Path:
+    return _write_roadmap(repo_root, [
+        _item("ri-01", priority=1),
+        _item("ri-02", priority=2),
+        _item("ri-03", priority=1),
+        _item("ri-04", priority=3),
+        _item("ri-05", priority=2),
+    ])
+
+
+def _priorities(preview) -> dict[str, int]:
+    return {item["item_id"]: item["priority"] for item in preview.candidate["items"]}
+
+
+def test_split_on_tiered_roadmap_keeps_every_existing_priority(repo_root: Path):
+    preview = preview_refinement(
+        _tiered_roadmap(repo_root),
+        _request({
+            "op": "split",
+            "item_id": "ri-02",
+            "strategy": "chain",
+            "items": [_new_item("ri-06", "First half"), _new_item("ri-07", "Second half")],
+        }),
+        repo_root,
+    )
+
+    assert preview.errors == []
+    priorities = _priorities(preview)
+    assert priorities == {
+        "ri-01": 1, "ri-02": 2, "ri-06": 2, "ri-07": 2,
+        "ri-03": 1, "ri-04": 3, "ri-05": 2,
+    }
+    assert preview.priority_changes == []
+    assert preview.to_dict()["priority_changes"] == []
+
+
+def test_split_on_tiered_roadmap_respects_explicit_part_priority(repo_root: Path):
+    preview = preview_refinement(
+        _tiered_roadmap(repo_root),
+        _request({
+            "op": "split",
+            "item_id": "ri-04",
+            "items": [
+                _new_item("ri-06", "Urgent half", priority=1),
+                _new_item("ri-07", "Later half"),
+            ],
+        }),
+        repo_root,
+    )
+
+    assert preview.errors == []
+    assert _priorities(preview)["ri-06"] == 1
+    assert _priorities(preview)["ri-07"] == 3
+    assert preview.priority_changes == []
+
+
+def test_reorder_on_tiered_roadmap_moves_item_into_anchor_tier_only(repo_root: Path):
+    preview = preview_refinement(
+        _tiered_roadmap(repo_root),
+        _request({"op": "reorder", "item_id": "ri-04", "before": "ri-02"}),
+        repo_root,
+    )
+
+    assert preview.errors == []
+    assert [item["item_id"] for item in preview.candidate["items"]] == [
+        "ri-01", "ri-04", "ri-02", "ri-03", "ri-05",
+    ]
+    assert _priorities(preview) == {"ri-01": 1, "ri-04": 2, "ri-02": 2, "ri-03": 1, "ri-05": 2}
+    assert preview.priority_changes == [["ri-04", 3, 2]]
+
+
+def test_reorder_after_anchor_takes_anchor_tier(repo_root: Path):
+    preview = preview_refinement(
+        _tiered_roadmap(repo_root),
+        _request({"op": "reorder", "item_id": "ri-01", "after": "ri-04"}),
+        repo_root,
+    )
+
+    assert preview.errors == []
+    assert _priorities(preview)["ri-01"] == 3
+    assert preview.priority_changes == [["ri-01", 1, 3]]
+
+
+def test_strict_sequence_split_still_renumbers_and_reports_every_shift(repo_root: Path):
+    roadmap_path = _write_roadmap(repo_root, [
+        _item("ri-01", priority=1),
+        _item("ri-02", priority=2),
+        _item("ri-03", priority=3),
+    ])
+    preview = preview_refinement(
+        roadmap_path,
+        _request({
+            "op": "split",
+            "item_id": "ri-01",
+            "items": [_new_item("ri-04", "A"), _new_item("ri-05", "B")],
+        }),
+        repo_root,
+    )
+
+    assert preview.errors == []
+    assert [item["priority"] for item in preview.candidate["items"]] == [1, 2, 3, 4, 5]
+    assert preview.priority_changes == [["ri-02", 2, 4], ["ri-03", 3, 5]]
+
+
+def test_tiered_reorder_takes_effect_in_both_dispatch_modes(repo_root: Path):
+    """#555: list position is the tie-break everywhere, so the move is real.
+
+    Until #555, coordinated batches broke ties by item_id while sequential
+    readiness used list order, so moving ri-04 ahead of same-tier ri-02 changed
+    only sequential dispatch and the preview had to warn about it. Both paths
+    now order by (priority, list position), so the move needs no caveat and the
+    candidate list order is the whole statement of it.
+    """
+    preview = preview_refinement(
+        _tiered_roadmap(repo_root),
+        _request({"op": "reorder", "item_id": "ri-04", "before": "ri-02"}),
+        repo_root,
+    )
+
+    assert preview.errors == []
+    assert preview.warnings == []
+    assert preview.to_dict()["warnings"] == []
+    assert [item["item_id"] for item in preview.candidate["items"]] == [
+        "ri-01", "ri-04", "ri-02", "ri-03", "ri-05",
+    ]
+    assert preview.priority_changes == [["ri-04", 3, 2]]
+
+
+# --- adopt_existing: bring an in-flight change under roadmap ownership --------
+
+
+def _existing_change(repo_root: Path, change_id: str) -> Path:
+    change_dir = repo_root / "openspec" / "changes" / change_id
+    change_dir.mkdir(parents=True)
+    (change_dir / "proposal.md").write_text("# hand-refined plan\n")
+    return change_dir
+
+
+def test_preview_adopt_existing_active_change_skips_scaffold(repo_root: Path):
+    roadmap_path = _write_roadmap(repo_root, [_item("ri-01", change_id="first-change")])
+    _existing_change(repo_root, "in-flight-pilot")
+
+    preview = preview_refinement(
+        roadmap_path,
+        _request({
+            "op": "add",
+            "adopt_existing": True,
+            "item": _new_item("ri-02", "Pilot", change_id="in-flight-pilot"),
+        }),
+        repo_root,
+    )
+
+    assert preview.errors == []
+    assert preview.operation_summaries == ["adopt:ri-02"]
+    assert preview.new_item_ids == ["ri-02"]
+    assert preview.scaffold_change_ids == []
+    assert preview.adopted_change_ids == ["in-flight-pilot"]
+    assert preview.to_dict()["adopted_change_ids"] == ["in-flight-pilot"]
+
+
+def test_adopt_requires_explicit_change_id(repo_root: Path):
+    roadmap_path = _write_roadmap(repo_root, [_item("ri-01", change_id="first-change")])
+
+    preview = preview_refinement(
+        roadmap_path,
+        _request({"op": "add", "adopt_existing": True, "item": _new_item("ri-02", "Pilot")}),
+        repo_root,
+    )
+
+    assert any("explicit change_id" in error for error in preview.errors)
+
+
+@pytest.mark.parametrize("state", ["missing", "archived"])
+def test_adopt_rejects_change_that_is_not_active(repo_root: Path, state: str):
+    roadmap_path = _write_roadmap(repo_root, [_item("ri-01", change_id="first-change")])
+    if state == "archived":
+        (repo_root / "openspec" / "changes" / "archive" / "2026-01-01-old-pilot").mkdir(parents=True)
+
+    preview = preview_refinement(
+        roadmap_path,
+        _request({
+            "op": "add",
+            "adopt_existing": True,
+            "item": _new_item("ri-02", "Pilot", change_id="old-pilot"),
+        }),
+        repo_root,
+    )
+
+    expected = "does not exist" if state == "missing" else "archived"
+    assert any("old-pilot" in error and expected in error for error in preview.errors)
+
+
+def test_adopt_rejects_change_owned_by_another_roadmap(repo_root: Path):
+    _write_roadmap(repo_root, [_item("ri-01", change_id="in-flight-pilot")], roadmap_id="owner")
+    roadmap_path = _write_roadmap(repo_root, [_item("ri-01", change_id="first-change")])
+    _existing_change(repo_root, "in-flight-pilot")
+
+    preview = preview_refinement(
+        roadmap_path,
+        _request({
+            "op": "add",
+            "adopt_existing": True,
+            "item": _new_item("ri-02", "Pilot", change_id="in-flight-pilot"),
+        }),
+        repo_root,
+    )
+
+    assert any("in-flight-pilot" in error and "owner:ri-01" in error for error in preview.errors)
+
+
+def test_apply_adopt_leaves_existing_change_untouched_and_records_provenance(repo_root: Path):
+    roadmap_path = _write_roadmap(repo_root, [_item("ri-01", change_id="first-change")])
+    change_dir = _existing_change(repo_root, "in-flight-pilot")
+    request = _request({
+        "op": "add",
+        "adopt_existing": True,
+        "item": _new_item("ri-02", "Pilot", change_id="in-flight-pilot"),
+    })
+    preview = preview_refinement(roadmap_path, request, repo_root)
+
+    result = apply_refinement(
+        roadmap_path,
+        request,
+        repo_root,
+        expected_base_sha256=preview.base_sha256,
+        strict_validator=lambda _root: [],
+    )
+
+    saved = yaml.safe_load(roadmap_path.read_text())
+    assert result.scaffolded_change_ids == []
+    assert sorted(p.name for p in change_dir.iterdir()) == ["proposal.md"]
+    assert (change_dir / "proposal.md").read_text() == "# hand-refined plan\n"
+    assert saved["items"][-1]["change_id"] == "in-flight-pilot"
+    assert saved["refinements"][-1]["operations"] == ["adopt:ri-02"]
+
+
+def test_apply_adopt_failure_never_removes_the_adopted_change(repo_root: Path):
+    roadmap_path = _write_roadmap(repo_root, [_item("ri-01", change_id="first-change")])
+    change_dir = _existing_change(repo_root, "in-flight-pilot")
+    request = _request({
+        "op": "add",
+        "adopt_existing": True,
+        "item": _new_item("ri-02", "Pilot", change_id="in-flight-pilot"),
+    })
+    preview = preview_refinement(roadmap_path, request, repo_root)
+
+    with pytest.raises(RefinementValidationError, match="strict OpenSpec"):
+        apply_refinement(
+            roadmap_path,
+            request,
+            repo_root,
+            expected_base_sha256=preview.base_sha256,
+            strict_validator=lambda _root: ["strict OpenSpec failure"],
+        )
+
+    assert (change_dir / "proposal.md").read_text() == "# hand-refined plan\n"
+
+
+@pytest.mark.parametrize("ceded_status", ["skipped", "superseded"])
+def test_adopt_accepts_change_ceded_by_another_roadmap(repo_root: Path, ceded_status: str):
+    _write_roadmap(
+        repo_root,
+        [_item("ri-01", status=ceded_status, change_id="in-flight-pilot")],
+        roadmap_id="former",
+    )
+    roadmap_path = _write_roadmap(repo_root, [_item("ri-01", change_id="first-change")])
+    _existing_change(repo_root, "in-flight-pilot")
+
+    preview = preview_refinement(
+        roadmap_path,
+        _request({
+            "op": "add",
+            "adopt_existing": True,
+            "item": _new_item("ri-02", "Pilot", change_id="in-flight-pilot"),
+        }),
+        repo_root,
+    )
+
+    assert preview.errors == []
+    assert preview.adopted_change_ids == ["in-flight-pilot"]

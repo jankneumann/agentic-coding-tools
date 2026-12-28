@@ -25,21 +25,13 @@ import sys
 from pathlib import Path
 
 import pytest
+from openspec_paths import change_dir, repo_root_from
 
 SCRIPTS = Path(__file__).resolve().parents[2] / "simplify-implementation" / "scripts"
 
 
-def _repo_root() -> Path:
-    for candidate in Path(__file__).resolve().parents:
-        if (candidate / "openspec").is_dir():
-            return candidate
-    raise RuntimeError("could not locate the repo root (no openspec/ ancestor)")
-
-
-REPO_ROOT = _repo_root()
-CONTRACT_DIR = (
-    REPO_ROOT / "openspec" / "changes" / "add-autopilot-simplify-phase" / "contracts"
-)
+REPO_ROOT = repo_root_from(__file__, 3)
+CONTRACT_DIR = change_dir(REPO_ROOT, "add-autopilot-simplify-phase") / "contracts"
 CONTRACT_SCHEMA_PATH = CONTRACT_DIR / "events" / "simplify-review.schema.json"
 VALID_FIXTURE_PATH = CONTRACT_DIR / "fixtures" / "simplify-review.valid.json"
 INVALID_FIXTURE_PATH = CONTRACT_DIR / "fixtures" / "simplify-review.invalid.json"

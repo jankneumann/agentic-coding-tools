@@ -2,9 +2,15 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://agentic-coding-tools.dev/schemas/checkpoint.schema.json",
   "title": "Roadmap Checkpoint",
-  "description": "Defines the structure of checkpoint.json — resumable execution state for autopilot-roadmap.",
+  "description": "Defines the structure of checkpoint.json \u2014 resumable execution state for autopilot-roadmap.",
   "type": "object",
-  "required": ["schema_version", "roadmap_id", "current_item_id", "phase", "created_at"],
+  "required": [
+    "schema_version",
+    "roadmap_id",
+    "current_item_id",
+    "phase",
+    "created_at"
+  ],
   "properties": {
     "schema_version": {
       "type": "integer",
@@ -20,7 +26,15 @@
     },
     "phase": {
       "type": "string",
-      "enum": ["planning", "implementing", "reviewing", "validating", "completed", "failed", "blocked"],
+      "enum": [
+        "planning",
+        "implementing",
+        "reviewing",
+        "validating",
+        "completed",
+        "failed",
+        "blocked"
+      ],
       "description": "Current execution phase within the active item."
     },
     "created_at": {
@@ -33,19 +47,35 @@
     },
     "completed_items": {
       "type": "array",
-      "items": { "type": "string" },
+      "items": {
+        "type": "string"
+      },
       "description": "Item IDs that have successfully completed."
     },
     "failed_items": {
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["item_id", "reason", "failed_at"],
+        "required": [
+          "item_id",
+          "reason",
+          "failed_at"
+        ],
         "properties": {
-          "item_id": { "type": "string" },
-          "reason": { "type": "string" },
-          "failed_at": { "type": "string", "format": "date-time" },
-          "retry_count": { "type": "integer", "default": 0 }
+          "item_id": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "failed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "retry_count": {
+            "type": "integer",
+            "default": 0
+          }
         }
       },
       "description": "Items that failed with reasons and retry counts."
@@ -54,21 +84,45 @@
       "type": "object",
       "description": "Tracks vendor availability and switch history for policy decisions.",
       "properties": {
-        "active_vendor": { "type": "string" },
+        "active_vendor": {
+          "type": "string"
+        },
         "switch_history": {
           "type": "array",
           "items": {
             "type": "object",
-            "required": ["from_vendor", "to_vendor", "reason", "timestamp"],
+            "required": [
+              "from_vendor",
+              "to_vendor",
+              "reason",
+              "timestamp"
+            ],
             "properties": {
-              "from_vendor": { "type": "string" },
-              "to_vendor": { "type": "string" },
-              "reason": { "type": "string" },
-              "timestamp": { "type": "string", "format": "date-time" },
-              "expected_cost_delta_usd": { "type": "number" },
-              "observed_cost_delta_usd": { "type": "number" },
-              "expected_latency_delta_seconds": { "type": "number" },
-              "observed_latency_delta_seconds": { "type": "number" }
+              "from_vendor": {
+                "type": "string"
+              },
+              "to_vendor": {
+                "type": "string"
+              },
+              "reason": {
+                "type": "string"
+              },
+              "timestamp": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "expected_cost_delta_usd": {
+                "type": "number"
+              },
+              "observed_cost_delta_usd": {
+                "type": "number"
+              },
+              "expected_latency_delta_seconds": {
+                "type": "number"
+              },
+              "observed_latency_delta_seconds": {
+                "type": "number"
+              }
             }
           }
         },
@@ -77,10 +131,20 @@
           "items": {
             "type": "object",
             "properties": {
-              "vendor": { "type": "string" },
-              "reason": { "type": "string" },
-              "blocked_since": { "type": "string", "format": "date-time" },
-              "expected_resume": { "type": "string", "format": "date-time" }
+              "vendor": {
+                "type": "string"
+              },
+              "reason": {
+                "type": "string"
+              },
+              "blocked_since": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "expected_resume": {
+                "type": "string",
+                "format": "date-time"
+              }
             }
           }
         }
@@ -90,12 +154,41 @@
       "type": "object",
       "description": "Populated when execution is paused (e.g., waiting for vendor reset).",
       "properties": {
-        "paused": { "type": "boolean" },
-        "reason": { "type": "string" },
-        "paused_at": { "type": "string", "format": "date-time" },
-        "expected_resume_at": { "type": "string", "format": "date-time" },
-        "blocked_vendor": { "type": "string" }
+        "paused": {
+          "type": "boolean"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "paused_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "expected_resume_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "blocked_vendor": {
+          "type": "string"
+        }
       }
+    },
+    "serial_indeterminate_items": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
+      },
+      "default": []
+    },
+    "dispatch_attempts": {
+      "type": "array",
+      "items": {
+        "$ref": "https://agentic-coding-tools.dev/contracts/delegated-dispatch-attempt.schema.json"
+      },
+      "default": []
     }
   }
 }

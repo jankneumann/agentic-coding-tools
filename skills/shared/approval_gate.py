@@ -56,16 +56,19 @@ from __future__ import annotations
 import enum
 import logging
 import time
+from datetime import datetime, timezone
 from dataclasses import dataclass, field
 from typing import Any, Callable, Optional, Protocol, Union
 
 from shared.trust_posture import (
+    SCOPED_GATES,
     DefaultAction,
     Disposition,
     Gate,
     GateDisposition,
     TrustPosture,
     load_posture,
+    posture_digest,
 )
 
 logger = logging.getLogger(__name__)
@@ -139,6 +142,11 @@ class ApprovalDecision:
     ``default_action`` — the applied default, when the timer expired.
     ``posture_present`` — whether a TRUST_POSTURE.md was loaded (vs. the absent-file
                           all-block default), so audit can distinguish them.
+    ``timeout_seconds`` — the posture's `notify_with_timeout` window in effect when
+                          this decision was made, when `approval_id` is set. A caller
+                          computing a pending-gate deadline for a filed approval needs
+                          this window; it is not otherwise recoverable from a persisted
+                          record.
     """
 
     gate: Gate
@@ -149,6 +157,15 @@ class ApprovalDecision:
     approval_id: Optional[str] = None
     default_action: Optional[DefaultAction] = None
     posture_present: bool = False
+    notified: Optional[bool] = None
+    timeout_seconds: Optional[int] = None
+    # dispatch-contract D5: who decided. ``{"source": "posture", "posture_digest"}``
+    # for posture-derived resolutions (auto, posture_block, timeout defaults,
+    # coordinator-unreachable degradation); ``{"source": "human", "approval_ref"}``
+    # for console and coordinator approvals and rejections.
+    provenance: Optional[dict[str, Any]] = None
+    # D8: ``roadmap_approval`` or ``unscoped`` for an ``auto`` scoped gate.
+    scope: Optional[str] = None
 
     @property
     def proceed(self) -> bool:
@@ -160,7 +177,7 @@ class ApprovalDecision:
 
     def to_audit_record(self) -> dict[str, Any]:
         """Flatten to the dict handed to the :class:`AuditSink`."""
-        return {
+        record: dict[str, Any] = {
             "gate": self.gate.value,
             "outcome": self.outcome.value,
             "resolution": self.resolution.value,
@@ -171,7 +188,82 @@ class ApprovalDecision:
                 self.default_action.value if self.default_action is not None else None
             ),
             "posture_present": self.posture_present,
+            "notified": self.notified,
+            "timeout_seconds": self.timeout_seconds,
         }
+        if self.provenance is not None:
+            record["provenance"] = dict(self.provenance)
+        if self.scope is not None:
+            record["scope"] = self.scope
+        return record
+
+
+# --------------------------------------------------------------------------- #
+# Console + ledger record helpers (D2, moved here from autopilot.py / runner.py
+# so supervise can share them without importing autopilot.py)
+# --------------------------------------------------------------------------- #
+
+def console_decision(
+    gate: Gate,
+    posture: dict[str, Any],
+    approved: bool,
+    note: Optional[str],
+    *,
+    approval_ref: Optional[str] = None,
+) -> ApprovalDecision:
+    """Build the ApprovalDecision for an answer a human gave in-conversation.
+
+    Deliberately the SAME record shape a coordinator decision produces (design
+    D4) — the console is a different interviewer, not a different concept.
+    ``posture`` is a ``{disposition, posture_present}`` mapping (as carried by a
+    ``GateRequest.posture`` or resolved by the caller some other way); a missing
+    or unrecognised ``disposition`` defaults to :attr:`Disposition.BLOCK`.
+    """
+    posture = posture or {}
+    try:
+        disposition = Disposition(posture.get("disposition", Disposition.BLOCK.value))
+    except ValueError:
+        disposition = Disposition.BLOCK
+    suffix = f" — {note}" if note else ""
+    return ApprovalDecision(
+        gate=gate,
+        outcome=Outcome.PROCEED if approved else Outcome.BLOCKED,
+        resolution=(
+            Resolution.CONSOLE_APPROVED if approved else Resolution.CONSOLE_REJECTED
+        ),
+        disposition=disposition,
+        reason=(
+            f"gate {gate.value!r} "
+            f"{'approved' if approved else 'rejected'} by the operator"
+            f"{suffix}"
+        ),
+        posture_present=bool(posture.get("posture_present", False)),
+        provenance={"source": "human", "approval_ref": approval_ref},
+    )
+
+
+def build_gate_decision_record(
+    decision: ApprovalDecision,
+    *,
+    phase: str,
+    extra: Optional[dict[str, Any]] = None,
+) -> dict[str, Any]:
+    """Flatten an ApprovalDecision to a gate-decision.schema.json record.
+
+    The single source of truth for the record shape both ``autopilot.py``'s
+    seven gates and supervise's ``gate_router.py`` write — ``autopilot.py`` keeps
+    a delegating alias of the same name so its own call sites and
+    ``test_gate_call_sites`` are untouched.
+    """
+    record = decision.to_audit_record()
+    # The schema names `disposition`; to_audit_record() calls the same value
+    # `authorizing_disposition`. Carry both so neither reader has to translate.
+    record["disposition"] = record.get("authorizing_disposition")
+    record["phase"] = phase
+    record["recorded_at"] = datetime.now(timezone.utc).isoformat()
+    if extra:
+        record.update(extra)
+    return record
 
 
 # --------------------------------------------------------------------------- #
@@ -234,6 +326,39 @@ class AuditSink(Protocol):
 Clock = Callable[[], float]
 Sleep = Callable[[float], None]
 PostureLoader = Callable[..., TrustPosture]
+#: Returns the current launch marker for the evaluation context, or ``None`` for
+#: a standalone run (dispatch-contract D8, D10a).
+MarkerReader = Callable[[dict[str, Any]], Optional[dict[str, Any]]]
+
+#: Reason fragment recorded when a scoped gate falls back (D8).
+UNSCOPED_FALLBACK_REASON = "unscoped fallback"
+#: Reason fragment recorded when a dispatched child's posture drifted (D5).
+POSTURE_DRIFT_REASON = "posture digest differs from dispatch"
+
+
+def _default_marker_reader(repo_root: Optional[str]) -> MarkerReader:
+    """Lazily bind ``dispatch_contract.read_launch_marker`` (D8).
+
+    Imported on first use so this module lands and tests before the contract
+    library exists; an import failure means "no marker" (standalone).
+    """
+
+    def read(context: dict[str, Any]) -> Optional[dict[str, Any]]:
+        change_id = context.get("change_id")
+        if not isinstance(change_id, str) or not change_id:
+            return None
+        try:
+            from shared import dispatch_contract  # type: ignore[attr-defined]
+        except ImportError:
+            return None
+        marker = dispatch_contract.read_launch_marker(change_id, repo_root=repo_root)
+        if marker is not None:
+            return marker
+        # A cloud worker has no host-local marker; the supervisor-written attempt
+        # in the checkpoint committed at HEAD carries the same roadmap scope.
+        return dispatch_contract.read_committed_dispatch_scope(change_id, repo_root=repo_root)
+
+    return read
 
 
 # --------------------------------------------------------------------------- #
@@ -260,7 +385,64 @@ class ApprovalGate:
     # Overrides the (repo_root) argument passed to the loader when set; lets tests and
     # callers point at an explicit contract path.
     posture_path: Optional[str] = None
+    # D8 seam: the launch marker is obtained here, never from the evaluation
+    # context, so no caller can assert roadmap-approval scope by passing a value.
+    marker_reader: Optional[MarkerReader] = None
     _logger: logging.Logger = field(default=logger, repr=False)
+
+    def _read_marker(self, ctx: dict[str, Any]) -> Optional[dict[str, Any]]:
+        reader = self.marker_reader or _default_marker_reader(self.repo_root)
+        marker = reader(ctx)
+        return marker if isinstance(marker, dict) else None
+
+    def check_filed(
+        self,
+        gate: Union[Gate, str],
+        approval_id: str,
+        *,
+        notified: bool,
+    ) -> Optional[ApprovalDecision]:
+        """Check a previously-filed approval without re-filing or re-notifying.
+
+        Wraps the gate service's own status interpretation (:meth:`_interpret_status`)
+        so a caller (the supervise gate router's D4 prior-record rule) can honour a
+        coordinator decision that arrived after a local timeout, without
+        re-implementing any of the timeout / default-action / undelivered-
+        notification-fail-closed logic outside this module.
+
+        Returns ``None`` — nothing to record, the caller should re-surface its
+        existing parked entry unchanged — for a still-``pending`` status, OR
+        for an ``expired`` status when ``notified`` is ``False``: an
+        undelivered notification means the human never had a chance to
+        answer, so a server-side ``expired`` tells us nothing new beyond the
+        block a prior :meth:`evaluate` already decided and audited. Otherwise
+        returns a terminal :class:`ApprovalDecision` for ``approved`` /
+        ``denied`` / an ``expired`` status with ``notified=True`` (resolved
+        through the SAME fail-closed :meth:`_apply_default` path
+        :meth:`evaluate` uses on its own local timeout). The disposition is
+        resolved from the LIVE posture (hot reload), never from the stale
+        record that filed the original approval. Audit is recorded only for a
+        terminal (non-``None``) decision.
+        """
+        gate_enum = gate if isinstance(gate, Gate) else Gate(gate)
+        posture = self.posture_loader(self.repo_root, path=self.posture_path)
+        gd = posture.disposition_for(gate_enum)
+        try:
+            status = self.coordinator.check_approval(approval_id)
+        except CoordinatorUnavailable as exc:
+            return self._finalize(
+                self._unreachable(
+                    gate_enum, gd, f"check_approval failed: {exc}",
+                    approval_id=approval_id, notified=notified,
+                ),
+                posture,
+            )
+        draft = self._interpret_status(
+            gate_enum, gd, status, approval_id, notified=notified
+        )
+        if draft is None:
+            return None
+        return self._finalize(draft, posture)
 
     def evaluate(
         self, gate: Union[Gate, str], context: Optional[dict[str, Any]] = None
@@ -277,13 +459,52 @@ class ApprovalGate:
         gd = posture.disposition_for(gate_enum)
 
         if gd.disposition is Disposition.AUTO:
-            return self._finalize(self._auto(gate_enum, gd), posture)
+            return self._finalize(self._evaluate_auto(gate_enum, gd, posture, ctx), posture)
         if gd.disposition is Disposition.BLOCK:
             return self._finalize(self._posture_block(gate_enum, gd), posture)
         # NOTIFY_WITH_TIMEOUT
         return self._finalize(self._notify(gate_enum, gd, ctx), posture)
 
     # -- disposition handlers ------------------------------------------------ #
+
+    def _evaluate_auto(
+        self, gate: Gate, gd: GateDisposition, posture: TrustPosture, ctx: dict[str, Any]
+    ) -> _Draft:
+        """Apply an ``auto`` disposition under the dispatch scope rules.
+
+        D5/D10a: a dispatched child whose worktree posture digest differs from
+        the one its launch marker carries takes no ``auto`` — the supervisor's
+        posture is authoritative, so the gate parks for it to decide.
+        D8: ``auto`` on a scoped gate applies only when the launch marker
+        carries a ``roadmap_approval_ref``; otherwise the gate's ``unscoped``
+        fallback applies. A reference supplied in ``ctx`` is ignored.
+        """
+        marker = self._read_marker(ctx)
+        dispatched_digest = (marker or {}).get("posture_digest")
+        if isinstance(dispatched_digest, str) and dispatched_digest != posture_digest(posture):
+            draft = self._posture_block(gate, gd)
+            draft.reason = (
+                f"gate {gate.value!r} parked: {POSTURE_DRIFT_REASON} "
+                "(the worktree trust posture is not the supervisor's)"
+            )
+            return draft
+        if gate not in SCOPED_GATES:
+            return self._auto(gate, gd)
+        if marker is not None and marker.get("roadmap_approval_ref"):
+            draft = self._auto(gate, gd)
+            draft.scope = "roadmap_approval"
+            return draft
+        fallback = posture.unscoped_for(gate)
+        if fallback.disposition is Disposition.NOTIFY_WITH_TIMEOUT:
+            draft = self._notify(gate, fallback, ctx)
+        else:
+            draft = self._posture_block(gate, fallback)
+        draft.reason = (
+            f"{draft.reason} ({UNSCOPED_FALLBACK_REASON}: auto requires a launch "
+            "marker carrying a roadmap_approval_ref)"
+        )
+        draft.scope = "unscoped"
+        return draft
 
     def _auto(self, gate: Gate, gd: GateDisposition) -> _Draft:
         return _Draft(
@@ -341,8 +562,13 @@ class ApprovalGate:
             try:
                 status = self.coordinator.check_approval(approval_id)
             except CoordinatorUnavailable as exc:
+                # `notified` was already resolved by the push_notification call
+                # above (True/False, never re-attempted here) -- carry it
+                # through so a delivered-but-poll-failed filing is not later
+                # mistaken for an undelivered one.
                 return self._unreachable(
-                    gate, gd, f"check_approval failed: {exc}", approval_id=approval_id
+                    gate, gd, f"check_approval failed: {exc}",
+                    approval_id=approval_id, notified=notified,
                 )
 
             resolved = self._interpret_status(
@@ -383,6 +609,8 @@ class ApprovalGate:
                 disposition=gd.disposition,
                 reason=f"gate {gate.value!r} approved by human",
                 approval_id=approval_id,
+                notified=notified,
+                timeout_seconds=gd.timeout_seconds,
             )
         if normalized in ("denied", "rejected"):
             return _Draft(
@@ -392,8 +620,22 @@ class ApprovalGate:
                 disposition=gd.disposition,
                 reason=f"gate {gate.value!r} denied by human",
                 approval_id=approval_id,
+                notified=notified,
+                timeout_seconds=gd.timeout_seconds,
             )
         if normalized == "expired":
+            if not notified:
+                # An undelivered notification means the human never had a
+                # chance to answer, so a server-side "expired" tells us
+                # nothing new -- there is no fresh decision to report or
+                # audit. In evaluate()'s own poll loop this is equivalent to
+                # "keep waiting": the loop's local-timeout fallback still
+                # applies the posture's default_action exactly once after the
+                # deadline via a direct _apply_default call, unaffected by
+                # this branch. In check_filed's caller (a later re-check of
+                # an already-decided block), None means "nothing changed" --
+                # the prior decision stands, unaudited again.
+                return None
             # Server-side expiry is the same terminal condition as our local timeout.
             default_action = gd.default_action or DefaultAction.BLOCK
             return self._apply_default(
@@ -431,6 +673,8 @@ class ApprovalGate:
                 ),
                 approval_id=approval_id,
                 default_action=DefaultAction.BLOCK,
+                notified=notified,
+                timeout_seconds=gd.timeout_seconds,
             )
         if default_action is DefaultAction.PROCEED:
             return _Draft(
@@ -443,6 +687,8 @@ class ApprovalGate:
                 ),
                 approval_id=approval_id,
                 default_action=DefaultAction.PROCEED,
+                notified=notified,
+                timeout_seconds=gd.timeout_seconds,
             )
         return _Draft(
             gate=gate,
@@ -452,6 +698,8 @@ class ApprovalGate:
             reason=f"gate {gate.value!r} timed out; default_action=block applied",
             approval_id=approval_id,
             default_action=DefaultAction.BLOCK,
+            notified=notified,
+            timeout_seconds=gd.timeout_seconds,
         )
 
     def _unreachable(
@@ -460,6 +708,7 @@ class ApprovalGate:
         gd: GateDisposition,
         detail: str,
         approval_id: Optional[str] = None,
+        notified: Optional[bool] = None,
     ) -> _Draft:
         self._logger.warning(
             "approval gate %s degrading to block: coordinator unreachable (%s)",
@@ -473,11 +722,17 @@ class ApprovalGate:
             disposition=gd.disposition,
             reason=f"gate {gate.value!r} parked: coordinator unreachable ({detail})",
             approval_id=approval_id,
+            notified=notified,
+            timeout_seconds=gd.timeout_seconds if approval_id else None,
         )
 
     # -- finalize + audit ---------------------------------------------------- #
 
     def _finalize(self, draft: _Draft, posture: TrustPosture) -> ApprovalDecision:
+        if draft.resolution in (Resolution.APPROVED, Resolution.REJECTED):
+            provenance: dict[str, Any] = {"source": "human", "approval_ref": None}
+        else:
+            provenance = {"source": "posture", "posture_digest": posture_digest(posture)}
         decision = ApprovalDecision(
             gate=draft.gate,
             outcome=draft.outcome,
@@ -487,6 +742,10 @@ class ApprovalGate:
             approval_id=draft.approval_id,
             default_action=draft.default_action,
             posture_present=posture.present,
+            notified=draft.notified,
+            timeout_seconds=draft.timeout_seconds,
+            provenance=provenance,
+            scope=draft.scope,
         )
         self._record_audit(decision)
         return decision
@@ -544,6 +803,9 @@ class _Draft:
     reason: str
     approval_id: Optional[str] = None
     default_action: Optional[DefaultAction] = None
+    notified: Optional[bool] = None
+    timeout_seconds: Optional[int] = None
+    scope: Optional[str] = None
 
 
 # --------------------------------------------------------------------------- #
@@ -749,6 +1011,7 @@ def build_default_gate(
     http_url: Optional[str] = None,
     api_key: Optional[str] = None,
     poll_interval_seconds: float = DEFAULT_POLL_INTERVAL_SECONDS,
+    marker_reader: Optional[MarkerReader] = None,
 ) -> ApprovalGate:
     """Wire an :class:`ApprovalGate` with the production bridge-backed defaults."""
     return ApprovalGate(
@@ -759,4 +1022,5 @@ def build_default_gate(
         agent_id=agent_id,
         repo_root=repo_root,
         poll_interval_seconds=poll_interval_seconds,
+        marker_reader=marker_reader,
     )

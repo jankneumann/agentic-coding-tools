@@ -71,7 +71,7 @@ WRITE_ACTIONS = frozenset({
 # Admin actions requiring trust_level >= MIN_ADMIN_TRUST (TrustLevel.ELEVATED)
 ADMIN_ACTIONS = frozenset({
     "force_push", "delete_branch", "cleanup_agents",
-    "rollback_policy",
+    "rollback_policy", "publish_work_projection",
 })
 
 # Known-allowed network domains (matches default Cedar policies)
@@ -373,10 +373,25 @@ class NativePolicyEngine:
         agent_id: str,
         domain: str,
     ) -> PolicyDecision:
-        """Check network access using native NetworkPolicyService."""
-        from .network_policies import get_network_policy_service
+        """Check network access using native NetworkPolicyService.
 
-        service = get_network_policy_service()
+        The service is built over *this engine's* database client. It used to
+        call ``get_network_policy_service()``, a process-global that resolves
+        its own client via ``get_db()`` — so an engine constructed with an
+        explicit client silently made its network decisions against a
+        different database. When the two disagree the RPC raises and
+        ``check_domain`` falls back to the default policy, which denies; a
+        wrong-database read therefore surfaced as ordinary denials rather than
+        as an error, and stayed invisible. Flipping the ``DB_BACKEND`` default
+        is what finally exposed it.
+        """
+        from .network_policies import NetworkPolicyService, get_network_policy_service
+
+        service = (
+            NetworkPolicyService(self._db)
+            if self._db is not None
+            else get_network_policy_service()
+        )
         try:
             decision = await service.check_domain(
                 domain=domain, agent_id=agent_id
@@ -717,7 +732,24 @@ class CedarPolicyEngine:
     ) -> PolicyDecision:
         """Internal check_operation logic (no metrics)."""
         ctx = context or {}
-        trust_level = ctx.get("trust_level", 1)
+        trust_level = ctx.get("trust_level")
+        if trust_level is None:
+            from .trust_resolution import TrustResolutionError, resolve_trust_level
+
+            try:
+                trust_level = await resolve_trust_level(agent_id, agent_type)
+            except TrustResolutionError as exc:
+                decision = PolicyDecision.deny(f"trust_resolution_failed: {exc}")
+                await self._log_policy_decision(
+                    agent_id=agent_id,
+                    agent_type=agent_type,
+                    operation=operation,
+                    resource=resource,
+                    context=ctx,
+                    decision=decision,
+                    engine="cedar",
+                )
+                return decision
 
         try:
             policies = await self._load_policies()

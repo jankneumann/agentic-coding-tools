@@ -73,6 +73,7 @@ packages:
     context_impact:
       surfaces:
         - "apis"
+        - "documentation"
         - "semantic_code"
     worktree:
       name: contracts

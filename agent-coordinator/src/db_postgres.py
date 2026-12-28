@@ -1,13 +1,15 @@
 """Direct PostgreSQL client using asyncpg.
 
-Alternative database backend for self-hosted PostgreSQL, Amazon RDS, Neon, etc.
-Requires: pip install agent-coordinator[postgres]
+Backend for self-hosted PostgreSQL, Amazon RDS, Neon, etc. — the default
+database backend (DB_BACKEND=postgres); asyncpg is a base dependency of
+agent-coordinator, so no extra install is required.
 
 This client translates the DatabaseClient protocol methods into standard SQL
 executed via asyncpg's connection pool.
 """
 
 import json
+import logging
 import re
 from datetime import datetime
 from typing import Any
@@ -18,10 +20,14 @@ import asyncpg  # noqa: I001
 
 from .config import PostgresConfig
 
+logger = logging.getLogger(__name__)
+
 _UUID_RE = re.compile(
     r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.IGNORECASE
 )
 _IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+# PostgREST `is.` operands, mapped to their SQL keywords.
+_IS_FILTER_VALUES = {"null": "NULL", "true": "TRUE", "false": "FALSE"}
 # datetime.now(UTC).isoformat() and common Zulu variants. Requires a
 # timezone so we don't swallow date-only or naive strings that belong
 # on TEXT columns.
@@ -137,6 +143,50 @@ def _validate_select_clause(select: str) -> str:
     return ", ".join(columns)
 
 
+def _encode_jsonb_param(value: Any) -> str:
+    """Encode a jsonb/json codec parameter for asyncpg's text wire format.
+
+    ``_serialize_for_asyncpg`` (and some callers, e.g. ``work_queue.py``'s
+    manual ``json.dumps`` for ``agent_requirements``) already turn dicts and
+    lists into JSON text before the value reaches asyncpg, so this pass
+    through the value untouched when it is already a ``str`` — encoding an
+    already-serialized string again would double-encode it (the column would
+    store a quoted JSON string instead of the object). Anything that was
+    *not* pre-serialized (e.g. a raw list or dict that reached asyncpg
+    without going through ``_serialize_for_asyncpg``) still gets encoded
+    correctly here. asyncpg binds a Python ``None`` parameter to SQL NULL
+    without invoking a registered codec's encoder, but the ``"null"``
+    fallback here is defensive in case that ever changes: it round-trips
+    through ``json.loads`` back to ``None``, matching prior NULL semantics.
+    """
+    if value is None:
+        return "null"
+    return value if isinstance(value, str) else json.dumps(value)
+
+
+async def _register_jsonb_codecs(conn: asyncpg.Connection) -> None:
+    """Register jsonb/json type codecs so query() results decode natively.
+
+    asyncpg returns ``jsonb``/``json`` columns as raw text unless a type
+    codec is registered on the connection — this is why
+    ``DirectPostgresClient.query()`` previously handed back ``Task.result``
+    (and ``input_data``/``agent_requirements``) as a JSON string instead of a
+    dict. ``rpc()`` masked this for function results with an ad hoc
+    ``isinstance(result, str)`` decode; registering the codec here makes
+    decoding uniform (by declared column/return type) across ``query()``,
+    ``insert()``, ``update()``, and ``rpc()``, and makes that ad hoc decode
+    in ``rpc()`` a harmless no-op going forward.
+    """
+    for typename in ("jsonb", "json"):
+        await conn.set_type_codec(
+            typename,
+            schema="pg_catalog",
+            encoder=_encode_jsonb_param,
+            decoder=json.loads,
+            format="text",
+        )
+
+
 def _serialize_for_asyncpg(value: Any) -> Any:
     """Adapt Python values to asyncpg parameter types.
 
@@ -174,6 +224,7 @@ class DirectPostgresClient:
                 dsn=self._config.dsn,
                 min_size=self._config.pool_min,
                 max_size=self._config.pool_max,
+                init=_register_jsonb_codecs,
             )
         return self._pool
 
@@ -198,8 +249,10 @@ class DirectPostgresClient:
             if row is None:
                 return None
             result = row[0]
-            # asyncpg returns function JSONB results as strings (not dicts)
-            # because function return types aren't introspected from the schema.
+            # Belt-and-suspenders: the jsonb/json codec registered in
+            # _register_jsonb_codecs() should already decode a JSONB function
+            # result to a dict/list. Keep this as a harmless fallback in case
+            # a result column ever resolves to a type the codec doesn't cover.
             if isinstance(result, str):
                 try:
                     return json.loads(result)
@@ -250,11 +303,12 @@ class DirectPostgresClient:
                     else:
                         _validate_identifier(col, allow_qualified=True)
                         where_clauses.append(f"{col} = ${param_idx}")
-                    values.append(_coerce_filter_value(val))
+                    values.append(_coerce_filter_value(_decode_query_value(val)))
                     param_idx += 1
                 elif "=gt." in part:
                     col, val = part.split("=gt.", 1)
                     _validate_identifier(col, allow_qualified=True)
+                    val = _decode_query_value(val)
                     if val == "now()":
                         where_clauses.append(f"{col} > NOW()")
                     else:
@@ -265,14 +319,31 @@ class DirectPostgresClient:
                     col, val = part.split("=gte.", 1)
                     _validate_identifier(col, allow_qualified=True)
                     where_clauses.append(f"{col} >= ${param_idx}")
-                    values.append(_coerce_filter_value(val))
+                    values.append(_coerce_filter_value(_decode_query_value(val)))
                     param_idx += 1
                 elif "=lte." in part:
                     col, val = part.split("=lte.", 1)
                     _validate_identifier(col, allow_qualified=True)
                     where_clauses.append(f"{col} <= ${param_idx}")
-                    values.append(_coerce_filter_value(val))
+                    values.append(_coerce_filter_value(_decode_query_value(val)))
                     param_idx += 1
+                elif "=lt." in part:
+                    col, val = part.split("=lt.", 1)
+                    _validate_identifier(col, allow_qualified=True)
+                    val = _decode_query_value(val)
+                    if val == "now()":
+                        where_clauses.append(f"{col} < NOW()")
+                    else:
+                        where_clauses.append(f"{col} < ${param_idx}")
+                        values.append(_coerce_filter_value(val))
+                        param_idx += 1
+                elif "=is." in part:
+                    col, val = part.split("=is.", 1)
+                    _validate_identifier(col, allow_qualified=True)
+                    keyword = _IS_FILTER_VALUES.get(_decode_query_value(val).lower())
+                    if keyword is None:
+                        raise ValueError(f"unsupported query filter: {part!r}")
+                    where_clauses.append(f"{col} IS {keyword}")
                 elif "=in." in part:
                     col, val = part.split("=in.", 1)
                     _validate_identifier(col, allow_qualified=True)
@@ -282,7 +353,9 @@ class DirectPostgresClient:
                         f"${param_idx + i}" for i in range(len(in_values))
                     )
                     where_clauses.append(f"{col} IN ({placeholders})")
-                    values.extend(_coerce_filter_value(v) for v in in_values)
+                    values.extend(
+                        _coerce_filter_value(_decode_query_value(v)) for v in in_values
+                    )
                     param_idx += len(in_values)
                 elif "=cs." in part:
                     col, val = part.split("=cs.", 1)
@@ -293,6 +366,11 @@ class DirectPostgresClient:
                     where_clauses.append(f"{col} @> ${param_idx}::text[]")
                     values.append(cs_values)
                     param_idx += 1
+                elif part:
+                    # A filter this translator does not understand used to be
+                    # dropped silently, widening the query to every row: `lt`
+                    # and `is` were missing, so expiry sweeps hit live rows (#634).
+                    raise ValueError(f"unsupported query filter: {part!r}")
 
         where = f" WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
         safe_select = _validate_select_clause(select)
@@ -402,3 +480,62 @@ class DirectPostgresClient:
         if self._pool is not None:
             await self._pool.close()
             self._pool = None
+
+    def terminate(self) -> None:
+        """Abruptly close every pooled connection, synchronously.
+
+        ``close()`` waits for in-flight queries and needs a running event loop.
+        This does neither. It exists for teardown paths that run *after* a loop
+        is gone: pytest gives every test its own loop, and a fire-and-forget
+        audit insert still in flight when that loop closes leaves its
+        connection mid-protocol on the server — ``active``, waiting for a Sync
+        that never arrives, holding RowExclusiveLock on ``audit_log`` inside an
+        implicit transaction. The next app startup's migration pass then blocks
+        on that lock indefinitely (#463). Terminating the pool kills the
+        backend and releases it.
+        """
+        pool, self._pool = self._pool, None
+        if pool is None:
+            return
+        try:
+            pool.terminate()
+            return
+        except RuntimeError as exc:
+            if "Event loop is closed" not in str(exc):
+                raise
+            # The loop that owns these transports is gone, so
+            # transport.abort() cannot schedule the socket close and raises
+            # instead. Left there, the sockets — and the server backends
+            # behind them, transaction and lock included — stay open. Close
+            # them here; the backend sees EOF and aborts.
+        holders = list(getattr(pool, "_holders", ()))
+        live = [h for h in holders if getattr(h, "_con", None) is not None]
+        closed = 0
+        for holder in live:
+            transport = getattr(holder._con, "_transport", None)
+            # Close through the OWNING socket object, never os.close() on its
+            # descriptor number: the object would still believe it owns the
+            # fd, and when it is garbage-collected later it would close that
+            # number again — by which point another file may have been given
+            # it. That double close surfaced as "Bad file descriptor" inside
+            # an unrelated YAML read several tests later.
+            sock = getattr(transport, "_sock", None)
+            if sock is None:
+                continue
+            try:
+                sock.close()
+            except OSError:
+                pass
+            closed += 1
+        if live and not closed:
+            # This path depends on asyncpg/asyncio private attributes
+            # (_holders, _con, _transport, _sock). If a future version renames
+            # any of them the loop above degrades to a no-op — and the leak
+            # this method exists to stop returns with no error. Say so.
+            logger.warning(
+                "DirectPostgresClient.terminate(): %d live pooled connection(s) "
+                "but no socket could be located to close — asyncpg internals "
+                "may have changed; these connections, and any locks they hold, "
+                "will leak until the process exits.",
+                len(live),
+            )

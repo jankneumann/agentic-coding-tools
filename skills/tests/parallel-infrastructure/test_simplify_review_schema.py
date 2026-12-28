@@ -16,33 +16,19 @@ allowed before this change.
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
 import pytest
 from jsonschema import Draft202012Validator
 from referencing import Registry, Resource
 from referencing.jsonschema import DRAFT202012
+from openspec_paths import change_dir, repo_root_from
 
 
-def _repo_root() -> Path:
-    """Walk up from this test file until the `openspec/` tree appears."""
-    for candidate in Path(__file__).resolve().parents:
-        if (candidate / "openspec").is_dir():
-            return candidate
-    raise RuntimeError("could not locate the repo root (no openspec/ ancestor)")
-
-
-REPO_ROOT = _repo_root()
+REPO_ROOT = repo_root_from(__file__, 3)
 CANONICAL_SCHEMA_PATH = (
     REPO_ROOT / "openspec" / "schemas" / "review-findings.schema.json"
 )
-CONTRACT_DIR = (
-    REPO_ROOT
-    / "openspec"
-    / "changes"
-    / "add-autopilot-simplify-phase"
-    / "contracts"
-)
+CONTRACT_DIR = change_dir(REPO_ROOT, "add-autopilot-simplify-phase") / "contracts"
 CONTRACT_SCHEMA_PATH = CONTRACT_DIR / "events" / "simplify-review.schema.json"
 VALID_FIXTURE_PATH = CONTRACT_DIR / "fixtures" / "simplify-review.valid.json"
 INVALID_FIXTURE_PATH = CONTRACT_DIR / "fixtures" / "simplify-review.invalid.json"

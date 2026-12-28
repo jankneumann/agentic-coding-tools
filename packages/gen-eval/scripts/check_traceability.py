@@ -608,6 +608,56 @@ def _resolve_id_in_scope(
     raise UnresolvedRequirementError(req_id, _nearest_headings(slug, list(by_slug.values())))
 
 
+def _capability_has_spec(
+    specs_root: Path, changes_root: Path, capability: str, change_id: str | None
+) -> bool:
+    """Whether ``capability`` has a spec under this run's resolution mode.
+
+    The archived ``openspec/specs/<capability>/spec.md`` always counts. A
+    capability that a change *introduces* has no archived spec until that
+    change is archived, so the delta that resolution reads also counts: the
+    resolving change's own ``specs/<capability>/spec.md`` in shadow mode, or
+    any non-archive change's in union mode. Without this, a change that adds a
+    capability together with its traced contract could never pass the gate.
+    Citations still resolve against that delta and fail closed as usual.
+    """
+    if (specs_root / capability / "spec.md").is_file():
+        return True
+    if change_id is not None:
+        return (changes_root / change_id / "specs" / capability / "spec.md").is_file()
+    if not changes_root.is_dir():
+        return False
+    return any(
+        (change_dir / "specs" / capability / "spec.md").is_file()
+        for change_dir in changes_root.iterdir()
+        if change_dir.is_dir() and change_dir.name != "archive"
+    )
+
+
+def _change_id_or_union(value: str) -> str | None:
+    """Normalize a blank ``--change`` to ``None`` — union mode.
+
+    Two emptiness tests over one variable is what made this necessary. The
+    resolver branched on ``change_id is not None`` while the report header
+    branched on truthiness, so ``--change ""`` — which is exactly what the CI
+    sweep passes for union mode (``run_gate ""``) — resolved the *shadow* path
+    against a change named ``""`` (no such directory, therefore archive-only,
+    no delta shadowed at all) while printing "union of on-branch deltas".
+
+    The consequence was that union mode never ran in CI from the day the sweep
+    was wired (2026-08-15) until 2026-09-09: `_union_effective_headings` was
+    unreachable, the post-merge debt sweep evaluated the canonical spec with
+    zero deltas, and because that run exits 0 unconditionally nothing ever
+    contradicted the header. Eight unaccounted requirements sat on main the
+    whole time and only surfaced when a pull request happened to touch a change
+    directory, which routes to the *other* resolution mode.
+
+    Normalizing once, here, is what makes the two tests agree by construction
+    rather than by everyone remembering which spelling means which mode.
+    """
+    return value or None
+
+
 def run_gate(
     *,
     contracts_root: Path,
@@ -618,6 +668,13 @@ def run_gate(
     change_id: str | None,
     base_ref: str = DEFAULT_BASE_REF,
 ) -> tuple[GateResult, TouchedSet | None]:
+    # Normalize here rather than only in the argument parser: `run_gate` is the
+    # API every caller reaches, and the CLI is just one of them. Two emptiness
+    # tests over this one variable are what let union mode go unrun for a month
+    # (see `_change_id_or_union`), so the collapse happens once, at the entry
+    # point, and every branch below sees a single spelling of "no change".
+    change_id = _change_id_or_union(change_id) if change_id is not None else None
+
     result = GateResult()
     resolver = RequirementResolver(specs_root, changes_root)
 
@@ -690,7 +747,9 @@ def run_gate(
         # Capabilities with contract documents but no spec — resolved before
         # attempting citation resolution so the message is distinguishable
         # from a generic unresolved-id failure (D6/3.6).
-        if doc.opted_in and not (specs_root / doc.capability / "spec.md").is_file():
+        if doc.opted_in and not _capability_has_spec(
+            specs_root, changes_root, doc.capability, resolve_change_id
+        ):
             result.errors.append(
                 f"{doc.rel_path}: capability {doc.capability!r} declares traceability "
                 f"but has no spec at openspec/specs/{doc.capability}/spec.md"
@@ -922,7 +981,16 @@ def main(argv: list[str] | None = None) -> int:
         "--base-ref", default=DEFAULT_BASE_REF, help="Integration branch (default: main)"
     )
     parser.add_argument("--scope", required=True, choices=["change", "capability"])
-    parser.add_argument("--change", dest="change_id", default=None)
+    parser.add_argument(
+        "--change",
+        dest="change_id",
+        default=None,
+        type=_change_id_or_union,
+        help=(
+            "Change id to shadow the archive with (blocking mode). Omit it, or "
+            "pass an empty string, for union mode over every on-branch delta."
+        ),
+    )
     args = parser.parse_args(argv)
 
     outcome = run_gate(

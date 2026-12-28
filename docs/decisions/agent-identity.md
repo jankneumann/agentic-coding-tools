@@ -5,99 +5,176 @@
 
 ---
 
-## 2026-08-16 — derive-agent-identity-from-registry
+## 2026-10-05 — 2026-10-10-ownership-map
+
+### Phase: Plan
+
+**Human principals live in a `humans:` block of agents.yaml, share the agent namespace, and are never projected into agent runtime state** — Honors the no-parallel-registry constraint while keeping 'humans are not agents' structural; collisions are load errors; load_agents_config() keeps its return type.
+
+- Status: `active`
+- Source: [openspec/changes/archive/2026-10-10-ownership-map/session-log.md](/openspec/changes/archive/2026-10-10-ownership-map/session-log.md) (D1)
+
+---
+
+## 2026-10-05 — 2026-10-10-ownership-map
+
+### Phase: Plan
+
+**One human-principal shape, two validators pinned equal by test** — The coordinator cannot read openspec/ at runtime and skills cannot import src.agents_config; a test asserts the inline dict equals openspec/schemas/human-principals.schema.json.
+
+- Status: `active`
+- Source: [openspec/changes/archive/2026-10-10-ownership-map/session-log.md](/openspec/changes/archive/2026-10-10-ownership-map/session-log.md) (D2)
+
+---
+
+## 2026-10-05 — 2026-10-10-ownership-map
+
+### Phase: Plan Iteration 1
+
+**D5 drops email-to-human matching; the registry `email` field is declared for ri-03 and not consumed by ri-02, and is optional PII** — Step 1 fires whenever exactly one human is declared and two or more without a map is an error, so the match step was unreachable. Keeping the field optional preserves the schema contract later items build on.
+
+- Status: `active`
+- Source: [openspec/changes/archive/2026-10-10-ownership-map/session-log.md](/openspec/changes/archive/2026-10-10-ownership-map/session-log.md) (D6)
+
+---
+
+## 2026-09-25 — 2026-09-25-restructure-openbao-per-agent-secrets
+
+### Phase: Implementation
+
+**Canonical principal projection** — The registry catalog and keyed agent roster are projected once into deterministic agent and service principals; consumers use that contract.
+
+- Status: `active`
+- Source: [openspec/changes/archive/2026-09-25-restructure-openbao-per-agent-secrets/session-log.md](/openspec/changes/archive/2026-09-25-restructure-openbao-per-agent-secrets/session-log.md) (D1)
+
+---
+
+## 2026-09-24 — 2026-09-25-restructure-openbao-per-agent-secrets
+
+### Phase: Plan
+
+**Project principals from the registry** — A single validated topology and explicit vendor catalog make provisioner, coordinator, and dispatch agree on names and access paths.
+
+- Status: `active`
+- Source: [openspec/changes/archive/2026-09-25-restructure-openbao-per-agent-secrets/session-log.md](/openspec/changes/archive/2026-09-25-restructure-openbao-per-agent-secrets/session-log.md) (D1)
+
+---
+
+## 2026-09-24 — 2026-09-25-restructure-openbao-per-agent-secrets
+
+### Phase: Plan Handoff
+
+**Declare vendor credential scope in the registry** — The operator approved explicit vendor_credentials on agent entries instead of inference from policy vendor or CLI configuration.
+
+- Status: `active`
+- Source: [openspec/changes/archive/2026-09-25-restructure-openbao-per-agent-secrets/session-log.md](/openspec/changes/archive/2026-09-25-restructure-openbao-per-agent-secrets/session-log.md) (D2)
+
+---
+
+## 2026-09-24 — 2026-09-25-restructure-openbao-per-agent-secrets
+
+### Phase: Plan Handoff
+
+**Keep the pca-02 to dg-08 boundary narrow** — pca-02 supplies the egress-gateway AppRole, vendor-only policy, and wrapped bootstrap; iron-proxy and per-dispatch proxy-token authorization remain dg-08 and pca-04 work.
+
+- Status: `active`
+- Source: [openspec/changes/archive/2026-09-25-restructure-openbao-per-agent-secrets/session-log.md](/openspec/changes/archive/2026-09-25-restructure-openbao-per-agent-secrets/session-log.md) (D4)
+
+---
+
+## 2026-08-16 — 2026-09-08-derive-agent-identity-from-registry
 
 ### Phase: Validate
 
 **D12 — enforce the registry claim at runtime, not only in CI** — The CI invariant proved the projection correct; nothing proved the enforcement point consulted it. Resolution now requires declared-name equality for registry agents and source=='assignment' for others.
 
 - Status: `active`
-- Source: [openspec/changes/derive-agent-identity-from-registry/session-log.md](/openspec/changes/derive-agent-identity-from-registry/session-log.md) (D1)
+- Source: [openspec/changes/archive/2026-09-08-derive-agent-identity-from-registry/session-log.md](/openspec/changes/archive/2026-09-08-derive-agent-identity-from-registry/session-log.md) (D1)
 
 ---
 
-## 2026-08-14 — derive-agent-identity-from-registry
+## 2026-08-14 — 2026-09-08-derive-agent-identity-from-registry
 
 ### Phase: Plan
 
 **agent_profiles is a materialized view synced at startup** — Explicit seeding was specced 2026-03 and never implemented across two shipped changes; operator-invoked consistency is the documented failure mode. Orphans disabled (never deleted) with audit events.
 
 - Status: `active`
-- Source: [openspec/changes/derive-agent-identity-from-registry/session-log.md](/openspec/changes/derive-agent-identity-from-registry/session-log.md) (D1)
+- Source: [openspec/changes/archive/2026-09-08-derive-agent-identity-from-registry/session-log.md](/openspec/changes/archive/2026-09-08-derive-agent-identity-from-registry/session-log.md) (D1)
 
 ---
 
-## 2026-08-14 — derive-agent-identity-from-registry
+## 2026-08-14 — 2026-09-08-derive-agent-identity-from-registry
 
 ### Phase: Implement
 
 **UNMANAGED_PROFILES carve-out for role profiles (D2 amended)** — evaluator is a role, not a harness identity: migration 027's claim_task has evaluator-specific self-review-exclusion logic, so blanket orphan-disabling would break evaluation task claiming. claude_code_reviewer and strands_local were checked the same way and are genuine ghosts.
 
 - Status: `active`
-- Source: [openspec/changes/derive-agent-identity-from-registry/session-log.md](/openspec/changes/derive-agent-identity-from-registry/session-log.md) (D1)
+- Source: [openspec/changes/archive/2026-09-08-derive-agent-identity-from-registry/session-log.md](/openspec/changes/archive/2026-09-08-derive-agent-identity-from-registry/session-log.md) (D1)
 
 ---
 
-## 2026-08-14 — derive-agent-identity-from-registry
+## 2026-08-14 — 2026-09-08-derive-agent-identity-from-registry
 
 ### Phase: Plan
 
 **Transport does not gate identity generation** — MCP agents reach the HTTP API via the proxy fallback, so every registry agent is an HTTP principal and gets an identity map entry.
 
 - Status: `active`
-- Source: [openspec/changes/derive-agent-identity-from-registry/session-log.md](/openspec/changes/derive-agent-identity-from-registry/session-log.md) (D2)
+- Source: [openspec/changes/archive/2026-09-08-derive-agent-identity-from-registry/session-log.md](/openspec/changes/archive/2026-09-08-derive-agent-identity-from-registry/session-log.md) (D2)
 
 ---
 
-## 2026-08-14 — derive-agent-identity-from-registry
+## 2026-08-14 — 2026-09-08-derive-agent-identity-from-registry
 
 ### Phase: Implement
 
 **Concurrency via idempotent upserts, not an advisory lock (D9 amended)** — pg_advisory_lock is unreachable through DatabaseClient: no raw execute, rpc() emits named-parameter calls Postgres built-ins reject, and pooled connections make session-scoped locks unsafe. Convergent upserts satisfy the spec's concurrency requirement.
 
 - Status: `active`
-- Source: [openspec/changes/derive-agent-identity-from-registry/session-log.md](/openspec/changes/derive-agent-identity-from-registry/session-log.md) (D2)
+- Source: [openspec/changes/archive/2026-09-08-derive-agent-identity-from-registry/session-log.md](/openspec/changes/archive/2026-09-08-derive-agent-identity-from-registry/session-log.md) (D2)
 
 ---
 
-## 2026-08-14 — derive-agent-identity-from-registry
+## 2026-08-14 — 2026-09-08-derive-agent-identity-from-registry
 
 ### Phase: Implement
 
 **PROFILE_SYNC_ENABLED disabled in test conftest, wiring pinned by two explicit tests** — 24 tests across five modules build the app with `with TestClient(app)`, running the lifespan; the deliberately unwrapped sync then failed boot against the fake Supabase URL. Disabling in tests declares 'does not exercise the projection' rather than softening the production contract; two new lifespan tests keep the fail-loud wiring covered.
 
 - Status: `active`
-- Source: [openspec/changes/derive-agent-identity-from-registry/session-log.md](/openspec/changes/derive-agent-identity-from-registry/session-log.md) (D3)
+- Source: [openspec/changes/archive/2026-09-08-derive-agent-identity-from-registry/session-log.md](/openspec/changes/archive/2026-09-08-derive-agent-identity-from-registry/session-log.md) (D3)
 
 ---
 
-## 2026-08-14 — derive-agent-identity-from-registry
+## 2026-08-14 — 2026-09-08-derive-agent-identity-from-registry
 
 ### Phase: Plan
 
 **One trust scale (0-4) in src/trust_levels.py** — Adopts the names agent-coordinator already documents (Untrusted/Limited/Standard/Elevated/Admin); YAML schema 1-5 range was a bug; validators derive from the module.
 
 - Status: `active`
-- Source: [openspec/changes/derive-agent-identity-from-registry/session-log.md](/openspec/changes/derive-agent-identity-from-registry/session-log.md) (D4)
+- Source: [openspec/changes/archive/2026-09-08-derive-agent-identity-from-registry/session-log.md](/openspec/changes/archive/2026-09-08-derive-agent-identity-from-registry/session-log.md) (D4)
 
 ---
 
-## 2026-08-14 — derive-agent-identity-from-registry
+## 2026-08-14 — 2026-09-08-derive-agent-identity-from-registry
 
 ### Phase: Implement
 
 **Restored `discover` to codex-remote in agents.yaml** — The projection derives allowed_operations from declared capabilities, so the omission would have dropped register_session/heartbeat from the synced profile — operations the agent holds today and needs to register a session and avoid stale-reaping. A registry gap, not an intentional restriction.
 
 - Status: `active`
-- Source: [openspec/changes/derive-agent-identity-from-registry/session-log.md](/openspec/changes/derive-agent-identity-from-registry/session-log.md) (D4)
+- Source: [openspec/changes/archive/2026-09-08-derive-agent-identity-from-registry/session-log.md](/openspec/changes/archive/2026-09-08-derive-agent-identity-from-registry/session-log.md) (D4)
 
 ---
 
-## 2026-08-14 — derive-agent-identity-from-registry
+## 2026-08-14 — 2026-09-08-derive-agent-identity-from-registry
 
 ### Phase: Plan
 
 **AppRole retained; SPIFFE naming and authenticator seam adopted (roadmap-level)** — Trust-anchor analysis: on a single-uid dev machine attestation carries no signal, so provisioner trust via wrapped single-use secret_ids is honest; SPIFFE IDs and JWT-SVID-shaped tokens keep SPIRE/OIDC adoptable when OpenShell k3s makes attestation real.
 
 - Status: `active`
-- Source: [openspec/changes/derive-agent-identity-from-registry/session-log.md](/openspec/changes/derive-agent-identity-from-registry/session-log.md) (D5)
+- Source: [openspec/changes/archive/2026-09-08-derive-agent-identity-from-registry/session-log.md](/openspec/changes/archive/2026-09-08-derive-agent-identity-from-registry/session-log.md) (D5)

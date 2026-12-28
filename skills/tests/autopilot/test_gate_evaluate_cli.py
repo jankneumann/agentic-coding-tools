@@ -31,7 +31,7 @@ import runner
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from shared.approval_gate import ApprovalGate, CoordinatorUnavailable  # noqa: E402
-from shared.trust_posture import Gate  # noqa: E402
+from shared.trust_posture import Gate, posture_digest  # noqa: E402
 
 _CONTRACTS = (
     Path(__file__).resolve().parents[3]
@@ -80,6 +80,9 @@ class _EvaluatorSpy:
     def __init__(self) -> None:
         self.calls: list[tuple[str, Path]] = []
         self.contexts: list[dict[str, Any]] = []
+        # The launch marker the gate's marker_reader seam returns (D8); None
+        # is a standalone run.
+        self.marker: dict[str, Any] | None = None
 
     def __call__(self, change_id: str, repo_root: Path) -> ApprovalGate:
         self.calls.append((change_id, Path(repo_root)))
@@ -96,6 +99,7 @@ class _EvaluatorSpy:
             agent_id=f"autopilot:{change_id}",
             repo_root=str(repo_root),
             poll_interval_seconds=0.001,
+            marker_reader=lambda _ctx: spy.marker,
         )
 
 
@@ -160,6 +164,11 @@ def test_auto_posture_records_a_decision_and_says_continue(
 
     state_path = seed(workspace)
     write_posture(workspace, {g.value: {"disposition": "auto"} for g in Gate})
+    # proposal_approval's auto is scoped to a roadmap approval (dispatch-contract
+    # D8): this is a dispatched run whose launch marker carries one.
+    evaluator.marker = {
+        "roadmap_approval_ref": "gate-decision:11111111-2222-4333-8444-555555555555"
+    }
 
     rc = runner.main(["gate-check", "demo", "--gate", "proposal_approval"])
 
@@ -172,10 +181,127 @@ def test_auto_posture_records_a_decision_and_says_continue(
     assert record["resolution"] == "auto"
     assert record["outcome"] == "proceed"
     assert record["posture_present"] is True
+    assert record["scope"] == "roadmap_approval"
+    assert record["provenance"]["source"] == "posture"
     jsonschema.validate(
         record, json.loads((_CONTRACTS / "gate-decision.schema.json").read_text())
     )
     assert json.loads(capsys.readouterr().out) == record
+
+
+def test_standalone_auto_proposal_approval_falls_back_to_unscoped_block(
+    workspace: Path, evaluator: _EvaluatorSpy
+) -> None:
+    """D8: without a launch marker, auto for proposal_approval does not apply."""
+    state_path = seed(workspace)
+    write_posture(workspace, {g.value: {"disposition": "auto"} for g in Gate})
+
+    rc = runner.main(
+        [
+            "gate-check", "demo", "--gate", "proposal_approval",
+            "--context",
+            "roadmap_approval_ref=gate-decision:11111111-2222-4333-8444-555555555555",
+        ]
+    )
+
+    assert rc == 0, "a standalone scoped auto parks for the operator"
+    state = read_state(state_path)
+    assert state["pending_gate"]["gate"] == "proposal_approval"
+    record = state["gate_decisions"][-1]
+    assert record["outcome"] == "blocked"
+    assert record["resolution"] == "posture_block"
+    assert record["scope"] == "unscoped"
+    assert "unscoped fallback" in record["reason"]
+
+
+def test_auto_escalate_resume_transitions_and_flushes_before_continue(
+    workspace: Path, evaluator: _EvaluatorSpy, capsys: pytest.CaptureFixture[str]
+) -> None:
+    state_path = seed(
+        workspace,
+        current_phase="ESCALATE",
+        previous_phase="IMPLEMENT",
+        escalation_reason="implementation stalled",
+        total_iterations=4,
+    )
+    write_posture(workspace, {"escalate_resume": {"disposition": "auto"}})
+
+    rc = runner.main(
+        [
+            "gate-check",
+            "demo",
+            "--gate",
+            "escalate_resume",
+            "--context",
+            "previous_phase=IMPLEMENT",
+        ]
+    )
+
+    assert rc == runner.EXIT_NO_PENDING_GATE
+    state = read_state(state_path)
+    assert state["current_phase"] == "IMPLEMENT"
+    assert state["previous_phase"] == "IMPLEMENT"
+    assert state["total_iterations"] == 5
+    assert state["gate_decisions"][-1]["gate"] == "escalate_resume"
+    assert json.loads(capsys.readouterr().out) == state["gate_decisions"][-1]
+
+
+def test_console_approved_escalate_resume_applies_edge_before_projection(
+    workspace: Path,
+    evaluator: _EvaluatorSpy,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    state_path = seed(
+        workspace,
+        current_phase="ESCALATE",
+        previous_phase="IMPLEMENT",
+        escalation_reason="implementation stalled",
+        total_iterations=4,
+    )
+
+    assert runner.main(["gate-check", "demo", "--gate", "escalate_resume"]) == 0
+    assert runner.main(
+        [
+            "gate-answer",
+            "demo",
+            "--gate",
+            "escalate_resume",
+            "--decision",
+            "approved",
+        ]
+    ) == 0
+
+    state = read_state(state_path)
+    assert state["pending_gate"] is None
+    assert state["current_phase"] == "IMPLEMENT"
+    assert state["previous_phase"] == "IMPLEMENT"
+    assert state["total_iterations"] == 5
+
+    import queue_projection
+
+    projected: list[tuple[str, int, str]] = []
+
+    class _Adapter:
+        def __init__(self, **_kwargs: Any) -> None:
+            pass
+
+        def __call__(self, current: Any, *, mode: str) -> dict[str, str]:
+            projected.append((current.current_phase, current.total_iterations, mode))
+            return {"status": "ok"}
+
+    monkeypatch.setattr(queue_projection, "QueueProjectionAdapter", _Adapter)
+    assert runner.main(
+        [
+            "project-state",
+            "--change-id",
+            "demo",
+            "--mode",
+            "submit",
+            "--coordinator-url",
+            "https://coordinator.test",
+        ]
+    ) == 0
+    assert projected == [("IMPLEMENT", 5, "submit")]
 
 
 # ---------------------------------------------------------------------------
@@ -201,7 +327,11 @@ def test_absent_posture_parks_with_a_schema_valid_request(
     assert pending["gate"] == "proposal_approval"
     assert pending["change_id"] == "demo"
     assert pending["phase"] == "PLAN"
-    assert pending["posture"] == {"disposition": "block", "posture_present": False}
+    assert pending["posture"] == {
+        "disposition": "block",
+        "posture_present": False,
+        "posture_digest": posture_digest(None),
+    }
     assert pending["prompt"].strip(), "the host renders this verbatim"
     jsonschema.validate(
         pending, json.loads((_CONTRACTS / "gate-request.schema.json").read_text())

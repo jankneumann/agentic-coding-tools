@@ -6,8 +6,15 @@ entries, plus load/save helpers that validate against the contract schemas.
 
 from __future__ import annotations
 
+import copy
+import hashlib
 import json
 import logging
+import math
+import os
+import re
+import sys
+import tempfile
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
@@ -15,6 +22,14 @@ from pathlib import Path
 from typing import Any
 
 import yaml
+
+# The dispatch contract (dispatch-contract D2) is a shared library; `shared` is
+# imported as a package, so the PARENT of `shared/` must be importable.
+_SKILLS_ROOT = Path(__file__).resolve().parents[2]
+if str(_SKILLS_ROOT) not in sys.path:
+    sys.path.insert(0, str(_SKILLS_ROOT))
+
+from shared import dispatch_contract  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
@@ -467,6 +482,473 @@ class FailedItem:
         }
 
 
+_ATTEMPT_REQUIRED = {
+    "dispatch_id",
+    "item_id",
+    "change_id",
+    "phase",
+    "attempt",
+    "status",
+    "prepared_at",
+    "launch_digest",
+    "launch_marker_path",
+    "lease_generation",
+    "launch_history",
+    "scope",
+    "isolation",
+    "context",
+}
+_ATTEMPT_ALLOWED = _ATTEMPT_REQUIRED | {
+    "application_journal",
+    "continuation",
+    "degradations",
+    "execution_profile",
+    "handoff_id",
+    "launch_evidence",
+    "launch_gate",
+    "lease",
+    "needs_rebind",
+    "outcome",
+    "parked",
+    "quarantine",
+    "resolved_at",
+    "review_requirements",
+    "roadmap_approval_ref",
+}
+_PARKED_KINDS = {"pending_gate", "policy_pause", "permission_blocked", "capability_unavailable"}
+_ISOLATION_KEYS = {"mode", "worktree_ref", "branch", "host_id"}
+#: Host id recorded for a legacy attempt whose absolute path no root contains.
+LEGACY_UNKNOWN_HOST = "legacy-unknown-host"
+_SECRET_CONTEXT_KEY = re.compile(
+    r"secret|token|password|credential|api[_-]?key|private[_-]?key|auth|cookie|"
+    r"raw[_-]?response|transcript",
+    re.IGNORECASE,
+)
+
+
+def _require_attempt_fields(value: dict[str, Any], fields: set[str], state: str) -> None:
+    missing = sorted(fields - value.keys())
+    if missing:
+        raise ValueError(f"{state} dispatch attempt missing fields: {', '.join(missing)}")
+
+
+def _validate_dispatch_context(value: Any, *, depth: int = 1) -> None:
+    if not isinstance(value, dict) or depth > 4 or len(value) > 32:
+        raise ValueError("dispatch context must be an object bounded to four levels")
+    for key, child in value.items():
+        if not isinstance(key, str) or not key or len(key) > 64:
+            raise ValueError("dispatch context keys must be 1-64 character strings")
+        if _SECRET_CONTEXT_KEY.search(key):
+            raise ValueError(f"dispatch context contains forbidden key: {key}")
+        if isinstance(child, dict):
+            _validate_dispatch_context(child, depth=depth + 1)
+        elif isinstance(child, list):
+            if len(child) > 64 or any(isinstance(item, (dict, list)) for item in child):
+                raise ValueError("dispatch context arrays must contain at most 64 scalars")
+        elif not isinstance(child, (str, int, float, bool, type(None))):
+            raise ValueError("dispatch context values must be JSON scalars")
+        elif isinstance(child, float) and not math.isfinite(child):
+            raise ValueError("dispatch context numeric values must be finite")
+        elif isinstance(child, str) and len(child) > 4096:
+            raise ValueError("dispatch context strings must not exceed 4096 characters")
+    if depth == 1:
+        canonical = json.dumps(value, sort_keys=True, separators=(",", ":"))
+        if len(canonical.encode("utf-8")) > 16 * 1024:
+            raise ValueError("dispatch context canonical JSON must not exceed 16 KiB")
+
+
+def _validate_application_journal(value: Any) -> None:
+    if not isinstance(value, dict):
+        raise ValueError("dispatch application journal must be an object")
+    allowed = {
+        "schema_version",
+        "state",
+        "result",
+        "result_digest",
+        "bound_at",
+        "callback_started_at",
+        "callback_acknowledged_at",
+        "terminal_persisted_at",
+        "effects_applied_at",
+    }
+    unknown = sorted(value.keys() - allowed)
+    if unknown:
+        raise ValueError(
+            f"dispatch application journal contains unknown fields: {', '.join(unknown)}"
+        )
+    required = {"schema_version", "state", "result", "result_digest", "bound_at"}
+    missing = sorted(required - value.keys())
+    if missing:
+        raise ValueError(
+            f"dispatch application journal missing fields: {', '.join(missing)}"
+        )
+    if isinstance(value["schema_version"], bool) or value["schema_version"] != 1:
+        raise ValueError("dispatch application journal schema_version must be 1")
+    states = [
+        "result_bound",
+        "callback_started",
+        "callback_acknowledged",
+        "terminal_persisted",
+        "effects_applied",
+    ]
+    if value["state"] not in states:
+        raise ValueError("dispatch application journal state is invalid")
+    result = value["result"]
+    if not isinstance(result, dict) or _SECRET_CONTEXT_KEY.search(" ".join(result.keys())):
+        raise ValueError("dispatch application journal result is not outcome-only")
+    canonical = json.dumps(
+        result,
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=True,
+        allow_nan=False,
+    ).encode("utf-8")
+    if len(canonical) > 16 * 1024:
+        raise ValueError("dispatch application journal result exceeds 16 KiB")
+    if value["result_digest"] != hashlib.sha256(canonical).hexdigest():
+        raise ValueError("dispatch application journal result digest mismatch")
+    timestamps = [
+        "bound_at",
+        "callback_started_at",
+        "callback_acknowledged_at",
+        "terminal_persisted_at",
+        "effects_applied_at",
+    ]
+    for timestamp in timestamps:
+        if timestamp in value and (
+            not isinstance(value[timestamp], str) or not value[timestamp]
+        ):
+            raise ValueError(f"dispatch application journal {timestamp} is invalid")
+    state_index = states.index(value["state"])
+    for index, timestamp in enumerate(timestamps[1:], start=1):
+        if state_index >= index and timestamp not in value:
+            raise ValueError(
+                f"dispatch application journal {value['state']} requires {timestamp}"
+            )
+        if state_index < index and timestamp in value:
+            raise ValueError(
+                f"dispatch application journal {value['state']} cannot contain {timestamp}"
+            )
+
+
+def validate_delegated_dispatch_attempt(attempt: dict[str, Any]) -> None:
+    """Validate one delegated attempt before it enters durable state."""
+    if not isinstance(attempt, dict):
+        raise ValueError("dispatch attempt must be an object")
+    _require_attempt_fields(attempt, _ATTEMPT_REQUIRED, "delegated")
+    unknown = sorted(attempt.keys() - _ATTEMPT_ALLOWED)
+    if unknown:
+        raise ValueError(f"dispatch attempt contains unknown fields: {', '.join(unknown)}")
+    for field_name, limit in (("dispatch_id", 256), ("item_id", 128), ("change_id", 160)):
+        value = attempt[field_name]
+        if not isinstance(value, str) or not 1 <= len(value) <= limit:
+            raise ValueError(f"dispatch attempt {field_name} must be a bounded string")
+    attempt_number = attempt["attempt"]
+    if isinstance(attempt_number, bool) or not isinstance(attempt_number, int) or attempt_number < 1:
+        raise ValueError("dispatch attempt number must be positive")
+    digest = attempt["launch_digest"]
+    if not isinstance(digest, str) or re.fullmatch(r"sha256:[0-9a-f]{64}", digest) is None:
+        raise ValueError("dispatch attempt launch_digest must be sha256:<64 hex>")
+    marker_path = attempt["launch_marker_path"]
+    if not dispatch_contract.is_portable_path(marker_path):
+        raise ValueError("dispatch attempt launch marker path must be a relative path")
+    isolation = attempt["isolation"]
+    if not isinstance(isolation, dict) or set(isolation) != _ISOLATION_KEYS:
+        raise ValueError(
+            "dispatch attempt isolation must contain exactly mode, worktree_ref, branch, host_id"
+        )
+    ref = isolation["worktree_ref"]
+    if ref is not None and not dispatch_contract.is_portable_path(ref):
+        raise ValueError("dispatch attempt worktree_ref must be relative or null")
+    if attempt["phase"] != "autopilot":
+        raise ValueError("dispatch attempt phase must be autopilot")
+    generation = attempt["lease_generation"]
+    if isinstance(generation, bool) or not isinstance(generation, int) or generation < 1:
+        raise ValueError("dispatch attempt generation must be positive")
+    history = attempt["launch_history"]
+    if not isinstance(history, list) or len(history) > 64:
+        raise ValueError("dispatch attempt launch_history must contain at most 64 entries")
+    for entry in history:
+        if not isinstance(entry, dict) or not isinstance(entry.get("generation"), int):
+            raise ValueError("dispatch attempt launch_history entries require a generation")
+        if entry["generation"] > generation:
+            raise ValueError("dispatch attempt launch_history generation is future")
+    _validate_dispatch_context(attempt["context"])
+    if "application_journal" in attempt:
+        _validate_application_journal(attempt["application_journal"])
+
+    status = attempt["status"]
+    allowed = {
+        "prepared",
+        "claimed",
+        "acknowledged",
+        "launched",
+        "quarantined",
+        "parked",
+        "completed",
+        "failed",
+    }
+    if status not in allowed:
+        raise ValueError(f"unsupported dispatch attempt status: {status}")
+    lease = attempt.get("lease")
+    evidence = attempt.get("launch_evidence")
+    gate = attempt.get("launch_gate")
+    for label, value in (("lease", lease), ("launch_evidence", evidence), ("launch_gate", gate)):
+        if label in attempt and (
+            not isinstance(value, dict) or value.get("generation") != generation
+        ):
+            raise ValueError(f"dispatch attempt generation mismatch in {label}")
+    lease_state = lease if isinstance(lease, dict) else {}
+    evidence_state = evidence if isinstance(evidence, dict) else {}
+    gate_state = gate if isinstance(gate, dict) else {}
+    if (
+        evidence_state
+        and gate_state
+        and evidence_state.get("kind") == "host_ack"
+        and evidence_state.get("handle") != gate_state.get("handle")
+    ):
+        raise ValueError("dispatch attempt host acknowledgement handle mismatch")
+
+    outcome = attempt.get("outcome")
+    if status in {"prepared", "claimed", "acknowledged", "launched", "quarantined"} and (
+        outcome is not None or attempt.get("resolved_at") is not None
+    ):
+        raise ValueError(f"{status} dispatch attempt cannot be terminal")
+    launch_fields = {"lease", "launch_evidence", "launch_gate"}
+    if status == "prepared":
+        if launch_fields & attempt.keys() or {"parked", "quarantine"} & attempt.keys():
+            raise ValueError("prepared dispatch attempt cannot contain launch state")
+    elif status == "claimed":
+        _require_attempt_fields(attempt, launch_fields, status)
+        if (
+            lease_state.get("state") != "active"
+            or evidence_state.get("kind") != "child_marker"
+            or gate_state.get("state") != "waiting_ack"
+            or any(gate_state.get(key) is not None for key in ("handle", "go_released_at", "entered_at"))
+        ):
+            raise ValueError("claimed dispatch attempt must hold an active pre-ack marker lease")
+    elif status == "acknowledged":
+        _require_attempt_fields(attempt, launch_fields, status)
+        if (
+            lease_state.get("state") != "active"
+            or evidence_state.get("kind") != "host_ack"
+            or gate_state.get("state") != "go_released"
+            or not gate_state.get("handle")
+            or not gate_state.get("go_released_at")
+            or gate_state.get("entered_at") is not None
+        ):
+            raise ValueError("acknowledged dispatch attempt must release go before entry")
+    elif status == "launched":
+        _require_attempt_fields(attempt, launch_fields, status)
+        if (
+            lease_state.get("state") != "active"
+            or evidence_state.get("kind") != "host_ack"
+            or gate_state.get("state") != "entered"
+            or not all(gate_state.get(key) for key in ("handle", "go_released_at", "entered_at"))
+        ):
+            raise ValueError("launched dispatch attempt must record entry with an active lease")
+    elif status == "quarantined":
+        _require_attempt_fields(attempt, launch_fields | {"quarantine"}, status)
+        if (
+            lease_state.get("state") != "uncertain"
+            or evidence_state.get("kind") != "host_ack"
+            or gate_state.get("state") not in {"go_released", "entered"}
+            or not gate_state.get("handle")
+            or not gate_state.get("go_released_at")
+            or attempt["quarantine"].get("kind") != "unknown_liveness"
+        ):
+            raise ValueError("quarantined dispatch attempt must retain an uncertain post-go lease")
+    elif status == "parked":
+        _require_attempt_fields(
+            attempt, launch_fields | {"parked", "outcome", "resolved_at"}, status
+        )
+        if (
+            lease_state.get("state") != "released"
+            or evidence_state.get("kind") != "host_ack"
+            or gate_state.get("state") != "entered"
+            or not all(gate_state.get(key) for key in ("handle", "go_released_at", "entered_at"))
+            or outcome != "parked"
+            or attempt["parked"].get("kind") not in _PARKED_KINDS
+        ):
+            raise ValueError("parked dispatch attempt must release a gate or policy pause")
+    elif status == "completed":
+        _require_attempt_fields(
+            attempt, launch_fields | {"handoff_id", "outcome", "resolved_at"}, status
+        )
+        if lease_state.get("state") != "released" or outcome != "success" or not attempt["handoff_id"]:
+            raise ValueError("completed dispatch attempt requires success and handoff")
+    elif status == "failed":
+        _require_attempt_fields(attempt, {"outcome", "resolved_at"}, status)
+        if not isinstance(outcome, str) or not (
+            outcome.startswith("failed:") or outcome.startswith("vendor_limit:")
+        ):
+            raise ValueError("failed dispatch attempt requires failure outcome")
+        if lease is not None and lease_state.get("state") not in {"released", "expired"}:
+            raise ValueError("failed dispatch attempt must release or expire its lease")
+
+    if status != "parked" and "parked" in attempt:
+        raise ValueError(f"{status} dispatch attempt cannot contain parked state")
+    if status != "quarantined" and "quarantine" in attempt:
+        raise ValueError(f"{status} dispatch attempt cannot contain quarantine state")
+    continuation = attempt.get("continuation")
+    if continuation is not None and (
+        status not in {"prepared", "claimed", "acknowledged", "launched", "quarantined"}
+        or generation < 2
+        or not isinstance(continuation, dict)
+        or set(continuation) != {"kind", "approval_ref"}
+        or continuation.get("kind") not in _PARKED_KINDS
+        or not isinstance(continuation.get("approval_ref"), str)
+        or not 1 <= len(continuation["approval_ref"]) <= 256
+    ):
+        raise ValueError(
+            "active continuation requires parked kind and bounded approval reference"
+        )
+    _validate_attempt_schema(attempt)
+
+
+def _validate_attempt_schema(attempt: dict[str, Any]) -> None:
+    """The published attempt definition (dispatch-contract D2) is authoritative;
+    the checks above are only the cross-field rules a schema cannot express."""
+    try:
+        import jsonschema  # noqa: F401
+    except ImportError:  # pragma: no cover - environment guard
+        return
+    try:
+        dispatch_contract.validate_attempt(attempt)
+    except dispatch_contract.DispatchContractError as exc:
+        raise ValueError(str(exc)) from exc
+
+
+# ---------------------------------------------------------------------------
+# Legacy attempt migration (dispatch-contract D6, D7)
+# ---------------------------------------------------------------------------
+
+
+def _legacy_relative(path: str, root: Path | None) -> str | None:
+    if root is None:
+        return None
+    return dispatch_contract.portable_ref(path, mode=None, repo_root=None, managed_root=root)
+
+
+def migrate_legacy_attempt(
+    attempt: dict[str, Any],
+    *,
+    repo_root: Path | None,
+    managed_root: Path | None,
+    host_id: str | None,
+) -> dict[str, Any]:
+    """Convert one pre-dispatch-contract attempt to the persisted v2 shape.
+
+    - a raw ``launch_token`` becomes ``launch_digest`` (its SHA-256) and the raw
+      value is dropped, so the next save never writes it (D6);
+    - an absolute ``isolation.worktree_path`` becomes ``worktree_ref`` relative to
+      the managed root (``managed_worktree``) or repo root (``harness_provided``)
+      and this host's ``host_id``; a path outside both marks ``needs_rebind`` (D7);
+    - a v1 ``application_journal.result`` is upgraded to v2 with its digest
+      recomputed, using the attempt's own legacy isolation.
+
+    Already-migrated attempts are returned unchanged.
+    """
+    migrated = copy.deepcopy(attempt)
+    if "launch_token" in migrated:
+        token = migrated.pop("launch_token")
+        if "launch_digest" not in migrated and isinstance(token, str) and token:
+            migrated["launch_digest"] = dispatch_contract.launch_digest(token)
+    isolation = migrated.get("isolation")
+    legacy_path: str | None = None
+    if isinstance(isolation, dict) and "worktree_path" in isolation:
+        legacy_path = str(isolation["worktree_path"])
+        mode = isolation.get("mode")
+        root = managed_root if mode == "managed_worktree" else repo_root
+        ref = _legacy_relative(legacy_path, root)
+        portable = {
+            "mode": mode,
+            "worktree_ref": ref,
+            "branch": isolation.get("branch"),
+            "host_id": (host_id or LEGACY_UNKNOWN_HOST) if ref is not None else LEGACY_UNKNOWN_HOST,
+        }
+        if ref is None:
+            migrated["needs_rebind"] = True
+        migrated["isolation"] = portable
+    journal = migrated.get("application_journal")
+    result = journal.get("result") if isinstance(journal, dict) else None
+    if isinstance(result, dict) and result.get("schema_version") == 1:
+        journal["result"] = _upgrade_legacy_journal_result(
+            result, legacy_path, migrated.get("isolation") or {}
+        )
+        canonical = json.dumps(
+            journal["result"], sort_keys=True, separators=(",", ":"), ensure_ascii=True,
+            allow_nan=False,
+        ).encode("utf-8")
+        journal["result_digest"] = hashlib.sha256(canonical).hexdigest()
+    return migrated
+
+
+def _upgrade_legacy_journal_result(
+    result: dict[str, Any], legacy_path: str | None, isolation: dict[str, Any]
+) -> dict[str, Any]:
+    """A pure string upgrade of an already-applied v1 result (history only)."""
+    upgraded = copy.deepcopy(result)
+    upgraded["schema_version"] = 2
+    upgraded.setdefault("degradations", [])
+    worktree_path = upgraded.pop("worktree_path", None)
+    if worktree_path is not None:
+        upgraded["worktree_ref"] = isolation.get("worktree_ref")
+        upgraded["host_id"] = isolation.get("host_id") or LEGACY_UNKNOWN_HOST
+    evidence = upgraded.get("evidence")
+    if isinstance(evidence, dict):
+        loop_path = str(evidence.get("loop_state_path", ""))
+        base = worktree_path or legacy_path
+        if not dispatch_contract.is_portable_path(loop_path) and base:
+            relative = dispatch_contract.portable_ref(
+                loop_path, mode=None, repo_root=None, managed_root=base
+            )
+            evidence["loop_state_path"] = relative or (
+                f"openspec/changes/{upgraded.get('change_id')}/loop-state.json"
+            )
+    parked = upgraded.get("parked")
+    if isinstance(parked, dict):
+        parked.setdefault("gate", None)
+    return upgraded
+
+
+def migrate_legacy_checkpoint_data(
+    data: dict[str, Any],
+    *,
+    repo_root: Path | None = None,
+    managed_root: Path | None = None,
+    host_id: str | None = None,
+) -> dict[str, Any]:
+    """Apply :func:`migrate_legacy_attempt` to every attempt of raw checkpoint data.
+
+    Defaults: ``managed_root`` is ``<repo_root>/.git-worktrees`` (the worktree
+    tooling's layout) and ``host_id`` is this host's
+    ``environment_profile.host_id()``.
+    """
+    attempts = data.get("dispatch_attempts")
+    if not isinstance(attempts, list) or not any(
+        isinstance(a, dict) and ("launch_token" in a or "worktree_path" in (a.get("isolation") or {})
+                                 or ((a.get("application_journal") or {}).get("result") or {}).get("schema_version") == 1)
+        for a in attempts
+    ):
+        return data
+    root = Path(repo_root) if repo_root is not None else None
+    managed = Path(managed_root) if managed_root is not None else (
+        root / ".git-worktrees" if root is not None else None
+    )
+    if host_id is None:
+        from shared.environment_profile import host_id as current_host_id
+
+        host_id = current_host_id()
+    migrated = dict(data)
+    migrated["dispatch_attempts"] = [
+        migrate_legacy_attempt(a, repo_root=root, managed_root=managed, host_id=host_id)
+        if isinstance(a, dict) else a
+        for a in attempts
+    ]
+    return migrated
+
+
 @dataclass
 class Checkpoint:
     schema_version: int
@@ -479,6 +961,9 @@ class Checkpoint:
     failed_items: list[FailedItem] = field(default_factory=list)
     vendor_state: dict[str, Any] = field(default_factory=dict)
     pause_state: dict[str, Any] = field(default_factory=dict)
+    serial_indeterminate_items: list[str] = field(default_factory=list)
+    dispatch_attempts: list[dict[str, Any]] = field(default_factory=list)
+    gate_decisions: list[dict[str, Any]] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         d: dict[str, Any] = {
@@ -498,10 +983,40 @@ class Checkpoint:
             d["vendor_state"] = self.vendor_state
         if self.pause_state:
             d["pause_state"] = self.pause_state
+        if self.serial_indeterminate_items:
+            if (
+                len(self.serial_indeterminate_items) != len(set(self.serial_indeterminate_items))
+                or any(
+                    not isinstance(item_id, str) or not 1 <= len(item_id) <= 128
+                    for item_id in self.serial_indeterminate_items
+                )
+            ):
+                raise ValueError("serial indeterminate item ids must be unique bounded strings")
+            d["serial_indeterminate_items"] = list(self.serial_indeterminate_items)
+        if self.gate_decisions:
+            d["gate_decisions"] = json.loads(json.dumps(self.gate_decisions))
+        if self.dispatch_attempts:
+            for attempt in self.dispatch_attempts:
+                validate_delegated_dispatch_attempt(attempt)
+            d["dispatch_attempts"] = json.loads(json.dumps(self.dispatch_attempts))
         return d
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> Checkpoint:
+        data = migrate_legacy_checkpoint_data(data)
+        dispatch_attempts = data.get("dispatch_attempts", [])
+        serial_indeterminate_items = data.get("serial_indeterminate_items", [])
+        if (
+            not isinstance(serial_indeterminate_items, list)
+            or len(serial_indeterminate_items) != len(set(serial_indeterminate_items))
+            or any(
+                not isinstance(item_id, str) or not 1 <= len(item_id) <= 128
+                for item_id in serial_indeterminate_items
+            )
+        ):
+            raise ValueError("serial indeterminate item ids must be unique bounded strings")
+        for attempt in dispatch_attempts:
+            validate_delegated_dispatch_attempt(attempt)
         return cls(
             schema_version=data["schema_version"],
             roadmap_id=data["roadmap_id"],
@@ -521,6 +1036,9 @@ class Checkpoint:
             ],
             vendor_state=data.get("vendor_state", {}),
             pause_state=data.get("pause_state", {}),
+            serial_indeterminate_items=list(serial_indeterminate_items),
+            dispatch_attempts=json.loads(json.dumps(dispatch_attempts)),
+            gate_decisions=json.loads(json.dumps(data.get("gate_decisions", []))),
         )
 
     @classmethod
@@ -623,7 +1141,11 @@ def validate_against_schema(data: dict[str, Any], schema_path: str, repo_root: P
         return []
 
     schema = _load_schema(schema_path, repo_root)
-    validator = jsonschema.Draft202012Validator(schema)
+    # The checkpoint $refs the published dispatch contract schemas (D2), which
+    # resolve only through the contract registry.
+    validator = jsonschema.Draft202012Validator(
+        schema, registry=dispatch_contract.schema_registry(repo_root)
+    )
     return [e.message for e in validator.iter_errors(data)]
 
 
@@ -782,9 +1304,18 @@ def save_roadmap(roadmap: Roadmap, path: Path, *, overwrite: bool = False) -> No
     path.write_text(yaml.dump(roadmap.to_dict(), default_flow_style=False, sort_keys=False))
 
 
-def load_checkpoint(path: Path, repo_root: Path | None = None) -> Checkpoint:
-    """Load and validate a checkpoint.json file."""
+def load_checkpoint(
+    path: Path, repo_root: Path | None = None, *, managed_root: Path | None = None
+) -> Checkpoint:
+    """Load and validate a checkpoint.json file.
+
+    Legacy attempts (raw launch tokens, absolute worktree paths) are migrated in
+    memory before validation; the next save persists only the migrated shape.
+    """
     data = json.loads(path.read_text())
+    data = migrate_legacy_checkpoint_data(
+        data, repo_root=repo_root or _repo_root_for(path), managed_root=managed_root
+    )
     if repo_root:
         errors = validate_against_schema(data, CHECKPOINT_SCHEMA, repo_root)
         if errors:
@@ -792,7 +1323,38 @@ def load_checkpoint(path: Path, repo_root: Path | None = None) -> Checkpoint:
     return Checkpoint.from_dict(data)
 
 
+def _repo_root_for(path: Path) -> Path | None:
+    """``<repo>`` for ``<repo>/openspec/roadmaps/<id>/checkpoint.json``, else None."""
+    parents = path.resolve().parents
+    if len(parents) > 3 and parents[1].name == "roadmaps" and parents[2].name == "openspec":
+        return parents[3]
+    return None
+
+
 def save_checkpoint(checkpoint: Checkpoint, path: Path) -> None:
-    """Save a checkpoint to JSON."""
+    """Atomically and durably save a checkpoint to JSON."""
     checkpoint.updated_at = datetime.now(timezone.utc).isoformat()
-    path.write_text(json.dumps(checkpoint.to_dict(), indent=2) + "\n")
+    payload = (json.dumps(checkpoint.to_dict(), indent=2) + "\n").encode("utf-8")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    descriptor, temporary_name = tempfile.mkstemp(
+        dir=str(path.parent),
+        prefix=f".{path.name}.",
+        suffix=".tmp",
+    )
+    temporary = Path(temporary_name)
+    try:
+        with os.fdopen(descriptor, "wb") as handle:
+            handle.write(payload)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, path)
+        directory_fd = os.open(path.parent, os.O_RDONLY)
+        try:
+            os.fsync(directory_fd)
+        except OSError:
+            pass
+        finally:
+            os.close(directory_fd)
+    except BaseException:
+        temporary.unlink(missing_ok=True)
+        raise

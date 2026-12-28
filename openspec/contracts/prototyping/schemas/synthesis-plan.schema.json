@@ -51,6 +51,36 @@
     "synthesis_notes": {
       "type": "string",
       "description": "Optional free-text summary of the synthesis rationale — carries forward any synthesis_hint values from contributing VariantDescriptors."
+    },
+    "winner": {
+      "type": "string",
+      "pattern": "^v[1-9][0-9]*$",
+      "description": "Optional variant the human picked as the base. Present only when an arena record was supplied."
+    },
+    "grafts": {
+      "type": "array",
+      "maxItems": 2,
+      "description": "Optional parts taken from non-winning variants. Capped at two; the convergence step refuses more.",
+      "items": {
+        "type": "object",
+        "required": ["variant_id", "part"],
+        "additionalProperties": false,
+        "properties": {
+          "variant_id": { "type": "string", "pattern": "^v[1-9][0-9]*$" },
+          "part": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "divergence": {
+      "type": "object",
+      "required": ["score", "threshold", "reframe"],
+      "additionalProperties": false,
+      "description": "Optional divergence check: mean pairwise Jaccard distance of the variants' changed paths, recomputed at convergence.",
+      "properties": {
+        "score": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+        "threshold": { "type": "number", "minimum": 0, "maximum": 1 },
+        "reframe": { "type": "boolean" }
+      }
     }
   },
   "$defs": {

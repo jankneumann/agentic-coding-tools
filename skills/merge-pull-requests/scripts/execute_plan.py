@@ -6,8 +6,11 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import subprocess
 import sys
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, replace
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
@@ -31,9 +34,11 @@ CANONICAL_SCRIPTS_DIR = canonical_scripts_dir()
 if str(CANONICAL_SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(CANONICAL_SCRIPTS_DIR))
 
+from _helpers import run_gh  # noqa: E402
 from analyze_comments import analyze as analyze_pr_comments  # noqa: E402
 from check_staleness import check_staleness as check_pr_staleness  # noqa: E402
 from execution_safety import (  # noqa: E402
+    POLICY_APPROVER,
     default_sync_point_guard,
     live_terminal_outcome,
     record_preclaim_blocker,
@@ -46,6 +51,18 @@ from merge_pr import (  # noqa: E402
     validate_pr,
 )
 from plan_storage import FilePlanStore  # noqa: E402
+from stack_prefix import is_cheap_path, plan_stack_prefix  # noqa: E402
+from verdict_binding import (  # noqa: E402
+    POLICY_WAIVABLE_REASONS,
+    bind,
+    author_identities,
+    derive_author,
+    independence_violation,
+    patch_id_from_diff,
+    stale_reason,
+    validate_binding,
+    verdict_currency,
+)
 from vendor_review import (  # noqa: E402
     check_review_eligibility,
     compute_pr_size,
@@ -60,14 +77,20 @@ class ExecutionDependencies:
     check_staleness: Callable[[int, str], dict[str, Any]]
     refresh_branch: Callable[[int], dict[str, Any]]
     analyze_comments: Callable[[int], dict[str, Any]]
-    review_vendor: Callable[[int, str, dict[str, Any]], dict[str, Any]]
-    merge: Callable[[int, str], dict[str, Any]]
+    review_vendor: Callable[[int, str, dict[str, Any], dict[str, Any]], dict[str, Any]]
+    #: ``merge(pr, strategy, expected_head_sha, review_waiver)``
+    merge: Callable[[int, str, str | None, dict[str, Any] | None], dict[str, Any]]
+    #: Unified diff of the PR, read from GitHub without checking the branch out.
+    pr_diff: Callable[[int], str]
+    #: ``{login, vendor, session_id}`` of the PR author.
+    pr_author: Callable[[int], dict[str, Any]]
 
 
 def _default_vendor_review(
     pr_number: int,
     origin: str,
     comments: dict[str, Any],
+    author: dict[str, Any],
 ) -> dict[str, Any]:
     size = compute_pr_size(pr_number)
     eligibility = check_review_eligibility(
@@ -79,7 +102,13 @@ def _default_vendor_review(
     if not eligibility["eligible"]:
         return {"eligibility": eligibility, "consensus": None}
     try:
-        result = dispatch_vendor_reviews(pr_number=pr_number, pr_size=size)
+        result = dispatch_vendor_reviews(
+            pr_number=pr_number,
+            pr_size=size,
+            author_vendors=[
+                identity["vendor"] for identity in author_identities(author)
+            ],
+        )
     except Exception as exc:  # noqa: BLE001 - boundary must fail closed
         return {
             "eligibility": eligibility,
@@ -92,6 +121,15 @@ def _default_vendor_review(
     return result
 
 
+def _default_pr_diff(pr_number: int) -> str:
+    return run_gh(["pr", "diff", str(pr_number)])
+
+
+def _default_pr_author(pr_number: int) -> dict[str, Any]:
+    view = json.loads(run_gh(["pr", "view", str(pr_number), "--json", "author,commits"]))
+    return derive_author(view)
+
+
 DEFAULT_DEPENDENCIES = ExecutionDependencies(
     guard_sync_point=default_sync_point_guard,
     get_live_status=validate_pr,
@@ -99,8 +137,60 @@ DEFAULT_DEPENDENCIES = ExecutionDependencies(
     refresh_branch=refresh_branch,
     analyze_comments=analyze_pr_comments,
     review_vendor=_default_vendor_review,
-    merge=lambda pr_number, strategy: merge_pr(pr_number, strategy),
+    merge=lambda pr_number, strategy, head_sha, review_waiver: merge_pr(
+        pr_number,
+        strategy,
+        expected_head_sha=head_sha,
+        review_waiver=review_waiver,
+    ),
+    pr_diff=_default_pr_diff,
+    pr_author=_default_pr_author,
 )
+
+CHEAP_PATH_REASON = "automation_cheap_path"
+HEAD_MOVED_REASON = "head moved during review"
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _ineligible_reason(review: Any) -> str | None:
+    eligibility = review.get("eligibility") if isinstance(review, dict) else None
+    if isinstance(eligibility, dict) and not eligibility.get("eligible"):
+        return eligibility.get("reason")
+    return None
+
+
+def _policy_waiver(eligibility_reason: str, reason: str, head_sha: str) -> dict[str, Any]:
+    return {
+        "reason": reason,
+        "source": "policy",
+        "approver": POLICY_APPROVER,
+        "recorded_at": _now(),
+        "eligibility_reason": eligibility_reason,
+        "waived_head_sha": head_sha,
+    }
+
+
+def _operator_waiver(
+    reason: str, approver: str | None, review: Any, head_sha: str,
+) -> dict[str, Any]:
+    return {
+        "reason": reason.strip(),
+        "source": "operator",
+        "approver": (approver or "").strip() or "operator",
+        "recorded_at": _now(),
+        "eligibility_reason": _ineligible_reason(review),
+        "waived_head_sha": head_sha,
+    }
+
+
+_SHA_CHARS = frozenset("0123456789abcdef")
+
+
+def _is_full_sha(value: Any) -> bool:
+    return isinstance(value, str) and len(value) == 40 and set(value) <= _SHA_CHARS
 
 
 def _find_node(plan: dict[str, Any], pr_number: int) -> dict[str, Any]:
@@ -172,14 +262,61 @@ def _mark_downstream(plan: dict[str, Any], merged_pr: int) -> list[int]:
     return sorted(downstream)
 
 
-def _delegation_commands(pr_number: int, branch: str) -> list[str]:
-    change_id = (
+def _delegation_commands(node: dict[str, Any], branch: str) -> list[str]:
+    definition = node["definition"]
+    pr_number = int(node["pr"])
+    change_id = definition.get("change_id") or (
         branch.removeprefix("openspec/") if branch.startswith("openspec/") else f"pr-{pr_number}"
     )
-    return [
-        f"/iterate-on-implementation {change_id}",
-        f'/quick-task "Address unresolved review comments on PR #{pr_number}"',
-    ]
+    skill = definition.get("remediation_skill")
+    if skill == "iterate-on-plan":
+        return [f"/iterate-on-plan {change_id} --vendor-review"]
+    if skill == "iterate-on-implementation":
+        return [f"/iterate-on-implementation {change_id} --vendor-review"]
+    return [f'/quick-task "Address unresolved review comments on PR #{pr_number}"']
+
+
+def _review_evidence(
+    review: dict[str, Any],
+    waiver: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Compact, operator-readable record of the vendor review a result acted on.
+
+    The full verdict is persisted in ``state["vendor_verdict"]``; this copy rides
+    on the result so a merge through an eligible review is visible without
+    opening the plan file (PR #484 merged with 23 unconfirmed findings while the
+    result said only ``merged``). Vendor errors are clipped: a billing error can
+    carry a whole JSON body. ``binding`` says which head the verdict describes,
+    and ``review_waiver`` (present only when a waiver applied) says who let a
+    merge through without one.
+    """
+    consensus = review.get("consensus")
+    summary = consensus.get("summary") if isinstance(consensus, dict) else None
+    vendors = []
+    for vendor in review.get("vendors") or []:
+        if not isinstance(vendor, dict):
+            continue
+        error = vendor.get("error")
+        vendors.append({
+            "vendor": vendor.get("vendor"),
+            "success": vendor.get("success"),
+            "findings_count": vendor.get("findings_count"),
+            "error": str(error)[:200] if error else None,
+        })
+    evidence: dict[str, Any] = {
+        "eligible": (review.get("eligibility") or {}).get("eligible"),
+        "skipped": bool(review.get("skipped")),
+        "error": review.get("error"),
+        "vendors": vendors,
+        "summary": summary,
+        "workspace_guard": review.get("workspace_guard"),
+        "binding": review.get("binding"),
+        "reused_stored_verdict": bool(review.get("reused_stored_verdict")),
+        "superseded_verdict": review.get("superseded_verdict"),
+    }
+    if waiver is not None:
+        evidence["review_waiver"] = waiver
+    return evidence
 
 
 def _persist_pending(
@@ -204,12 +341,17 @@ def _reconcile_terminal(
     state["outcome"] = outcome
     state["claimed_by"] = None
     state["blocking_reason"] = None
+    state.pop("awaiting_merge_confirmation", None)
+    if outcome == "merged":
+        plan["last_merged_pr"] = pr_number
+        plan["compact_requested"] = True
     downstream = _mark_downstream(plan, pr_number) if outcome == "merged" else []
     store.save(plan)
     return {
         "action": "reconciled",
         "outcome": outcome,
         "pr": pr_number,
+        "compact_requested": plan.get("compact_requested", False),
         "downstream_revalidation": downstream,
     }
 
@@ -219,11 +361,21 @@ def execute_node(
     pr_number: int,
     *,
     approve_gate: bool = False,
+    proposal_accepted: bool = False,
     claim_id: str | None = None,
     store: FilePlanStore | None = None,
     dependencies: ExecutionDependencies = DEFAULT_DEPENDENCIES,
+    waive_review: str | None = None,
+    waiver_approver: str | None = None,
 ) -> dict[str, Any]:
-    """Execute exactly one planned PR and persist every resulting state change."""
+    """Execute exactly one planned PR and persist every resulting state change.
+
+    ``waive_review`` records an operator waiver: it lets the merge through
+    without a bound consensus verdict, except over unresolved change requests.
+    """
+
+    if waive_review is not None and not waive_review.strip():
+        raise ValueError("--waive-review needs a non-empty reason")
 
     store = store or FilePlanStore(plan_path)
     plan = store.load()
@@ -239,11 +391,22 @@ def execute_node(
         }
 
     execution_claim = claim_id or f"file-executor:{os.getpid()}"
+    replaying = (
+        state["outcome"] == "in_progress" and state.get("claimed_by") == execution_claim
+    )
     if state["outcome"] == "in_progress":
         recovery_live = dependencies.get_live_status(pr_number)
         terminal = live_terminal_outcome(recovery_live)
         if terminal is not None:
             return _reconcile_terminal(store, plan, state, pr_number, terminal)
+        if state.get("awaiting_merge_confirmation"):
+            return {
+                "action": "awaiting_merge_confirmation",
+                "outcome": "in_progress",
+                "pr": pr_number,
+                "claimed_by": state.get("claimed_by"),
+                "reason": state.get("blocking_reason"),
+            }
         if state.get("claimed_by") != execution_claim:
             return {
                 "action": "execution_in_progress",
@@ -273,7 +436,23 @@ def execute_node(
 
     plan_gates = list(definition["gates"])
     openspec_gate = node["origin"] == "openspec" or "proposal_acceptance" in plan_gates
-    if openspec_gate or ((not node["auto_executable"] or plan_gates) and not approve_gate):
+    if openspec_gate and not proposal_accepted:
+        surfaced_gates = plan_gates or ["proposal_acceptance"]
+        reason = (
+            "OpenSpec proposal acceptance must be completed by its approval workflow"
+        )
+        conflict = record_preclaim_blocker(store, pr_number, reason)
+        if conflict:
+            return conflict
+        return {
+            "action": "human_gate",
+            "outcome": state["outcome"],
+            "pr": pr_number,
+            "gates": surfaced_gates,
+            "reason": reason,
+            "override_allowed": False,
+        }
+    if (not node["auto_executable"] or plan_gates) and not approve_gate and not proposal_accepted:
         surfaced_gates = plan_gates or ["requires_human_approval"]
         reason = (
             "OpenSpec proposal acceptance must be completed by its approval workflow"
@@ -417,21 +596,149 @@ def execute_node(
             "outcome": "pending",
             "pr": pr_number,
             "reason": reason,
-            "delegation": _delegation_commands(pr_number, str(live.get("branch", ""))),
+            "delegation": _delegation_commands(node, str(live.get("branch", ""))),
         }
 
-    try:
-        review = dependencies.review_vendor(pr_number, node["origin"], comments)
-    except Exception as exc:  # noqa: BLE001 - dispatch failures block
-        review = {
-            "eligibility": {"eligible": True, "reason": "review_required"},
-            "dispatched": False,
-            "vendors": [],
-            "consensus": None,
-            "error": f"{type(exc).__name__}: {exc}",
-        }
+    live_head = live.get("head_sha")
+    if not _is_full_sha(live_head):
+        # Every waiver and binding is pinned to this SHA; without a well-formed
+        # one nothing can be pinned, so nothing merges.
+        reason = "live head sha unavailable"
+        _persist_pending(store, plan, state, reason)
+        return {"action": "live_state_gate", "outcome": "pending", "pr": pr_number, "reason": reason}
+
+    patch_ids: dict[str, str | None] = {}
+
+    def live_patch_id() -> str | None:
+        if "live" not in patch_ids:
+            try:
+                patch_ids["live"] = patch_id_from_diff(dependencies.pr_diff(pr_number))
+            except (OSError, RuntimeError, subprocess.SubprocessError, ValueError):
+                patch_ids["live"] = None
+        return patch_ids["live"]
+
+    waiver: dict[str, Any] | None = None
+    review_patch_id: str | None = None
+    cheap_path = (
+        definition.get("kind") == "automation"
+        or definition.get("remediation_skill") == "none"
+    )
+    if cheap_path:
+        review = bind(
+            {
+                "eligibility": {"eligible": False, "reason": CHEAP_PATH_REASON},
+                "consensus": None,
+                "skipped": True,
+            },
+            head_sha=live_head,
+            patch_id=None,
+            author=None,
+        )
+        waiver = _policy_waiver(
+            CHEAP_PATH_REASON,
+            "automation cheap path: green CI, no unresolved comments",
+            live_head,
+        )
+    else:
+        try:
+            author = dependencies.pr_author(pr_number)
+        except Exception as exc:  # noqa: BLE001 - independence must be shown
+            reason = f"PR author could not be determined: {type(exc).__name__}: {exc}"
+            _persist_pending(store, plan, state, reason)
+            return {"action": "vendor_review_gate", "outcome": "pending", "pr": pr_number, "reason": reason}
+
+        review = None
+        superseded: str | None = None
+        stored = state.get("vendor_verdict")
+        binding = stored.get("binding") if isinstance(stored, dict) else None
+        binding_errors = validate_binding(binding) if isinstance(binding, dict) else []
+        if binding_errors:
+            superseded = "malformed stored verdict binding: " + "; ".join(binding_errors)
+        elif isinstance(binding, dict):
+            stored_pid = None if binding.get("head_sha") == live_head else live_patch_id()
+            if verdict_currency(binding, live_head, stored_pid) == "stale":
+                superseded = stale_reason(binding, live_head)
+            elif (
+                vendor_review_block_reason(
+                    stored, live_head_sha=live_head, live_patch_id=stored_pid,
+                ) is None
+                and independence_violation({
+                    **binding,
+                    "author": author,
+                    "authors": author_identities(author),
+                }) is None
+            ):
+                review = dict(stored)
+                review["reused_stored_verdict"] = True
+                review_patch_id = stored_pid
+
+        if review is None:
+            try:
+                fresh = dependencies.review_vendor(pr_number, node["origin"], comments, author)
+            except Exception as exc:  # noqa: BLE001 - dispatch failures block
+                fresh = {
+                    "eligibility": {"eligible": True, "reason": "review_required"},
+                    "dispatched": False,
+                    "vendors": [],
+                    "consensus": None,
+                    "error": f"{type(exc).__name__}: {exc}",
+                }
+            if not isinstance(fresh, dict):
+                fresh = {"eligibility": None, "consensus": None}
+            if superseded:
+                fresh["superseded_verdict"] = superseded
+            if fresh.get("head_moved"):
+                # The vendors may have reviewed a commit that is no longer the
+                # head: keep the record for evidence but never bind it.
+                reason = HEAD_MOVED_REASON
+                state["vendor_verdict"] = fresh
+                state["review_waiver"] = None
+                _persist_pending(store, plan, state, reason)
+                return {
+                    "action": "vendor_review_gate",
+                    "outcome": "pending",
+                    "pr": pr_number,
+                    "reason": reason,
+                    "vendor_review": _review_evidence(fresh, None),
+                }
+            reviewed_head = fresh.get("reviewed_head_sha")
+            review = bind(
+                fresh,
+                head_sha=reviewed_head if _is_full_sha(reviewed_head) else live_head,
+                patch_id=live_patch_id(),
+                author=author,
+            )
+            ineligible = _ineligible_reason(review)
+            if ineligible in POLICY_WAIVABLE_REASONS:
+                waiver = _policy_waiver(
+                    ineligible,
+                    f"vendor review not required by policy ({ineligible})",
+                    live_head,
+                )
+
+    # A stored policy waiver is never carried forward: ``waiver`` above is
+    # recomputed from the live eligibility reason, so one whose reason no longer
+    # applies is cleared. A stored operator waiver is honoured on a replay of the
+    # same claim only while it was recorded against the live head.
+    if waive_review is not None:
+        waiver = _operator_waiver(waive_review, waiver_approver, review, live_head)
+    elif replaying:
+        stored_waiver = state.get("review_waiver")
+        if (
+            isinstance(stored_waiver, dict)
+            and stored_waiver.get("source") == "operator"
+            and stored_waiver.get("waived_head_sha") == live_head
+        ):
+            waiver = stored_waiver
+
     state["vendor_verdict"] = review
-    vendor_reason = vendor_review_block_reason(review)
+    state["review_waiver"] = waiver
+    vendor_reason = vendor_review_block_reason(
+        review,
+        waiver=waiver,
+        live_head_sha=live_head,
+        live_patch_id=review_patch_id,
+    )
     if vendor_reason:
         _persist_pending(store, plan, state, vendor_reason)
         return {
@@ -439,15 +746,27 @@ def execute_node(
             "outcome": "pending",
             "pr": pr_number,
             "reason": vendor_reason,
+            "vendor_review": _review_evidence(review, waiver),
         }
 
-    result = dependencies.merge(pr_number, node["strategy"])
+    # Persist the verdict and waiver while the claim is still held, before the
+    # merge call: a crash after GitHub accepts the merge (or before it runs)
+    # must not lose the review evidence the merge relied on, and a replay must
+    # find a recorded operator waiver.
+    store.save(plan)
+    result = dependencies.merge(pr_number, node["strategy"], live_head, waiver)
     if not result.get("success"):
         live_after_failure = dependencies.get_live_status(pr_number)
         terminal = live_terminal_outcome(live_after_failure)
         if terminal is not None:
             return _reconcile_terminal(store, plan, state, pr_number, terminal)
-        reason = str(result.get("reason") or result.get("error") or "merge failed")
+        if result.get("head_mismatch"):
+            reason = (
+                f"head mismatch: the PR head moved after the review check "
+                f"(merge pinned to {live_head[:7]})"
+            )
+        else:
+            reason = str(result.get("reason") or result.get("error") or "merge failed")
         _persist_pending(store, plan, state, reason)
         return {
             "action": "merge_failed",
@@ -457,9 +776,30 @@ def execute_node(
             "merge": result,
         }
 
+    # Successful submission is not integration. Preserve the claim, including
+    # across restarts and same-claim retries, until live GitHub state confirms
+    # a terminal outcome. Unknown/missing status is deliberately nonterminal.
+    if result.get("status") != "merged":
+        state["awaiting_merge_confirmation"] = True
+        state["blocking_reason"] = (
+            f"merge request accepted ({result.get('status') or 'unknown'}); "
+            "awaiting remote merge confirmation"
+        )
+        store.save(plan)
+        return {
+            "action": "awaiting_merge_confirmation",
+            "outcome": "in_progress",
+            "pr": pr_number,
+            "reason": state["blocking_reason"],
+            "merge": result,
+            "vendor_review": _review_evidence(review, waiver),
+        }
+
     state["outcome"] = "merged"
     state["claimed_by"] = None
     state["blocking_reason"] = None
+    plan["last_merged_pr"] = pr_number
+    plan["compact_requested"] = True
     downstream = _mark_downstream(plan, pr_number)
     store.save(plan)
     return {
@@ -467,14 +807,179 @@ def execute_node(
         "outcome": "merged",
         "pr": pr_number,
         "downstream_revalidation": downstream,
+        "compact_requested": True,
         "merge": result,
+        "vendor_review": _review_evidence(review, waiver),
     }
+
+
+STACK_NO_DISPATCH_ERROR = (
+    "stack mode never dispatches a vendor review: the stored verdict was no "
+    "longer reusable at execution"
+)
+
+
+def _stack_review_refusal(
+    _pr_number: int, _origin: str, _comments: dict[str, Any], _author: dict[str, Any],
+) -> dict[str, Any]:
+    """Stand-in reviewer for stack mode: a node lands on its stored verdict or not at all."""
+
+    return {
+        "eligibility": {"eligible": True, "reason": "review_required"},
+        "dispatched": False,
+        "vendors": [],
+        "consensus": None,
+        "error": STACK_NO_DISPATCH_ERROR,
+    }
+
+
+class _LiveStack(Mapping):
+    """Live ``{head_sha, author}`` per PR, fetched only for nodes the planner reaches."""
+
+    def __init__(self, plan: dict[str, Any], dependencies: ExecutionDependencies) -> None:
+        self._nodes = {node["pr"]: node for node in plan["nodes"]}
+        self._dependencies = dependencies
+        self._cache: dict[int, dict[str, Any]] = {}
+
+    def __getitem__(self, pr_number: int) -> dict[str, Any]:
+        if pr_number not in self._nodes:
+            raise KeyError(pr_number)
+        if pr_number not in self._cache:
+            self._cache[pr_number] = self._fetch(pr_number)
+        return self._cache[pr_number]
+
+    def __iter__(self):
+        return iter(self._nodes)
+
+    def __len__(self) -> int:
+        return len(self._nodes)
+
+    def _fetch(self, pr_number: int) -> dict[str, Any]:
+        entry: dict[str, Any] = {"head_sha": None, "author": None}
+        try:
+            entry["head_sha"] = self._dependencies.get_live_status(pr_number).get("head_sha")
+        except Exception:  # noqa: BLE001 - an unknown head blocks the node
+            return entry
+        if not is_cheap_path(self._nodes[pr_number]["definition"]):
+            try:
+                entry["author"] = self._dependencies.pr_author(pr_number)
+            except Exception:  # noqa: BLE001 - an unknown author blocks the node
+                entry["author"] = None
+        return entry
+
+    def patch_id(self, pr_number: int) -> str | None:
+        try:
+            return patch_id_from_diff(self._dependencies.pr_diff(pr_number))
+        except (OSError, RuntimeError, subprocess.SubprocessError, ValueError):
+            return None
+
+
+def land_stack(
+    plan_path: Path,
+    top_pr: int,
+    *,
+    dry_run: bool = False,
+    approve_gate: bool = False,
+    proposal_accepted: bool = False,
+    claim_id: str | None = None,
+    store: FilePlanStore | None = None,
+    dependencies: ExecutionDependencies = DEFAULT_DEPENDENCIES,
+) -> dict[str, Any]:
+    """Land the verified prefix of the stack ending at ``top_pr``.
+
+    The prefix comes from ``stack_prefix.plan_stack_prefix``. Only prefix nodes
+    are handed to ``execute_node``, in order, and with a reviewer that never
+    dispatches: a node lands on its stored, SHA-bound verdict or not at all.
+    The walk stops at the first node that does not merge. The planner's
+    blocked node and everything after it are never executed.
+    """
+
+    store = store or FilePlanStore(plan_path)
+    plan = store.load()
+    live = _LiveStack(plan, dependencies)
+    prefix = plan_stack_prefix(plan, top_pr, live, patch_id_for=live.patch_id)
+    result: dict[str, Any] = {
+        "action": "land_stack",
+        "dry_run": dry_run,
+        **prefix,
+        "landed": [],
+        "executions": [],
+    }
+    if dry_run:
+        return result
+
+    stack_dependencies = replace(dependencies, review_vendor=_stack_review_refusal)
+    land_prs = [entry["pr"] for entry in prefix["land"]]
+    for index, pr_number in enumerate(land_prs):
+        execution = execute_node(
+            plan_path,
+            pr_number,
+            approve_gate=approve_gate,
+            proposal_accepted=proposal_accepted,
+            claim_id=claim_id,
+            store=store,
+            dependencies=stack_dependencies,
+        )
+        result["executions"].append(execution)
+        if execution.get("outcome") == "merged":
+            result["landed"].append(pr_number)
+            continue
+        stopped = {
+            "pr": pr_number,
+            "reason": str(execution.get("reason") or execution.get("action")),
+            "action": execution.get("action"),
+        }
+        later = [
+            {"pr": pr, "reason": f"blocked below by #{pr_number}"}
+            for pr in land_prs[index + 1:]
+        ]
+        if prefix["blocked"] is not None:
+            later.append({"pr": prefix["blocked"]["pr"], "reason": f"blocked below by #{pr_number}"})
+        later.extend(
+            {"pr": entry["pr"], "reason": f"blocked below by #{pr_number}"}
+            for entry in prefix["unreached"]
+        )
+        result["blocked"] = stopped
+        result["unreached"] = later
+        break
+    return result
+
+
+def _operator_identity() -> str:
+    """Who recorded an operator waiver: the login user, else the git identity."""
+
+    user = (os.environ.get("USER") or "").strip()
+    if user:
+        return user
+    try:
+        email = subprocess.run(
+            ["git", "config", "user.email"],
+            capture_output=True, text=True, check=False,
+        ).stdout.strip()
+    except OSError:
+        email = ""
+    return email or "operator"
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--execute", required=True, type=Path, metavar="PLAN")
-    parser.add_argument("--pr", required=True, type=int)
+    target = parser.add_mutually_exclusive_group(required=True)
+    target.add_argument("--pr", type=int, help="Execute exactly this node")
+    target.add_argument(
+        "--land-stack",
+        type=int,
+        metavar="TOP_PR",
+        help=(
+            "Land the verified prefix of the stack ending at TOP_PR: only nodes whose "
+            "stored verdict is bound to the live head (or patch-id) merge, in order"
+        ),
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="With --land-stack: report the landing prefix without merging anything",
+    )
     parser.add_argument(
         "--approve-gate",
         action="store_true",
@@ -484,13 +989,51 @@ def main() -> int:
         "--claim-id",
         help="Stable execution claim id; reuse it only to resume the same attempt",
     )
+    parser.add_argument(
+        "--proposal-accepted",
+        action="store_true",
+        help="Record that the dedicated OpenSpec proposal-acceptance workflow completed",
+    )
+    parser.add_argument(
+        "--waive-review",
+        metavar="REASON",
+        help=(
+            "Record an operator review waiver with this reason; the merge may then "
+            "proceed without a bound vendor verdict (never over change requests)"
+        ),
+    )
     args = parser.parse_args()
+    if args.waive_review is not None and not args.waive_review.strip():
+        parser.error("--waive-review needs a non-empty reason")
+    if args.land_stack is not None:
+        if args.waive_review is not None:
+            parser.error("--waive-review is a per-PR decision; use it with --pr, not --land-stack")
+        try:
+            stack = land_stack(
+                args.execute,
+                args.land_stack,
+                dry_run=args.dry_run,
+                approve_gate=args.approve_gate,
+                proposal_accepted=args.proposal_accepted,
+                claim_id=args.claim_id,
+                dependencies=DEFAULT_DEPENDENCIES,
+            )
+        except ValueError as exc:
+            parser.error(str(exc))
+        print(json.dumps(stack, indent=2))
+        return 0 if stack["blocked"] is None else 2
+    if args.dry_run:
+        parser.error("--dry-run applies only to --land-stack")
 
     result = execute_node(
         args.execute,
         args.pr,
         approve_gate=args.approve_gate,
+        proposal_accepted=args.proposal_accepted,
         claim_id=args.claim_id,
+        dependencies=DEFAULT_DEPENDENCIES,
+        waive_review=args.waive_review,
+        waiver_approver=_operator_identity() if args.waive_review is not None else None,
     )
     print(json.dumps(result, indent=2))
     return 0 if result["outcome"] == "merged" else 2

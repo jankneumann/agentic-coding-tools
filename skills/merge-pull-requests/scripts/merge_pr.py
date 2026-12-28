@@ -27,6 +27,7 @@ Output: JSON result to stdout.
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 import time
@@ -39,10 +40,18 @@ from _helpers import (
     parse_pr_numbers,
     run_gh,
     run_gh_unchecked,
+    update_branch_already_current,
 )
+from merge_evidence import check_evidence, diff_patch_id
 
 # Use a longer timeout for merge operations which can be slow
 MERGE_TIMEOUT = 60
+
+# How long to watch an enqueued PR for the queue's verdict before reporting it
+# as still pending. Callers treat a pending result as non-terminal and confirm
+# later; 0 skips the wait entirely.
+MERGE_QUEUE_POLL_SECONDS = int(os.environ.get("MERGE_QUEUE_POLL_SECONDS", "300"))
+MERGE_QUEUE_POLL_INTERVAL = 10
 
 # Origin-to-strategy mapping: agent-authored PRs use rebase to preserve
 # granular commit history; everything else uses squash.
@@ -79,12 +88,34 @@ def get_pr_status(pr_number: int) -> dict:
         raw = run_gh([
             "pr", "view", str(pr_number), "--json",
             "state,mergeable,statusCheckRollup,reviewDecision,"
-            "headRefName,baseRefName,title,isDraft,isCrossRepository,reviewRequests",
+            "headRefName,headRefOid,baseRefName,title,isDraft,isCrossRepository,reviewRequests",
         ], timeout=GH_TIMEOUT)
     except RuntimeError as e:
         print(f"Error: Could not fetch PR #{pr_number}: {e}", file=sys.stderr)
         sys.exit(1)
-    return json.loads(raw)
+    status = json.loads(raw)
+    status["head_sha"] = status.get("headRefOid") or None
+    return status
+
+
+#: gh / GitHub phrasing for a ``--match-head-commit`` refusal.
+_HEAD_MISMATCH_MARKERS = (
+    "head branch was modified",
+    "match-head-commit",
+    "expected head sha",
+)
+
+
+def _is_head_mismatch(stderr: str) -> bool:
+    lowered = stderr.lower()
+    return any(marker in lowered for marker in _HEAD_MISMATCH_MARKERS)
+
+
+def _pin_args(merge_args: list[str], expected_head_sha: str | None) -> list[str]:
+    """Pin a merge to the head the review predicate saw (no-op when unset)."""
+    if expected_head_sha:
+        merge_args.extend(["--match-head-commit", expected_head_sha])
+    return merge_args
 
 
 def _base_branch_requires_approval(base_branch: str) -> bool:
@@ -288,6 +319,7 @@ def validate_pr(pr_number: int) -> dict:
         "merged": status.get("state") == "MERGED",
         "title": status.get("title", ""),
         "branch": status.get("headRefName", ""),
+        "head_sha": status.get("head_sha"),
         "base_branch": base_branch,
         "is_draft": is_draft,
         "is_fork": is_fork,
@@ -315,19 +347,45 @@ def validate_pr(pr_number: int) -> dict:
     }
 
 
-def _has_merge_queue() -> bool:
-    """Check if the repository has a merge queue enabled."""
+def merge_queue_required(base_branch: str) -> bool:
+    """Return True when ``base_branch`` is governed by a merge-queue rule.
+
+    ``gh`` has no merge-queue switch to probe, so read the branch's effective
+    rules from the REST API and look for a ``merge_queue`` rule. This sees
+    rulesets, which is where GitHub configures queues today; a queue set only
+    through a legacy branch-protection rule is not reported here and falls
+    back to the direct-merge path. Any lookup failure answers False so a
+    transient API error never turns into a merge that waits on a queue.
+    """
+    if not base_branch:
+        return False
     try:
-        _raw = run_gh([
-            "repo", "view", "--json", "mergeCommitAllowed",
-        ], timeout=GH_TIMEOUT)
-        # If the repo has branch protection with merge queue, gh pr merge
-        # without --merge-queue will fail. Proactively use --merge-queue.
-        # Unfortunately gh doesn't expose merge queue config directly,
-        # so we try with --merge-queue first and fall back if it fails.
-        return True  # Optimistically try merge queue; fallback handles errors
+        raw = run_gh(
+            ["api", f"repos/:owner/:repo/rules/branches/{base_branch}"],
+            timeout=GH_TIMEOUT,
+        )
+        rules = json.loads(raw)
+    except (RuntimeError, subprocess.TimeoutExpired, json.JSONDecodeError):
+        return False
+    if not isinstance(rules, list):
+        return False
+    return any(
+        isinstance(rule, dict) and rule.get("type") == "merge_queue"
+        for rule in rules
+    )
+
+
+def _has_merge_queue(pr_number: int) -> bool:
+    """Check whether the PR's base branch requires a merge queue."""
+    try:
+        base = run_gh(
+            ["pr", "view", str(pr_number), "--json", "baseRefName",
+             "--jq", ".baseRefName"],
+            timeout=GH_TIMEOUT,
+        ).strip()
     except (RuntimeError, subprocess.TimeoutExpired):
         return False
+    return merge_queue_required(base)
 
 
 def _delete_remote_branch_via_api(branch: str) -> dict:
@@ -367,15 +425,20 @@ def _delete_remote_branch_via_api(branch: str) -> dict:
 
 def _try_merge(
     pr_number: int, strategy: str, is_fork: bool, branch: str = "",
+    expected_head_sha: str | None = None,
 ) -> dict:
-    """Attempt the actual gh pr merge command, handling edge cases."""
-    # Try merge queue first if available
-    if _has_merge_queue():
-        result = _try_merge_queue(pr_number, strategy, is_fork, branch=branch)
-        if result.get("success"):
-            return result
-        # If merge queue attempt failed (e.g., queue not actually enabled),
-        # fall through to direct merge
+    """Attempt the actual gh pr merge command, handling edge cases.
+
+    ``expected_head_sha`` pins the merge with ``--match-head-commit`` so a push
+    after the review check makes GitHub refuse the merge.
+    """
+    # A required queue owns the outcome: if it drops or rejects the PR, a
+    # direct merge would only bypass the queue's checks, so return its answer.
+    if _has_merge_queue(pr_number):
+        return _try_merge_queue(
+            pr_number, strategy, is_fork, branch=branch,
+            expected_head_sha=expected_head_sha,
+        )
 
     strategy_flag = f"--{strategy}"
     merge_args = ["pr", "merge", str(pr_number), strategy_flag]
@@ -383,6 +446,7 @@ def _try_merge(
     # Fork PRs: can't delete the remote branch (no push access to fork)
     if not is_fork:
         merge_args.append("--delete-branch")
+    _pin_args(merge_args, expected_head_sha)
 
     try:
         result = run_gh_unchecked(merge_args, timeout=MERGE_TIMEOUT)
@@ -414,7 +478,10 @@ def _try_merge(
     # Detect merge queue requirement and retry
     stderr_lower = stderr.lower()
     if "merge queue" in stderr_lower or "enqueue" in stderr_lower:
-        return _try_merge_queue(pr_number, strategy, is_fork, branch=branch)
+        return _try_merge_queue(
+            pr_number, strategy, is_fork, branch=branch,
+            expected_head_sha=expected_head_sha,
+        )
 
     # Merge may have succeeded but branch deletion failed. The most common
     # mode is gh's local-branch update step erroring out (e.g. "fatal: not
@@ -452,22 +519,119 @@ def _try_merge(
         "pr_number": pr_number,
         "error": stderr or "Merge command failed",
     }
+    if expected_head_sha and _is_head_mismatch(stderr):
+        resp["head_mismatch"] = True
     if is_fork:
         resp["note"] = "Fork PR — remote branch not deleted"
     return resp
 
 
-def _try_merge_queue(
-    pr_number: int, strategy: str, is_fork: bool, branch: str = "",
-) -> dict:
-    """Retry merge using --merge-queue for repos that require it."""
-    strategy_flag = f"--{strategy}"
-    merge_args = ["pr", "merge", str(pr_number), strategy_flag, "--merge-queue"]
-    if not is_fork:
-        merge_args.append("--delete-branch")
+def _in_merge_queue(pr_number: int) -> bool | None:
+    """Ask GitHub whether the PR currently has a merge-queue entry.
 
+    ``gh pr view`` does not expose queue membership, so this uses GraphQL.
+    Returns None when the answer is unavailable, so callers never infer
+    removal from a failed lookup.
+    """
+    query = (
+        "query($owner:String!,$name:String!,$number:Int!){"
+        "repository(owner:$owner,name:$name){"
+        "pullRequest(number:$number){isInMergeQueue}}}"
+    )
     try:
-        result = run_gh_unchecked(merge_args, timeout=MERGE_TIMEOUT)
+        raw = run_gh([
+            "api", "graphql", "-f", f"query={query}",
+            "-F", "owner={owner}", "-F", "name={repo}",
+            "-F", f"number={pr_number}",
+        ], timeout=GH_TIMEOUT)
+        pr = json.loads(raw)["data"]["repository"]["pullRequest"]
+        return bool(pr["isInMergeQueue"])
+    except (RuntimeError, subprocess.TimeoutExpired, KeyError, TypeError,
+            json.JSONDecodeError):
+        return None
+
+
+def _await_queue_outcome(
+    pr_number: int,
+    poll_seconds: int,
+    *,
+    sleep=time.sleep,
+    interval: int = MERGE_QUEUE_POLL_INTERVAL,
+) -> tuple[str, str]:
+    """Poll an enqueued PR until it lands, is dropped, or the window ends.
+
+    Returns ``(outcome, status)``. ``outcome`` is ``merged``, ``closed``,
+    ``removed`` or ``pending``. ``status`` labels a ``pending`` PR:
+    ``enqueued`` once queue membership was seen, ``auto_merge_pending`` while
+    only auto-merge is armed and the PR has not reached the queue.
+
+    ``gh pr merge`` prints nothing parseable outside a terminal, so the state
+    comes from the API instead. Removal needs membership to have been
+    confirmed first, then two consecutive "not in queue" answers while the PR
+    is still open. An unavailable lookup is never read as removal.
+    """
+    waited = 0
+    misses = 0
+    seen_in_queue = False
+    armed = False
+    while waited < poll_seconds:
+        sleep(interval)
+        waited += interval
+        try:
+            pr = json.loads(run_gh(
+                ["pr", "view", str(pr_number),
+                 "--json", "state,autoMergeRequest"],
+                timeout=GH_TIMEOUT,
+            ))
+        except (RuntimeError, subprocess.TimeoutExpired, json.JSONDecodeError):
+            continue
+        state = pr.get("state")
+        if state == "MERGED":
+            return "merged", "merged"
+        if state == "CLOSED":
+            return "closed", "closed"
+        armed = bool(pr.get("autoMergeRequest"))
+        member = _in_merge_queue(pr_number)
+        if member:
+            seen_in_queue, misses = True, 0
+        elif member is False and seen_in_queue:
+            misses += 1
+            if misses >= 2:
+                return "removed", "removed"
+        else:
+            misses = 0
+    pending = "auto_merge_pending" if armed and not seen_in_queue else "enqueued"
+    return "pending", pending
+
+
+def _try_merge_queue(
+    pr_number: int,
+    strategy: str,
+    is_fork: bool,
+    branch: str = "",
+    *,
+    poll_seconds: int | None = None,
+    sleep=time.sleep,
+    expected_head_sha: str | None = None,
+) -> dict:
+    """Hand the PR to the merge queue, then wait for the queue's verdict.
+
+    ``gh pr merge`` has no queue switch: when the base branch requires a queue
+    it enqueues the PR, and it takes no merge strategy because the queue's own
+    configuration chooses the method. If required checks are still running,
+    gh arms auto-merge instead and the queue picks the PR up later. The
+    remote branch is left for the repository's delete-on-merge setting, or for
+    the API cleanup below once the PR is seen merged.
+
+    ``expected_head_sha`` pins the enqueue with ``--match-head-commit`` so a
+    push after the review check makes GitHub refuse it.
+    """
+    window = MERGE_QUEUE_POLL_SECONDS if poll_seconds is None else poll_seconds
+    try:
+        result = run_gh_unchecked(
+            _pin_args(["pr", "merge", str(pr_number)], expected_head_sha),
+            timeout=MERGE_TIMEOUT,
+        )
     except subprocess.TimeoutExpired:
         return {
             "action": "merge",
@@ -476,52 +640,61 @@ def _try_merge_queue(
             "error": "Merge queue command timed out",
         }
 
-    if result.returncode == 0:
-        resp = {
-            "action": "merge",
-            "success": True,
-            "status": "enqueued",
-            "pr_number": pr_number,
-            "strategy": strategy,
-            "merge_queue": True,
-            "note": "PR added to merge queue — will merge automatically when ready",
-        }
-        if is_fork:
-            resp["note"] += "; fork PR — remote branch not deleted"
-        return resp
-
-    # Some merge-queue failures still result in successful integration; the
-    # branch wasn't deleted then either. Mirror the same fallback path.
-    stderr = result.stderr.strip()
-    post_status = get_pr_status(pr_number)
-    if post_status.get("state") == "MERGED":
-        delete_result: dict | None = None
-        if not is_fork and branch:
-            delete_result = _delete_remote_branch_via_api(branch)
-        resp = {
-            "action": "merge",
-            "success": True,
-            "status": "merged",
-            "pr_number": pr_number,
-            "strategy": strategy,
-            "merge_queue": True,
-            "warning": (
-                "PR merged via queue but branch deletion may have failed"
-            ),
-            "stderr": stderr,
-        }
-        if delete_result:
-            resp["remote_branch_delete"] = delete_result
-        if is_fork:
-            resp["note"] = "Fork PR — remote branch not deleted"
-        return resp
-
-    return {
+    stderr = (result.stderr or "").strip()
+    base = {
         "action": "merge",
-        "success": False,
         "pr_number": pr_number,
-        "error": stderr or "Merge queue command failed",
+        "strategy": strategy,
+        "merge_queue": True,
     }
+
+    if result.returncode != 0:
+        # The queue can finish the merge even when gh reports an error.
+        if get_pr_status(pr_number).get("state") == "MERGED":
+            return _queue_merged(base, is_fork, branch, stderr=stderr)
+        resp = {
+            "action": "merge",
+            "success": False,
+            "pr_number": pr_number,
+            "error": stderr or "Merge queue command failed",
+        }
+        if expected_head_sha and _is_head_mismatch(stderr):
+            resp["head_mismatch"] = True
+        return resp
+
+    outcome, status = _await_queue_outcome(pr_number, window, sleep=sleep)
+    if outcome == "merged":
+        return _queue_merged(base, is_fork, branch)
+    if outcome in ("removed", "closed"):
+        reason = ("removed from the merge queue without merging"
+                  if outcome == "removed" else "closed without merging")
+        return {**base, "success": False, "status": outcome,
+                "error": f"PR #{pr_number} was {reason}"}
+
+    note = (
+        "Auto-merge enabled — the PR enters the merge queue once required "
+        "checks pass"
+        if status == "auto_merge_pending"
+        else "PR added to merge queue — will merge automatically when ready"
+    )
+    if is_fork:
+        note += "; fork PR — remote branch not deleted"
+    return {**base, "success": True, "status": status, "note": note}
+
+
+def _queue_merged(
+    base: dict, is_fork: bool, branch: str, *, stderr: str = "",
+) -> dict:
+    """Build the success response for a PR the queue merged."""
+    resp = {**base, "success": True, "status": "merged"}
+    if stderr:
+        resp["warning"] = "PR merged via queue but gh reported an error"
+        resp["stderr"] = stderr
+    if not is_fork and branch:
+        resp["remote_branch_delete"] = _delete_remote_branch_via_api(branch)
+    if is_fork:
+        resp["note"] = "Fork PR — remote branch not deleted"
+    return resp
 
 
 def _check_pre_merge_gate(
@@ -570,8 +743,12 @@ def _record_merge_event(
     strategy: str,
     origin: str | None,
     duration_seconds: float | None,
+    review_waiver: dict | None = None,
 ) -> None:
     """Record a completed merge to the merge-metrics log.
+
+    A merge that went through on a review waiver records the waiver's source
+    and reason; without one the record is unchanged.
 
     This lives in ``merge_pr`` rather than in ``post_merge_pipeline`` because
     the pipeline runs only behind ``--pipeline``, which also switches on
@@ -613,6 +790,8 @@ def _record_merge_event(
             backend="direct",
             duration_seconds=round(duration_seconds, 3) if duration_seconds else None,
             success=True,
+            waiver_source=(review_waiver or {}).get("source"),
+            waiver_reason=(review_waiver or {}).get("reason"),
         ))
         result["event_emitted"] = True
     except Exception as exc:  # noqa: BLE001 - metrics must never fail a merge
@@ -621,12 +800,82 @@ def _record_merge_event(
         print(f"Warning: merge event emission failed: {exc}", file=sys.stderr)
 
 
+
+def _pr_diff(pr_number: int) -> str:
+    return run_gh(["pr", "diff", str(pr_number)])
+
+
+def _loop_state_path(
+    validation_report: str | None, loop_state: str | None,
+) -> Path | None:
+    """The change's loop-state: explicit, else next to ``validation-report.md``."""
+    if loop_state:
+        return Path(loop_state)
+    if validation_report:
+        report = Path(validation_report)
+        if report.name == "validation-report.md":
+            return report.parent / "loop-state.json"
+    return None
+
+
+def _verified_head_check(
+    pr_number: int,
+    live_head_sha: str | None,
+    *,
+    validation_report: str | None,
+    loop_state: str | None,
+) -> dict:
+    """Compare Gate.MERGE verified-head evidence with the live PR.
+
+    Returns ``{"status": "absent" | "match" | "mismatch", ...}``. A mismatch
+    (including evidence that cannot be read) carries a ``reason`` and refuses
+    the merge; neither ``--force`` nor ``--force-approval`` bypasses it.
+    """
+    path = _loop_state_path(validation_report, loop_state)
+    if path is None or not path.is_file():
+        return {"status": "absent", "loop_state": str(path) if path else None}
+    try:
+        state = json.loads(path.read_text())
+    except (OSError, ValueError) as exc:
+        return {
+            "status": "mismatch",
+            "loop_state": str(path),
+            "reason": f"verified head evidence unreadable: {type(exc).__name__}: {exc}",
+        }
+    goal_gate = state.get("goal_gate") if isinstance(state, dict) else None
+    evidence_block = goal_gate.get("evidence") if isinstance(goal_gate, dict) else None
+    evidence = (
+        evidence_block.get("verified_head") if isinstance(evidence_block, dict) else None
+    )
+    if not isinstance(evidence, dict):
+        return {"status": "absent", "loop_state": str(path)}
+
+    live_patch_id = None
+    if live_head_sha and evidence.get("head_sha") != live_head_sha:
+        try:
+            live_patch_id = diff_patch_id(_pr_diff(pr_number), state.get("change_id"))
+        except (OSError, RuntimeError, subprocess.SubprocessError, ValueError):
+            live_patch_id = None
+    verdict = check_evidence(evidence, live_head_sha, live_patch_id)
+    return {
+        **verdict,
+        "loop_state": str(path),
+        "authorized_head_sha": evidence.get("head_sha"),
+        "authorized_patch_id": evidence.get("patch_id"),
+        "live_head_sha": live_head_sha,
+        "live_patch_id": live_patch_id,
+    }
+
+
 def merge_pr(pr_number: int, strategy: str = "squash",
              dry_run: bool = False,
              validation_report: str | None = None,
              force: bool = False,
              force_approval: bool = False,
-             origin: str | None = None) -> dict:
+             origin: str | None = None,
+             expected_head_sha: str | None = None,
+             review_waiver: dict | None = None,
+             loop_state: str | None = None) -> dict:
     # Sync-point guard (issue #349): vendor CLIs have detached the shared
     # checkout's HEAD during review dispatch. Merging while detached means
     # every local verification ran against the wrong tree — refuse rather
@@ -647,6 +896,15 @@ def merge_pr(pr_number: int, strategy: str = "squash",
         }
 
     validation = validate_pr(pr_number)
+
+    # Gate.MERGE evidence: a human authorized one head (and its patch-id). A
+    # different diff on the live PR refuses the merge; the same diff pins it.
+    verified_head = _verified_head_check(
+        pr_number, validation.get("head_sha"),
+        validation_report=validation_report, loop_state=loop_state,
+    )
+    if verified_head["status"] == "match" and not expected_head_sha:
+        expected_head_sha = validation.get("head_sha")
 
     # Pre-merge gate: if a validation report is provided, check all required
     # phases passed before allowing merge. Use --force for explicit override.
@@ -681,7 +939,11 @@ def merge_pr(pr_number: int, strategy: str = "squash",
             "strategy": strategy,
             "validation": validation,
             "would_merge": validation["can_merge"],
+            "verified_head": verified_head,
         }
+        if verified_head["status"] == "mismatch":
+            result["would_merge"] = False
+            result["reason"] = verified_head["reason"]
         if gate_result:
             result["gate"] = gate_result
             if gate_result["action"] == "halt":
@@ -698,6 +960,16 @@ def merge_pr(pr_number: int, strategy: str = "squash",
             "pr_number": pr_number,
             "reason": gate_result["reason"],
             "gate": gate_result,
+            "validation": validation,
+        }
+
+    if verified_head["status"] == "mismatch":
+        return {
+            "action": "merge",
+            "success": False,
+            "pr_number": pr_number,
+            "reason": verified_head["reason"],
+            "verified_head": verified_head,
             "validation": validation,
         }
 
@@ -758,6 +1030,7 @@ def merge_pr(pr_number: int, strategy: str = "squash",
     result = _try_merge(
         pr_number, strategy, validation.get("is_fork", False),
         branch=validation.get("branch") or "",
+        expected_head_sha=expected_head_sha,
     )
     merge_duration = time.perf_counter() - merge_started
 
@@ -778,6 +1051,7 @@ def merge_pr(pr_number: int, strategy: str = "squash",
     # Include gate result if present
     if gate_result:
         result["gate"] = gate_result
+    result["verified_head"] = verified_head
 
     _record_merge_event(
         result,
@@ -785,6 +1059,7 @@ def merge_pr(pr_number: int, strategy: str = "squash",
         strategy=strategy,
         origin=origin,
         duration_seconds=merge_duration,
+        review_waiver=review_waiver,
     )
 
     return result
@@ -939,7 +1214,7 @@ def refresh_branch(pr_number: int, dry_run: bool = False) -> dict:
     if result.returncode != 0:
         error = result.stderr.strip()
         # Common case: branch is already up to date
-        if "already up-to-date" in error.lower() or "not behind" in error.lower():
+        if update_branch_already_current(error):
             return {
                 "action": "refresh-branch",
                 "success": True,
@@ -1059,6 +1334,7 @@ def merge_with_pipeline(
     force_approval: bool = False,
     enable_rebase: bool = True,
     enable_rollback: bool = True,
+    loop_state: str | None = None,
 ) -> dict:
     """Merge a PR and run the opt-in post-merge pipeline (rebase, rollback).
 
@@ -1076,6 +1352,7 @@ def merge_with_pipeline(
         force=force,
         force_approval=force_approval,
         origin=origin,
+        loop_state=loop_state,
     )
 
     if dry_run or not result.get("success"):
@@ -1141,6 +1418,14 @@ def main():
             "GitHub branch protection still applies server-side."
         ),
     )
+    merge_parser.add_argument(
+        "--loop-state", default=None,
+        help=(
+            "Path to the change's loop-state.json holding Gate.MERGE verified-head "
+            "evidence (default: next to --validation-report). A live diff that "
+            "differs from the authorized one refuses the merge, even with --force."
+        ),
+    )
     merge_parser.add_argument("--dry-run", action="store_true")
     merge_parser.add_argument(
         "--pipeline", action="store_true",
@@ -1196,6 +1481,7 @@ def main():
                 validation_report=args.validation_report,
                 force=args.force,
                 force_approval=args.force_approval,
+                loop_state=args.loop_state,
             )
         else:
             result = merge_pr(
@@ -1204,6 +1490,7 @@ def main():
                 force=args.force,
                 force_approval=args.force_approval,
                 origin=args.origin,
+                loop_state=args.loop_state,
             )
     elif args.action == "close":
         result = close_pr(args.pr_number, args.reason, args.dry_run)
