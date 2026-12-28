@@ -45,6 +45,7 @@ packages:
         - "skills/merge-pull-requests/scripts/merge_evidence.py"
         - "skills/merge-pull-requests/scripts/merge_pr.py"
         - "skills/merge-pull-requests/scripts/stack_prefix.py"
+        - "skills/autopilot/scripts/autopilot.py"
       keys:
         - "feature:pin-verdict-binding-to-the-reviewed-diff:main"
       ttl_minutes: 120
@@ -61,12 +62,14 @@ packages:
         - "skills/merge-pull-requests/scripts/tests/**"
         - "skills/merge-pull-requests/references/verdict-binding.md"
         - "skills/tests/merge-pull-requests/**"
+        - "skills/autopilot/scripts/autopilot.py"
+        - "skills/autopilot/references/merge-evidence.md"
+        - "skills/tests/autopilot/test_merge_evidence_gate.py"
         - "openspec/changes/pin-verdict-binding-to-the-reviewed-diff/**"
         - "openspec/changes/add-orchestrator-adjudication-review-gate/design.md"
       read_allow:
         - "skills/merge-pull-requests/**"
         - "skills/shared/model_independence.py"
-        - "skills/autopilot/scripts/autopilot.py"
         - "skills/tests/autopilot/**"
         - "openspec/specs/merge-pull-requests/spec.md"
         - "openspec/changes/archive/**bind-merge-verdicts-to-head-sha-and-patch-id/**"
@@ -74,6 +77,9 @@ packages:
         - "skills/merge-pull-requests/SKILL.md"
     context_impact:
       surfaces:
+        - "apis"
+        - "capabilities"
+        - "documentation"
         - "semantic_code"
     worktree:
       name: wp-main

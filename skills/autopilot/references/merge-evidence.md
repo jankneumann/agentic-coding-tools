@@ -12,6 +12,7 @@ passes no `verified_head_sha`:
 | Context key | Value |
 |---|---|
 | `verified_head_sha` | The worktree `HEAD` commit. |
+| `verified_merge_base_sha` | `merge-base(base, HEAD)`. Without it a record matches only an unchanged head. |
 | `verified_patch_id` | `git patch-id --stable` of `merge-base(base, HEAD)..HEAD`, excluding this change's `loop-state.json` and `dispatch-results/`. |
 | `verified_base` | `origin/main`, or `main` when there is no remote-tracking ref. |
 | `verified_bound_at` | UTC timestamp. |
@@ -31,7 +32,7 @@ The in-process loop (`_phase_submit_pr`) builds the same context through
 ```json
 "goal_gate": {"evidence": {
   "merge_authorized": true, "pr_url": "...",
-  "verified_head": {"head_sha": "...", "patch_id": "...", "base": "origin/main", "bound_at": "..."}
+  "verified_head": {"head_sha": "...", "merge_base_sha": "...", "patch_id": "...", "base": "origin/main", "bound_at": "..."}
 }}
 ```
 

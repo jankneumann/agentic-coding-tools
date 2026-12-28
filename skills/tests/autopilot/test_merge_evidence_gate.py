@@ -109,6 +109,28 @@ def test_bookkeeping_commit_keeps_the_patch_id(repo: Path) -> None:
     assert after["verified_patch_id"] == before["verified_patch_id"]
 
 
+def test_authorization_survives_a_bookkeeping_commit(repo: Path) -> None:
+    """What the gate records must satisfy the check cleanup runs before merging."""
+    merge_evidence = autopilot._load_merge_evidence()
+    recorded = autopilot.verified_head_from_context(autopilot.verified_head_context(CHANGE, repo))
+    _seed(repo)
+    _git(repo, "add", "openspec")
+    _git(repo, "commit", "-q", "-m", "chore: loop state")
+    live = merge_evidence.head_evidence(repo, "main", "HEAD", CHANGE)
+
+    verdict = merge_evidence.check_evidence(
+        recorded,
+        live["head_sha"],
+        merge_evidence.PinnedRevision(
+            head_sha=live["head_sha"],
+            merge_base_sha=live["merge_base_sha"],
+            patch_id=live["patch_id"],
+        ),
+    )
+
+    assert verdict == {"status": "match", "currency": "rebased", "reason": None}
+
+
 def test_verified_head_context_reports_errors_instead_of_raising(tmp_path: Path) -> None:
     context = autopilot.verified_head_context(CHANGE, tmp_path)
 

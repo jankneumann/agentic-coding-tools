@@ -1988,7 +1988,7 @@ def verified_head_context(
     bases: tuple[str, ...] = VERIFIED_HEAD_BASES,
     head: str = "HEAD",
 ) -> dict[str, Any]:
-    """The head Gate.MERGE authorizes: ``verified_head_sha/_patch_id/_base``.
+    """The head Gate.MERGE authorizes: ``verified_head_sha/_merge_base_sha/_patch_id/_base``.
 
     The patch-id excludes this change's loop bookkeeping, so recording the
     authorization does not change it (design D3/D4). On failure the context
@@ -2009,6 +2009,7 @@ def verified_head_context(
             continue
         return {
             "verified_head_sha": evidence["head_sha"],
+            "verified_merge_base_sha": evidence["merge_base_sha"],
             "verified_patch_id": evidence["patch_id"],
             "verified_base": evidence["base"],
             "verified_bound_at": evidence["bound_at"],
@@ -2024,6 +2025,7 @@ def verified_head_from_context(context: dict[str, Any] | None) -> dict[str, Any]
         return None
     return {
         "head_sha": head_sha,
+        "merge_base_sha": context.get("verified_merge_base_sha"),
         "patch_id": context.get("verified_patch_id"),
         "base": context.get("verified_base"),
         "bound_at": context.get("verified_bound_at") or _now_iso(),
