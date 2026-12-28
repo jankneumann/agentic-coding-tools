@@ -198,7 +198,7 @@ class TestCoordinatorLayer:
             return_value={
                 "isolation_posture": {
                     "filesystem": "false",
-                    "network": True,
+                    "network": None,
                 }
             },
         ):
@@ -208,6 +208,43 @@ class TestCoordinatorLayer:
             )
 
         assert profile.source == "default"
+
+    @pytest.mark.parametrize("sibling", [{}, {"network": None}, {"network": "no"}])
+    def test_filesystem_denial_survives_a_bad_network_member(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, sibling: dict[str, object]
+    ) -> None:
+        monkeypatch.delenv("AGENT_EXECUTION_ENV", raising=False)
+        monkeypatch.delenv("CLAUDE_CODE_CLOUD", raising=False)
+        monkeypatch.setenv("CODEX_SANDBOX_NETWORK_DISABLED", "1")
+        marker = tmp_path / ".dockerenv"
+        marker.touch()
+        monkeypatch.setattr(ep, "_DOCKERENV_PATH", str(marker))
+        record = {"isolation_posture": {"filesystem": False, **sibling}}
+
+        with patch.object(ep, "_query_coordinator", return_value=record):
+            profile = ep.detect(agent_id="agent-42")
+
+        assert profile.posture == ep.IsolationPosture(filesystem=False, network=True)
+        assert profile.details["dimension_sources"] == {
+            "filesystem": "coordinator",
+            "network": "codex_network_disabled",
+        }
+
+    def test_network_denial_survives_a_missing_filesystem_member(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        monkeypatch.delenv("AGENT_EXECUTION_ENV", raising=False)
+        monkeypatch.delenv("CLAUDE_CODE_CLOUD", raising=False)
+        monkeypatch.setenv("CODEX_SANDBOX_NETWORK_DISABLED", "1")
+        marker = tmp_path / ".dockerenv"
+        marker.touch()
+        monkeypatch.setattr(ep, "_DOCKERENV_PATH", str(marker))
+        record = {"isolation_posture": {"network": False}}
+
+        with patch.object(ep, "_query_coordinator", return_value=record):
+            profile = ep.detect(agent_id="agent-42")
+
+        assert profile.posture == ep.IsolationPosture(filesystem=True, network=False)
 
     def test_malformed_canonical_posture_does_not_use_legacy_fallback(
         self,
@@ -220,7 +257,7 @@ class TestCoordinatorLayer:
             return_value={
                 "isolation_posture": {
                     "filesystem": "false",
-                    "network": True,
+                    "network": None,
                 },
                 "isolation_provided": True,
             },

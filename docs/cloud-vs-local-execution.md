@@ -52,7 +52,7 @@ resolved independently and never inferred from a container alone.
 | Priority | Layer | Signal |
 |---|---|---|
 | 1 | **Env var** | `AGENT_EXECUTION_ENV=cloud` (force cloud) or `AGENT_EXECUTION_ENV=local` (force local). Legacy `CLAUDE_CODE_CLOUD=1` accepted as cloud. These resolve filesystem only. |
-| 2 | **Coordinator** | When `agent_id` is known and `COORDINATOR_URL` is set, accept a boolean `isolation_provided` or structured boolean `isolation_posture`. Errors and malformed values fall through. |
+| 2 | **Coordinator** | When `agent_id` is known and `COORDINATOR_URL` is set, accept a boolean `isolation_provided` or structured boolean `isolation_posture`. Errors fall through; so does a missing or non-boolean posture member, for its own dimension only. |
 | 3 | **Heuristic** | Filesystem: existing container markers, or `CLAUDE_CODE_REMOTE=true`. Network: `CODEX_SANDBOX_NETWORK_DISABLED=1`. |
 | 4 | **Default** | `filesystem=false, network=false` — the legacy worktree behavior and conservative network assumption. |
 

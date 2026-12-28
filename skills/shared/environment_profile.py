@@ -209,27 +209,33 @@ def _coordinator_layer(agent_id: str) -> EnvironmentProfile | None:
                 file=sys.stderr,
             )
             return None
-        filesystem = posture_record.get("filesystem")
-        network = posture_record.get("network")
-        if isinstance(filesystem, bool) and isinstance(network, bool):
-            return EnvironmentProfile(
-                posture=IsolationPosture(filesystem=filesystem, network=network),
-                source="coordinator",
-                details={
-                    "agent_id": agent_id,
-                    "url": url,
-                    "dimension_sources": {
-                        "filesystem": "coordinator",
-                        "network": "coordinator",
-                    },
-                },
+        # Each member stands alone: a bad sibling must not discard a valid
+        # denial that outranks the heuristics.
+        reported = {
+            dimension: posture_record[dimension]
+            for dimension in ("filesystem", "network")
+            if isinstance(posture_record.get(dimension), bool)
+        }
+        if len(reported) < 2:
+            print(
+                "environment_profile: coordinator returned malformed "
+                "isolation_posture — ignoring its non-boolean or missing members",
+                file=sys.stderr,
             )
-        print(
-            "environment_profile: coordinator returned malformed "
-            "isolation_posture — ignoring, falling through",
-            file=sys.stderr,
+        if not reported:
+            return None
+        return EnvironmentProfile(
+            posture=IsolationPosture(
+                filesystem=reported.get("filesystem", False),
+                network=reported.get("network", False),
+            ),
+            source="coordinator",
+            details={
+                "agent_id": agent_id,
+                "url": url,
+                "dimension_sources": dict.fromkeys(reported, "coordinator"),
+            },
         )
-        return None
 
     if "isolation_provided" not in record:
         return None

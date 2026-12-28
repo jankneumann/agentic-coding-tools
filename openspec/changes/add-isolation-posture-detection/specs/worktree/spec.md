@@ -146,5 +146,5 @@ WHEN the coordinator returns `isolation_posture` with boolean `filesystem` and
 THEN both dimensions SHALL be used with coordinator provenance
 AND when it instead returns the legacy boolean `isolation_provided`, that value SHALL
 map to filesystem while network remains not provided
-AND malformed or non-boolean values SHALL fall through rather than use truthiness
-coercion.
+AND a missing or non-boolean value SHALL fall through for its own dimension only,
+without truthiness coercion and without discarding a valid boolean sibling.
