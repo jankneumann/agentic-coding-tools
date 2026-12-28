@@ -80,11 +80,83 @@ A roadmap workspace path containing:
 ### 1. Load or Resume from Checkpoint
 
 ```python
+from coordination_bridge import try_select_model_for_task
 from orchestrator import execute_roadmap
-result = execute_roadmap(workspace=Path(workspace_path), repo_root=Path(repo_root))
+
+PHASE_ARCHETYPE = {
+    "planning": "planner",
+    "implementing": "implementer",
+    "reviewing": "reviewer",
+    "validating": "tester",
+}
+PHASE_DISPATCH_MODE = {
+    "planning": "alternative",
+    "implementing": "alternative",
+    "reviewing": "review",
+    "validating": "review",
+}
+
+def resolve_route(item, phase, context):
+    excluded = context.get("routing_exclusions", {}).get("agent_ids", [])
+    roadmap_policy = {"excluded_agent_ids": excluded}
+    return try_select_model_for_task(
+        {
+            "archetype": PHASE_ARCHETYPE[phase],
+            "phase": phase,
+            "task_type": item.capability or "coding",
+        },
+        routing_profile={
+            "scope": "bounded-write",
+            "interactivity": "interactive",
+            "secret_need": "none",
+            "parallelism": 1,
+            "repo_shape": "unknown",
+            "roadmap_policy": roadmap_policy,
+            "required_dispatch_mode": PHASE_DISPATCH_MODE[phase],
+        },
+        static_provider=configured_static_provider,
+        static_model=configured_static_model,
+        repo_root=Path(repo_root),
+    )
+
+result = execute_roadmap(
+    workspace=Path(workspace_path),
+    repo_root=Path(repo_root),
+    routing_resolver=resolve_route,
+    routing_reconciler=query_routing_ledger,
+    resume_escalation=approved_resume,
+)
 ```
 
+In this host example, `configured_static_provider` and `configured_static_model`
+come from declared repository configuration, `query_routing_ledger` reads the
+coordinator's correlated work result, and `approved_resume` is true only after an
+operator explicitly acknowledges the checkpointed escalation. Do not infer approval
+from process restart or silently clear a durable pause.
+
 If `checkpoint.json` exists, the orchestrator resumes from the saved position, skipping already-completed items. Otherwise, it creates a fresh checkpoint targeting the first ready item.
+
+The host must inject a bridge-backed `routing_resolver` for an executing run. The
+resolver returns the dg-04 response unchanged; the orchestrator validates its dg-05
+assignment, derives the versioned dispatch context, and checkpoints the prepared
+attempt before calling `dispatch_fn`. `None`, an exception, or malformed assignment
+fails closed. A static provider/model may be bound by the host only when it comes from
+declared configuration; do not synthesize a fallback lane in the state machine.
+
+For a routed run, `dispatch_fn` is a trusted coordinator-ledger adapter, not a raw
+worker callback. Routed SWITCH is permitted only when no cost ceiling requires
+unavailable cost evidence; otherwise the policy decision fails closed. The adapter may
+return terminal `routing_proof` only after observing the
+correlated VendorResultEnvelope or ledger record. Echoing fields from dispatch context
+without that authoritative observation is invalid host integration.
+
+On resume, the host must also supply a `routing_reconciler` that reads the
+coordinator ledger for any checkpointed `prepared` attempt. An unavailable or
+mismatched result parks with a durable escalation before a new submission. The
+default global guard allows 1000 dispatches and three unchanged durable-progress
+fingerprints; hosts may lower these positive caps for bounded runs. A resumed run
+that acknowledges an iteration or no-progress escalation must also supply a larger
+applicable cap or it will correctly park again before dispatch.
 
 ### 2. Select Next Ready Item
 
@@ -110,7 +182,12 @@ result = execute_roadmap(
 )
 ```
 
-The `dispatch_fn` receives `(item_id, phase, context)` and returns an outcome string. The SKILL.md layer implements this by invoking `/implement-feature`, `/validate-feature`, etc.
+The `dispatch_fn` receives `(item_id, phase, context)`. For routed execution it
+returns an outcome mapping with `routing_proof` echoing the active decision ID,
+dispatch work ID, observed agent ID, and terminal ledger status. Bare outcome strings
+remain supported only for legacy calls that did not supply `routing_resolver`. The
+SKILL.md layer implements dispatch by invoking `/implement-feature`,
+`/validate-feature`, etc.
 
 #### Opt-in delegated lifecycle
 

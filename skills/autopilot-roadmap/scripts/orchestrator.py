@@ -131,6 +131,10 @@ def _normalize_outcome(result: DispatchResult) -> tuple[str, bool]:
 
 
 IsolationResolver = Callable[[RoadmapItem], Mapping[str, Any]]
+RoutingResolver = Callable[
+    [RoadmapItem, str, Mapping[str, Any]], Mapping[str, Any] | None
+]
+RoutingReconciler = Callable[[Mapping[str, Any]], Mapping[str, Any] | None]
 _BATCH_ID = re.compile(r"^batch-[0-9a-f]{24}$")
 _TERMINAL_ATTEMPT_STATUSES = {"completed", "failed", "parked"}
 _RESERVED_DISPATCH_CONTEXT_KEYS = frozenset(
@@ -215,6 +219,282 @@ def _portable_isolation(
     if ref is None and mode == "managed_worktree":
         raise ValueError("managed worktree is not inside the managed worktree root")
     return {"mode": mode, "worktree_ref": ref, "branch": isolation["branch"], "host_id": host_id}
+
+
+def _validated_routing_decision(value: Mapping[str, Any]) -> dict[str, Any]:
+    """Return a detached routing decision with a canonical dg-05 assignment."""
+    decision = copy.deepcopy(dict(value))
+    decision_id = decision.get("decision_id")
+    assignment = decision.get("assignment")
+    if not isinstance(decision_id, str) or not decision_id:
+        raise ValueError("routing decision_id must be a non-empty string")
+    if not isinstance(assignment, Mapping):
+        raise ValueError("routing assignment must be an object")
+    required = {"agent_id", "vendor_type", "location", "isolation", "dispatch_mode", "model", "endpoint_kind"}
+    if not required.issubset(assignment):
+        raise ValueError("routing assignment is missing required fields")
+    if any(
+        not isinstance(assignment[field], str) or not assignment[field]
+        for field in required
+    ):
+        raise ValueError("routing assignment fields must be non-empty strings")
+    isolation = assignment.get("isolation")
+    if isolation not in {"none", "worktree", "sandbox"}:
+        raise ValueError("routing assignment has invalid isolation")
+    return decision
+
+
+def _prepare_routing_attempt(
+    *,
+    roadmap_id: str,
+    item_id: str,
+    phase: str,
+    decision: Mapping[str, Any],
+    checkpoint: Any,
+    manager: CheckpointManager,
+) -> dict[str, Any]:
+    """Persist and return the immutable context for one routed host dispatch."""
+    prior = [
+        attempt
+        for attempt in checkpoint.routing_attempts
+        if attempt.get("item_id") == item_id and attempt.get("phase") == phase
+    ]
+    attempt_number = 1 + max(
+        (int(attempt.get("attempt", 0)) for attempt in prior),
+        default=0,
+    )
+    decision_id = str(decision["decision_id"])
+    digest = hashlib.sha256(
+        f"{roadmap_id}:{item_id}:{phase}:{attempt_number}:{decision_id}".encode()
+    ).hexdigest()[:24]
+    routing = {
+        "schema_version": 1,
+        "decision_id": decision_id,
+        "item_id": item_id,
+        "phase": phase,
+        "attempt": attempt_number,
+        "dispatch_work_id": f"route-{digest}",
+        "assignment": copy.deepcopy(decision["assignment"]),
+    }
+    if isinstance(decision.get("provenance"), Mapping):
+        routing["provenance"] = copy.deepcopy(decision["provenance"])
+    record = copy.deepcopy(routing)
+    record.update(
+        status="prepared",
+        prepared_at=datetime.now(timezone.utc).isoformat(),
+    )
+    checkpoint.routing_attempts.append(record)
+    manager.save(checkpoint)
+    return routing
+
+
+def _finish_routing_attempt(
+    *,
+    checkpoint: Any,
+    manager: CheckpointManager,
+    routing: Mapping[str, Any],
+    result: Mapping[str, Any],
+    expected_ledger_status: str,
+    failure_reason: str | None = None,
+    policy_decision: PolicyDecision | None = None,
+    policy_resume_at: str | None = None,
+) -> str:
+    """Verify routed result identity and durably close its prepared record."""
+    proof = result.get("routing_proof")
+    record = next(
+        attempt
+        for attempt in reversed(checkpoint.routing_attempts)
+        if attempt.get("dispatch_work_id") == routing["dispatch_work_id"]
+    )
+    assignment = record["assignment"]
+    expected = {
+        "routing_decision_id": record["decision_id"],
+        "dispatch_work_id": record["dispatch_work_id"],
+        "observed_agent_id": assignment["agent_id"],
+        "ledger_status": expected_ledger_status,
+    }
+    valid = (
+        isinstance(proof, Mapping)
+        and set(proof) == set(expected)
+        and all(proof.get(key) == value for key, value in expected.items())
+    )
+    record["status"] = expected_ledger_status if valid else "failed"
+    record["resolved_at"] = datetime.now(timezone.utc).isoformat()
+    if not valid:
+        record["failure_reason"] = "routing_proof_mismatch"
+    elif failure_reason:
+        record["failure_reason"] = failure_reason
+    elif policy_decision is not None:
+        record["policy_action"] = policy_decision.action
+        if policy_decision.action in {"wait", "fail_closed"}:
+            now = datetime.now(timezone.utc).isoformat()
+            pause_state: dict[str, Any] = {
+                "paused": True,
+                "reason": policy_decision.reason,
+                "paused_at": now,
+                "blocked_vendor": policy_decision.from_vendor,
+            }
+            if policy_resume_at is not None:
+                pause_state["expected_resume_at"] = policy_resume_at
+            checkpoint.pause_state = sanitize_dict(pause_state)
+            escalation_kind = None
+            if policy_decision.action == "fail_closed":
+                escalation_kind = "routing_switch_cap"
+            elif policy_resume_at is None:
+                escalation_kind = "routing_wait_resume_required"
+            if escalation_kind is not None:
+                safety = dict(checkpoint.execution_safety)
+                safety["escalation"] = {
+                    "kind": escalation_kind,
+                    "reason": policy_decision.reason,
+                    "item_id": record["item_id"],
+                    "phase": record["phase"],
+                    "created_at": now,
+                }
+                checkpoint.execution_safety = safety
+    manager.save(checkpoint)
+
+    if not valid:
+        raise ValueError("routing result does not match the active durable attempt")
+    return str(expected["observed_agent_id"])
+
+
+def _reject_routing_attempt(
+    *,
+    checkpoint: Any,
+    manager: CheckpointManager,
+    routing: Mapping[str, Any],
+    reason: str,
+) -> None:
+    record = next(
+        attempt
+        for attempt in reversed(checkpoint.routing_attempts)
+        if attempt.get("dispatch_work_id") == routing["dispatch_work_id"]
+    )
+    record["status"] = "failed"
+    record["failure_reason"] = reason
+    record["resolved_at"] = datetime.now(timezone.utc).isoformat()
+    manager.save(checkpoint)
+
+
+def _routing_policy_decision(
+    roadmap: Roadmap,
+    *,
+    vendor: str,
+    reason: str,
+    switch_count: int,
+) -> PolicyDecision:
+    if roadmap.policy.default_action == PolicyAction.WAIT:
+        return PolicyDecision(
+            action="wait",
+            reason=f"Policy requires waiting for limited vendor {vendor}: {reason}",
+            from_vendor=vendor,
+        )
+    if switch_count >= roadmap.policy.max_switch_attempts_per_item:
+        return PolicyDecision(
+            action="fail_closed",
+            reason=(
+                "Routing switch retry cap exhausted "
+                f"({switch_count} >= {roadmap.policy.max_switch_attempts_per_item})"
+            ),
+            from_vendor=vendor,
+            cost_guard="not_applicable",
+        )
+    if roadmap.policy.cost_ceiling_usd is not None:
+        return PolicyDecision(
+            action="fail_closed",
+            reason="Routed switch has no authoritative cost estimate for configured ceiling",
+            from_vendor=vendor,
+            cost_guard="unavailable",
+        )
+    return PolicyDecision(
+        action="switch",
+        reason="Roadmap policy authorizes a fresh router decision",
+        from_vendor=vendor,
+        cost_guard="not_configured",
+    )
+
+
+
+
+def _durable_progress_fingerprint(checkpoint: Any) -> str:
+    payload = {
+        "current_item_id": checkpoint.current_item_id,
+        "phase": checkpoint.phase.value,
+        "completed_items": sorted(checkpoint.completed_items),
+        "failed_items": sorted(item.item_id for item in checkpoint.failed_items),
+        "routing_attempts": [
+            [attempt.get("dispatch_work_id"), attempt.get("status")]
+            for attempt in checkpoint.routing_attempts
+        ],
+    }
+    canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode()).hexdigest()
+
+
+def _park_execution(
+    *,
+    checkpoint: Any,
+    manager: CheckpointManager,
+    kind: str,
+    reason: str,
+) -> None:
+    now = datetime.now(timezone.utc).isoformat()
+    safety = dict(checkpoint.execution_safety)
+    safety["escalation"] = {
+        "kind": kind,
+        "reason": reason,
+        "item_id": checkpoint.current_item_id,
+        "phase": checkpoint.phase.value,
+        "created_at": now,
+    }
+    checkpoint.execution_safety = safety
+    checkpoint.pause_state = {
+        "paused": True,
+        "reason": reason,
+        "paused_at": now,
+    }
+    manager.save(checkpoint)
+
+
+def _before_host_dispatch(
+    *,
+    checkpoint: Any,
+    manager: CheckpointManager,
+    max_iterations: int,
+    max_no_progress: int,
+) -> bool:
+    safety = dict(checkpoint.execution_safety)
+    iterations = int(safety.get("iteration_count", 0))
+    if iterations >= max_iterations:
+        _park_execution(
+            checkpoint=checkpoint,
+            manager=manager,
+            kind="iteration_cap",
+            reason=f"Global dispatch iteration cap reached ({max_iterations})",
+        )
+        return False
+
+    fingerprint = _durable_progress_fingerprint(checkpoint)
+    previous = safety.get("durable_progress_fingerprint")
+    no_progress = int(safety.get("consecutive_no_progress", 0))
+    no_progress = no_progress + 1 if previous == fingerprint else 0
+    safety.update(
+        iteration_count=iterations + 1,
+        durable_progress_fingerprint=fingerprint,
+        consecutive_no_progress=no_progress,
+    )
+    checkpoint.execution_safety = safety
+    if no_progress >= max_no_progress:
+        _park_execution(
+            checkpoint=checkpoint,
+            manager=manager,
+            kind="no_progress_cap",
+            reason=f"Consecutive no-progress cap reached ({max_no_progress})",
+        )
+        return False
+    manager.save(checkpoint)
+    return True
 
 
 def _next_attempt_number(checkpoint: Any, item_id: str) -> int:
@@ -847,6 +1127,11 @@ def execute_roadmap(
     registry_provider: Callable[..., dict[str, Any]] | None = None,
     agents_yaml_fallback: Callable[..., list[dict[str, Any]]] | None = None,
     routing_location: str | None = None,
+    routing_resolver: RoutingResolver | None = None,
+    routing_reconciler: RoutingReconciler | None = None,
+    resume_escalation: bool = False,
+    max_iterations: int = 1000,
+    max_no_progress: int = 3,
 ) -> dict[str, Any]:
     """Execute a roadmap from the given workspace.
 
@@ -866,6 +1151,20 @@ def execute_roadmap(
         Object with ``evaluate(gate, context)`` used for ``Gate.REPLAN_REQUIRED``.
         Defaults to ``shared.approval_gate.build_default_gate()``, built lazily
         the first time a gate is actually reached.
+    routing_resolver:
+        Host-owned bridge adapter invoked before each dispatch. A supplied
+        resolver must return a durable dg-04 decision with a canonical dg-05
+        assignment; absence or malformed data fails closed before dispatch.
+    routing_reconciler:
+        Host-owned ledger lookup for a prepared routed attempt found on resume.
+        Missing, nonterminal, or mismatched evidence parks before redispatch.
+    max_iterations:
+        Positive global host-dispatch cap persisted in checkpoint safety state.
+    max_no_progress:
+        Positive cap for unchanged item/phase/correlated-ledger fingerprints.
+    resume_escalation:
+        Explicit host acknowledgement that clears a durable execution pause so
+        its prepared attempt can be reconciled before any new dispatch.
 
     Returns
     -------
@@ -875,6 +1174,12 @@ def execute_roadmap(
     ``replan_requested`` and ``replan_request`` describes the handoff file.
     """
     dispatch = dispatch_fn or _default_dispatch
+    for name, value in (
+        ("max_iterations", max_iterations),
+        ("max_no_progress", max_no_progress),
+    ):
+        if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+            raise ValueError(f"{name} must be a positive integer")
     registry = registry_provider or try_list_vendors
     policy_decisions: list[dict[str, Any]] = []
     gate_decisions: list[dict[str, Any]] = []
@@ -900,6 +1205,16 @@ def execute_roadmap(
     else:
         checkpoint = mgr.create(roadmap)
         logger.info("Created new checkpoint for %s", roadmap.roadmap_id)
+
+    if (
+        resume_escalation
+        and checkpoint.pause_state.get("paused")
+        and checkpoint.execution_safety.get("escalation")
+    ):
+        checkpoint.pause_state = {}
+        checkpoint.execution_safety.pop("escalation", None)
+        mgr.save(checkpoint)
+
 
     if _pause_is_active(checkpoint.pause_state):
         logger.info(
@@ -976,6 +1291,10 @@ def execute_roadmap(
             registry_provider=registry,
             agents_yaml_fallback=agents_yaml_fallback,
             routing_location=routing_location,
+            routing_resolver=routing_resolver,
+            routing_reconciler=routing_reconciler,
+            max_iterations=max_iterations,
+            max_no_progress=max_no_progress,
         )
 
         if checkpoint.pause_state.get("paused"):
@@ -1033,9 +1352,14 @@ def _execute_item_phases(
     registry_provider: Callable[..., dict[str, Any]],
     agents_yaml_fallback: Callable[..., list[dict[str, Any]]] | None,
     routing_location: str | None,
+    routing_resolver: RoutingResolver | None,
+    routing_reconciler: RoutingReconciler | None,
+    max_iterations: int,
+    max_no_progress: int,
 ) -> bool:
     """Walk an item through its phases. Returns True if item completed."""
     start_idx = _ITEM_PHASES.index(start_phase) if start_phase in _ITEM_PHASES else 0
+    item = next(candidate for candidate in roadmap.items if candidate.item_id == item_id)
 
     def _fail(reason: str, *, replan: bool = False) -> None:
         _handle_failure(
@@ -1059,8 +1383,222 @@ def _execute_item_phases(
 
         mgr.advance_phase(checkpoint, phase)
         selected_agent_id: str | None = None
+        if routing_resolver is None and checkpoint.routing_attempts:
+            _park_execution(
+                checkpoint=checkpoint,
+                manager=mgr,
+                kind="routing_resolution_failed",
+                reason="Routed checkpoint requires routing_resolver before resume",
+            )
+            return False
+        prior_phase_limits = [
+            attempt
+            for attempt in checkpoint.routing_attempts
+            if attempt.get("item_id") == item_id
+            and attempt.get("phase") == phase.value
+            and attempt.get("status") == "vendor_limit"
+            and attempt.get("policy_action") == "switch"
+        ]
+        routed_exclusions = [
+            str(attempt["assignment"]["agent_id"])
+            for attempt in prior_phase_limits
+        ]
+        routed_switch_count = sum(
+            1
+            for attempt in checkpoint.routing_attempts
+            if attempt.get("item_id") == item_id
+            and attempt.get("status") == "vendor_limit"
+            and attempt.get("policy_action") == "switch"
+        )
+        prior_routing_fail_closed = any(
+            attempt.get("item_id") == item_id
+            and attempt.get("status") == "vendor_limit"
+            and attempt.get("policy_action") == "fail_closed"
+            for attempt in checkpoint.routing_attempts
+        )
+        incomplete_routing_policy = any(
+            attempt.get("item_id") == item_id
+            and attempt.get("status") == "vendor_limit"
+            and attempt.get("policy_action") is None
+            for attempt in checkpoint.routing_attempts
+        )
+        if routing_resolver is not None:
+            if incomplete_routing_policy:
+                _park_execution(
+                    checkpoint=checkpoint,
+                    manager=mgr,
+                    kind="ledger_reconciliation_required",
+                    reason="Vendor-limit attempt is missing a durable policy action",
+                )
+                return False
+            prepared = [
+                attempt
+                for attempt in checkpoint.routing_attempts
+                if attempt.get("item_id") == item_id
+                and attempt.get("phase") == phase.value
+                and attempt.get("status") == "prepared"
+            ]
+            if prepared:
+                attempt = prepared[-1]
+                try:
+                    reconciled = (
+                        routing_reconciler(copy.deepcopy(attempt))
+                        if routing_reconciler is not None
+                        else None
+                    )
+                except Exception:
+                    logger.warning(
+                        "item.routing_reconciliation_failed: item=%s phase=%s",
+                        item_id,
+                        phase.value,
+                        exc_info=True,
+                    )
+                    reconciled = None
+                if not isinstance(reconciled, Mapping):
+                    _park_execution(
+                        checkpoint=checkpoint,
+                        manager=mgr,
+                        kind="ledger_reconciliation_required",
+                        reason="Prepared routed attempt has no authoritative ledger result",
+                    )
+                    return False
+                outcome, _ = _normalize_outcome(reconciled)
+                is_vendor_limit = outcome.startswith("vendor_limit:")
+                is_failed = outcome.startswith("failed:")
+                if outcome != "success" and not is_vendor_limit and not is_failed:
+                    _park_execution(
+                        checkpoint=checkpoint,
+                        manager=mgr,
+                        kind="ledger_reconciliation_required",
+                        reason="Prepared routed attempt has no terminal ledger result",
+                    )
+                    return False
+                expected_status = "completed"
+                failure_reason = None
+                policy_decision = None
+                policy_resume_at = None
+                if is_vendor_limit:
+                    expected_status = "vendor_limit"
+                    parts = outcome.split(":", 2)
+                    vendor = parts[1] if len(parts) > 1 else "unknown"
+                    reason = parts[2] if len(parts) > 2 else "rate limit"
+                    policy_decision = _routing_policy_decision(
+                        roadmap,
+                        vendor=vendor,
+                        reason=reason,
+                        switch_count=routed_switch_count,
+                    )
+                    policy_resume_at = _capacity_reset_at(reconciled)
+                elif is_failed:
+                    expected_status = "failed"
+                    failure_reason = outcome[len("failed:"):]
+                try:
+                    observed_agent_id = _finish_routing_attempt(
+                        checkpoint=checkpoint,
+                        manager=mgr,
+                        routing=attempt,
+                        result=reconciled,
+                        expected_ledger_status=expected_status,
+                        failure_reason=failure_reason,
+                        policy_decision=policy_decision,
+                        policy_resume_at=policy_resume_at,
+                    )
+                except (StopIteration, ValueError):
+                    _park_execution(
+                        checkpoint=checkpoint,
+                        manager=mgr,
+                        kind="ledger_reconciliation_mismatch",
+                        reason="Prepared routed attempt ledger proof did not match",
+                    )
+                    return False
+                if outcome == "success":
+                    continue
+                if is_failed:
+                    _fail(failure_reason or "Routed attempt failed")
+                    return False
+                decision = policy_decision
+                if decision is None:
+                    _park_execution(
+                        checkpoint=checkpoint,
+                        manager=mgr,
+                        kind="ledger_reconciliation_mismatch",
+                        reason="Vendor-limit result has no policy decision",
+                    )
+                    return False
+                policy_decisions.append({
+                    "item_id": item_id,
+                    "phase": phase.value,
+                    "decision": {
+                        "action": decision.action,
+                        "reason": decision.reason,
+                        "from_vendor": decision.from_vendor,
+                        "to_vendor": decision.to_vendor,
+                        "to_agent_id": decision.to_agent_id,
+                        "expected_cost_delta_usd": decision.expected_cost_delta_usd,
+                        "cost_guard": decision.cost_guard,
+                        "legacy_provider_scope": False,
+                        "durable_persistence": "routing_attempt_ledger",
+                    },
+                })
+                if on_policy_decision:
+                    on_policy_decision(decision)
+                logger.info(
+                    "policy.applied: item=%s action=%s vendor=%s reason=%s cost_delta=%s",
+                    item_id,
+                    decision.action,
+                    decision.from_vendor,
+                    decision.reason,
+                    decision.expected_cost_delta_usd,
+                )
+
+                if decision.action == "wait":
+                    return False
+                if decision.action == "fail_closed":
+                    # _finish_routing_attempt committed the pause and
+                    # escalation atomically with the terminal ledger record.
+                    return False
+
+                routed_switch_count += 1
+                routed_exclusions.append(observed_agent_id)
+
+            if (
+                routed_switch_count > roadmap.policy.max_switch_attempts_per_item
+                or (
+                    prior_routing_fail_closed
+                    and (
+                        roadmap.policy.cost_ceiling_usd is not None
+                        or routed_switch_count
+                        >= roadmap.policy.max_switch_attempts_per_item
+                    )
+                )
+            ):
+                reason = (
+                    "Configured routing cost ceiling still cannot be evaluated; "
+                    "remove or change the ceiling before resuming"
+                    if prior_routing_fail_closed
+                    and roadmap.policy.cost_ceiling_usd is not None
+                    else (
+                        "Routing switch retry cap remains exhausted; "
+                        "increase the item policy limit before resuming"
+                    )
+                )
+                _park_execution(
+                    checkpoint=checkpoint,
+                    manager=mgr,
+                    kind="routing_switch_cap",
+                    reason=reason,
+                )
+                return False
 
         while True:
+            if not _before_host_dispatch(
+                checkpoint=checkpoint,
+                manager=mgr,
+                max_iterations=max_iterations,
+                max_no_progress=max_no_progress,
+            ):
+                return False
+
             context = {
                 "item_id": item_id,
                 "roadmap_id": roadmap.roadmap_id,
@@ -1071,8 +1609,55 @@ def _execute_item_phases(
                 # agent_id is the additive provider/phase carrier field.
                 context["dispatch_agent_id"] = selected_agent_id
                 context["agent_id"] = selected_agent_id
+            if routed_exclusions:
+                context["routing_exclusions"] = {
+                    "agent_ids": list(routed_exclusions),
+                }
 
-            dispatch_result = dispatch(item_id, phase.value, context)
+            if routing_resolver is not None:
+                try:
+                    resolved = routing_resolver(item, phase.value, copy.deepcopy(context))
+                    if resolved is None:
+                        raise ValueError("resolver returned no routing decision")
+                    routing = _validated_routing_decision(resolved)
+                    prior_decision_ids = {
+                        str(attempt.get("decision_id"))
+                        for attempt in checkpoint.routing_attempts
+                        if attempt.get("item_id") == item_id
+                        and attempt.get("phase") == phase.value
+                    }
+                    if routing["decision_id"] in prior_decision_ids:
+                        raise ValueError(
+                            "resolver reused a routing decision for the same item phase"
+                        )
+                    routed_agent_id = str(routing["assignment"]["agent_id"])
+                    if routed_agent_id in routed_exclusions:
+                        raise ValueError("resolver returned an excluded routing lane")
+                except Exception as exc:
+                    logger.warning(
+                        "item.routing_failed: item=%s phase=%s error=%s",
+                        item_id,
+                        phase.value,
+                        type(exc).__name__,
+                    )
+                    _park_execution(
+                        checkpoint=checkpoint,
+                        manager=mgr,
+                        kind="routing_resolution_failed",
+                        reason=f"Routing resolution failed: {type(exc).__name__}",
+                    )
+                    return False
+                context["routing"] = _prepare_routing_attempt(
+                    roadmap_id=roadmap.roadmap_id,
+                    item_id=item_id,
+                    phase=phase.value,
+                    decision=routing,
+                    checkpoint=checkpoint,
+                    manager=mgr,
+                )
+                context["isolation"] = routing["assignment"]["isolation"]
+
+            dispatch_result = dispatch(item_id, phase.value, copy.deepcopy(context))
             outcome, replan_signal = _normalize_outcome(dispatch_result)
             dispatch_metadata = (
                 dispatch_result if isinstance(dispatch_result, Mapping) else {}
@@ -1082,6 +1667,102 @@ def _execute_item_phases(
                 or dispatch_metadata.get("agent_id")
             )
             capacity_reset_at = _capacity_reset_at(dispatch_metadata)
+            if routing_resolver is not None and (
+                outcome == "success"
+                or outcome.startswith("vendor_limit:")
+                or outcome.startswith("failed:")
+            ):
+                expected_status = "completed"
+                failure_reason = None
+                policy_decision = None
+                if outcome.startswith("vendor_limit:"):
+                    expected_status = "vendor_limit"
+                    parts = outcome.split(":", 2)
+                    vendor = parts[1] if len(parts) > 1 else "unknown"
+                    reason = parts[2] if len(parts) > 2 else "rate limit"
+                    policy_decision = _routing_policy_decision(
+                        roadmap,
+                        vendor=vendor,
+                        reason=reason,
+                        switch_count=routed_switch_count,
+                    )
+                elif outcome.startswith("failed:"):
+                    expected_status = "failed"
+                    failure_reason = outcome[len("failed:"):]
+                try:
+                    observed_agent_id = _finish_routing_attempt(
+                        checkpoint=checkpoint,
+                        manager=mgr,
+                        routing=context["routing"],
+                        result=dispatch_metadata,
+                        expected_ledger_status=expected_status,
+                        failure_reason=failure_reason,
+                        policy_decision=policy_decision,
+                        policy_resume_at=capacity_reset_at,
+                    )
+                except (StopIteration, ValueError) as exc:
+                    _fail(f"Routing completion rejected: {type(exc).__name__}")
+                    return False
+
+                if outcome.startswith("vendor_limit:"):
+                    decision = policy_decision
+                    if decision is None:
+                        _fail("Vendor-limit result has no policy decision")
+                        return False
+                    policy_decisions.append({
+                        "item_id": item_id,
+                        "phase": phase.value,
+                        "decision": {
+                            "action": decision.action,
+                            "reason": decision.reason,
+                            "from_vendor": decision.from_vendor,
+                            "to_vendor": decision.to_vendor,
+                            "to_agent_id": decision.to_agent_id,
+                            "expected_cost_delta_usd": decision.expected_cost_delta_usd,
+                            "cost_guard": decision.cost_guard,
+                            "legacy_provider_scope": False,
+                            "durable_persistence": "routing_attempt_ledger",
+                        },
+                    })
+                    if on_policy_decision:
+                        on_policy_decision(decision)
+                    logger.info(
+                        "policy.applied: item=%s action=%s vendor=%s reason=%s cost_delta=%s",
+                        item_id,
+                        decision.action,
+                        decision.from_vendor,
+                        decision.reason,
+                        decision.expected_cost_delta_usd,
+                    )
+
+                    if decision.action == "wait":
+                        return False
+                    if decision.action == "fail_closed":
+                        # _finish_routing_attempt committed the pause and
+                        # escalation atomically with the terminal ledger record.
+                        return False
+
+                    routed_switch_count += 1
+                    routed_exclusions.append(observed_agent_id)
+                    continue
+
+
+            if routing_resolver is not None and not (
+                outcome == "success"
+                or outcome.startswith("vendor_limit:")
+                or outcome.startswith("failed:")
+            ):
+                try:
+                    _reject_routing_attempt(
+                        checkpoint=checkpoint,
+                        manager=mgr,
+                        routing=context["routing"],
+                        reason=f"unknown_outcome:{outcome}",
+                    )
+                except StopIteration:
+                    _fail("Routing attempt record missing")
+                    return False
+
 
             if outcome == "success":
                 logger.info(
