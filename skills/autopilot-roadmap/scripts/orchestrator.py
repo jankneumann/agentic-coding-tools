@@ -1563,7 +1563,7 @@ def _execute_item_phases(
                         reason="Prepared routed attempt has no authoritative ledger result",
                     )
                     return False
-                outcome, _ = _normalize_outcome(reconciled)
+                outcome, replan_signal = _normalize_outcome(reconciled)
                 is_vendor_limit = outcome.startswith("vendor_limit:")
                 is_failed = outcome.startswith("failed:")
                 if outcome != "success" and not is_vendor_limit and not is_failed:
@@ -1616,7 +1616,10 @@ def _execute_item_phases(
                 if outcome == "success":
                     continue
                 if is_failed:
-                    _fail(failure_reason or "Routed attempt failed")
+                    _fail(
+                        failure_reason or "Routed attempt failed",
+                        replan=replan_signal,
+                    )
                     return False
                 decision = policy_decision
                 if decision is None:
@@ -1663,7 +1666,8 @@ def _execute_item_phases(
                 routed_switch_count = _routed_switch_count(checkpoint, item_id)
                 routed_exclusions.append(observed_agent_id)
 
-            if (
+            # Returning to the awaited lane is not a switch, so it needs no budget.
+            if awaited_agent_id is None and (
                 routed_switch_count > roadmap.policy.max_switch_attempts_per_item
                 or (
                     prior_routing_fail_closed

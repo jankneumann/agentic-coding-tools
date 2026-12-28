@@ -2028,3 +2028,83 @@ def test_leaving_an_awaited_lane_needs_switch_budget(tmp_path, limits) -> None:
 
     assert result["status"] == "paused"
     assert dispatched == ["lane-a"]
+
+
+@pytest.mark.parametrize(
+    "limits",
+    [{"max_switch_attempts_per_item": 1}, {"cost_ceiling_usd": 1.0}],
+)
+def test_waiting_for_the_held_lane_needs_no_switch_budget(tmp_path, limits) -> None:
+    """An operator can leave a refused switch by choosing to wait instead."""
+    items = [RoadmapItem("ri-01", "Item", ItemStatus.APPROVED, 1, Effort.S)]
+    dispatched: list[str] = []
+    recovered = False
+
+    def resolve(_item, phase, context):
+        held = context.get("routing_awaited_agent_id")
+        excluded = context.get("routing_exclusions", {}).get("agent_ids", [])
+        lane = held or next(
+            lane for lane in ("lane-a", "lane-b", "lane-c") if lane not in excluded
+        )
+        return _route_decision(
+            agent_id=lane, decision_id=f"decision-{lane}-{phase}-{recovered}"
+        )
+
+    def dispatch(_item, _phase, context):
+        dispatched.append(context["routing"]["assignment"]["agent_id"])
+        return _routed_result(
+            context, status="completed" if recovered else "vendor_limit"
+        )
+
+    def run(action: PolicyAction, **kwargs):
+        _write_roadmap(
+            tmp_path, items=items, policy=Policy(default_action=action, **limits)
+        )
+        return execute_roadmap(
+            tmp_path, routing_resolver=resolve, dispatch_fn=dispatch, **kwargs
+        )
+
+    assert run(PolicyAction.SWITCH)["status"] == "paused"
+    held_lane = dispatched[-1]
+    dispatched.clear()
+    recovered = True
+
+    assert run(PolicyAction.WAIT, resume_escalation=True)["status"] == "completed"
+    assert dispatched[0] == held_lane
+
+
+def test_reconciled_failure_keeps_its_replan_signal(tmp_path) -> None:
+    _write_roadmap(
+        tmp_path,
+        items=[
+            RoadmapItem("ri-01", "Item", ItemStatus.APPROVED, 1, Effort.S),
+            RoadmapItem(
+                "ri-02", "Next", ItemStatus.APPROVED, 2, Effort.S, depends_on=["ri-01"]
+            ),
+        ],
+    )
+
+    def crash(*_args):
+        raise RuntimeError("simulated crash")
+
+    with pytest.raises(RuntimeError, match="simulated crash"):
+        execute_roadmap(
+            tmp_path, routing_resolver=lambda *_: _route_decision(), dispatch_fn=crash
+        )
+
+    class ReplanGate:
+        def evaluate(self, _gate, _context):
+            raise RuntimeError("replan gate reached")
+
+    with pytest.raises(RuntimeError, match="replan gate reached"):
+        execute_roadmap(
+            tmp_path,
+            routing_resolver=lambda *_: pytest.fail("must not reroute failed work"),
+            routing_reconciler=lambda attempt: {
+                **_routed_result({"routing": attempt}, status="failed"),
+                "outcome": "failed:needs redesign",
+                "replan": True,
+            },
+            dispatch_fn=lambda *_: pytest.fail("must not repeat failed work"),
+            gate_evaluator=ReplanGate(),
+        )

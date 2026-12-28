@@ -26,7 +26,8 @@ router decision. After a WAIT pause the resolver is told which lane is held, and
 decision for another lane parks until the policy changes. Resuming on another lane spends
 the same switch budget as a policy switch, counted from the ledger's lane changes. A
 refused switch has no pause window: it waits for an operator, and the limited lane stays
-excluded once the switch is allowed. Failed work closes the attempt
+excluded once the switch is allowed. Choosing WAIT instead resumes on that lane, which is
+not a switch and needs no budget. Failed work closes the attempt
 and fails the item in one checkpoint save. Vendor-limit
 status, policy action, and any WAIT pause window are committed in one checkpoint save;
 a configured cost ceiling without authoritative routed cost evidence fails closed.

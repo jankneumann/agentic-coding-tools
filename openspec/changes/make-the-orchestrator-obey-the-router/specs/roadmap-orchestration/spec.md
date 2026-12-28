@@ -33,7 +33,13 @@ AND SHALL park without dispatching when the budget is spent or a configured cost
 WHEN policy authorizes switching but the switch is refused because the budget is spent or a cost ceiling cannot be evaluated
 THEN the pause SHALL NOT expire with the vendor's reset window
 AND SHALL end only on an explicit acknowledgement
-AND once the policy allows the switch, the next routing decision SHALL exclude the limited lane.
+AND once the policy allows the switch, the next routing decision SHALL exclude the limited lane
+AND when the operator changes the policy to waiting instead, the phase SHALL resume on the limited lane without spending switch budget.
+
+#### Scenario: Reconciled failure keeps its replan request
+
+WHEN the ledger shows that an attempt interrupted by a crash had failed and asked for a replan
+THEN the orchestrator SHALL fail the item with that replan request, as it would have without the crash.
 
 #### Scenario: Durable routing text is sanitized
 
