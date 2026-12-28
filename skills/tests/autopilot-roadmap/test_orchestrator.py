@@ -1911,8 +1911,9 @@ def test_refused_switch_waits_for_an_operator_and_remembers_the_lane(
     assert contexts[0].get("routing_awaited_agent_id") == awaited
 
 
-@pytest.mark.parametrize("source", ["wait", "failed", "unknown", "resolver"])
-def test_checkpoint_never_stores_credentials_from_routed_text(tmp_path, source) -> None:
+@pytest.mark.parametrize("source", ["wait", "failed", "unknown", "resolver", "reconciler"])
+def test_routed_text_never_leaks_credentials(tmp_path, caplog, source) -> None:
+    caplog.set_level("DEBUG")
     secret = "supersecretvalue"
     _write_roadmap(
         tmp_path,
@@ -1923,10 +1924,19 @@ def test_checkpoint_never_stores_credentials_from_routed_text(tmp_path, source) 
     def resolve(*_args):
         if source == "resolver":
             raise ValueError(f"lookup failed token={secret}")
-        return {**_route_decision(), "provenance": {"note": f"token={secret}"}}
+        decision = _route_decision()
+        decision["assignment"]["endpoint"] = {"note": f"token={secret}"}
+        return {**decision, "provenance": {"note": f"token={secret}"}}
+
+    def reconcile(_attempt):
+        raise ValueError(f"ledger failed token={secret}")
 
     def dispatch(_item, _phase, context):
+        # The worker gets the decision unchanged; only stored copies are redacted.
         assert context["routing"]["provenance"] == {"note": f"token={secret}"}
+        assert context["routing"]["assignment"]["endpoint"] == {"note": f"token={secret}"}
+        if source == "reconciler":
+            raise KeyboardInterrupt
         if source == "wait":
             result = _routed_result(context, status="vendor_limit")
             return {**result, "outcome": f"vendor_limit:openai:token={secret}"}
@@ -1935,11 +1945,25 @@ def test_checkpoint_never_stores_credentials_from_routed_text(tmp_path, source) 
             return {**result, "outcome": f"failed:api_key={secret}"}
         return {**_routed_result(context), "outcome": f"token={secret}"}
 
-    execute_roadmap(tmp_path, routing_resolver=resolve, dispatch_fn=dispatch)
+    def run() -> dict:
+        return execute_roadmap(
+            tmp_path,
+            routing_resolver=resolve,
+            routing_reconciler=reconcile,
+            dispatch_fn=dispatch,
+        )
+
+    if source == "reconciler":
+        with pytest.raises(KeyboardInterrupt):
+            run()  # leaves a prepared attempt behind
+    summary = run()
 
     stored = (tmp_path / "checkpoint.json").read_text()
     assert secret not in stored
     assert "[REDACTED:" in stored
+    assert secret not in json.dumps(summary)
+    assert secret not in caplog.text
+    assert "[REDACTED:" in caplog.text
     if source == "resolver":
         assert "ValueError: lookup failed" in stored
 

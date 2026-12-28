@@ -293,8 +293,9 @@ def _prepare_routing_attempt(
     if isinstance(decision.get("provenance"), Mapping):
         routing["provenance"] = copy.deepcopy(decision["provenance"])
     record = copy.deepcopy(routing)
-    if "provenance" in record:
-        record["provenance"] = sanitize_dict(record["provenance"])
+    for field in ("assignment", "provenance"):
+        if field in record:
+            record[field] = sanitize_dict(record[field])
     record.update(
         status="prepared",
         prepared_at=datetime.now(timezone.utc).isoformat(),
@@ -452,6 +453,9 @@ def _routing_policy_decision(
     reason: str,
     switch_count: int,
 ) -> PolicyDecision:
+    # Worker text: the decision is logged, stored and returned in the summary.
+    vendor = sanitize_string(vendor)
+    reason = sanitize_string(reason)
     if roadmap.policy.default_action == PolicyAction.WAIT:
         return PolicyDecision(
             action="wait",
@@ -1547,12 +1551,14 @@ def _execute_item_phases(
                         if routing_reconciler is not None
                         else None
                     )
-                except Exception:
+                except Exception as exc:
+                    # No traceback: it repeats the message without redaction.
                     logger.warning(
-                        "item.routing_reconciliation_failed: item=%s phase=%s",
+                        "item.routing_reconciliation_failed: item=%s phase=%s error=%s: %s",
                         item_id,
                         phase.value,
-                        exc_info=True,
+                        type(exc).__name__,
+                        sanitize_string(str(exc)),
                     )
                     reconciled = None
                 if not isinstance(reconciled, Mapping):
@@ -1744,12 +1750,13 @@ def _execute_item_phases(
                     if awaited_agent_id not in (None, routed_agent_id):
                         raise ValueError("resolver left the lane WAIT is holding")
                 except Exception as exc:
+                    # No traceback: it repeats the message without redaction.
                     logger.warning(
-                        "item.routing_failed: item=%s phase=%s error=%s",
+                        "item.routing_failed: item=%s phase=%s error=%s: %s",
                         item_id,
                         phase.value,
                         type(exc).__name__,
-                        exc_info=True,
+                        sanitize_string(str(exc)),
                     )
                     _park_execution(
                         checkpoint=checkpoint,
@@ -1904,7 +1911,7 @@ def _execute_item_phases(
                     "item.phase_failed: item=%s phase=%s reason=%s",
                     item_id,
                     phase.value,
-                    reason,
+                    sanitize_string(reason),
                 )
                 _fail(reason, replan=replan_signal)
                 return False
@@ -1989,7 +1996,9 @@ def _execute_item_phases(
 
             # Unknown outcome -- treat as failure.
             logger.warning(
-                "item.unknown_outcome: item=%s outcome=%s", item_id, outcome
+                "item.unknown_outcome: item=%s outcome=%s",
+                item_id,
+                sanitize_string(outcome),
             )
             _fail(f"Unknown dispatch outcome: {outcome}")
             return False

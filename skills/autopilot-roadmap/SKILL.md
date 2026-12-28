@@ -109,9 +109,26 @@ def resolve_route(item, phase, context):
         repo_root=Path(repo_root),
     )
 
+
+def dispatch_routed(item_id, phase, context):
+    # Submits the phase under context["routing"]["dispatch_work_id"] and waits
+    # for the coordinator's terminal record of that work ID.
+    record = run_routed_work(item_id, phase, context)
+    return {
+        "outcome": record["outcome"],
+        "routing_proof": {
+            "routing_decision_id": record["routing_decision_id"],
+            "dispatch_work_id": record["dispatch_work_id"],
+            "observed_agent_id": record["observed_agent_id"],
+            "ledger_status": record["ledger_status"],
+        },
+    }
+
+
 result = execute_roadmap(
     workspace=Path(workspace_path),
     repo_root=Path(repo_root),
+    dispatch_fn=dispatch_routed,
     routing_resolver=resolve_route,
     routing_reconciler=query_routing_ledger,
     resume_escalation=approved_resume,
@@ -119,10 +136,22 @@ result = execute_roadmap(
 ```
 
 In this host example, `configured_static_provider` and `configured_static_model`
-come from declared repository configuration, `query_routing_ledger` reads the
-coordinator's correlated work result, and `approved_resume` is true only after an
-operator explicitly acknowledges the checkpointed escalation. Do not infer approval
-from process restart or silently clear a durable pause.
+come from declared repository configuration, and `approved_resume` is true only after
+an operator explicitly acknowledges the checkpointed escalation. Do not infer approval
+from process restart or silently clear a durable pause. `run_routed_work` and
+`query_routing_ledger` are the host's coordinator adapters: the first submits and waits,
+the second only reads the record of a work ID that was already submitted and returns the
+same mapping as `dispatch_routed`.
+
+A routed run always needs `dispatch_fn`. The built-in default reports success without
+proof, so the item fails with `routing_proof_mismatch`. `ledger_status` must agree with
+`outcome`:
+
+| `outcome` | `ledger_status` |
+|---|---|
+| `success` | `completed` |
+| `vendor_limit:<vendor>:<reason>` | `vendor_limit` |
+| `failed:<reason>` | `failed` |
 
 If `checkpoint.json` exists, the orchestrator resumes from the saved position, skipping already-completed items. Otherwise, it creates a fresh checkpoint targeting the first ready item.
 
@@ -175,8 +204,8 @@ result = execute_roadmap(
 ```
 
 The `dispatch_fn` receives `(item_id, phase, context)`. For routed execution it
-returns an outcome mapping with `routing_proof` echoing the active decision ID,
-dispatch work ID, observed agent ID, and terminal ledger status. Bare outcome strings
+returns an outcome mapping with `routing_proof`: the decision ID, dispatch work ID,
+observed agent ID, and terminal ledger status read from the ledger record. Bare outcome strings
 remain supported only for legacy calls that did not supply `routing_resolver`. The
 SKILL.md layer implements dispatch by invoking `/implement-feature`,
 `/validate-feature`, etc.
@@ -237,9 +266,13 @@ The `execute_roadmap()` function returns a summary dict:
     "skipped_count": 0,
     "superseded_count": 0,
     "replan_required_count": 0,
-    "status": "completed" | "blocked_all" | "partial" | "replan_requested",
+    "status": "completed" | "blocked_all" | "partial" | "replan_requested" | "paused",
     "policy_decisions": [...],
     "gate_decisions": [...],
+    # present only when the run is paused; "expected_resume_at" only when the wait
+    # ends by itself, otherwise execution_safety.escalation in checkpoint.json
+    # says what an operator must acknowledge
+    "pause_state": {"paused": True, "reason": ..., "paused_at": ...},
     # present only when status == "replan_requested"
     "replan_request": {"path": ..., "failed_item_id": ..., "replan_required_items": [...]},
 }
