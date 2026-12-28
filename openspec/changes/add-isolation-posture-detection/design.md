@@ -28,8 +28,9 @@ has no cloud-only marker, so Codex cloud declares `AGENT_EXECUTION_ENV=cloud`;
 `CODEX_SANDBOX_NETWORK_DISABLED` proves network. A higher filesystem result does not
 prevent a lower layer from resolving network, while a structured coordinator network
 value blocks a lower network heuristic. The canonical coordinator field is
-`isolation_posture`; malformed canonical data rejects that layer and never falls back
-to a simultaneously supplied legacy boolean.
+`isolation_posture`. A non-boolean member drops only itself and keeps a valid sibling; a
+posture with no boolean member rejects the layer. Neither case falls back to a
+simultaneously supplied legacy boolean.
 
 ### D4 — Migrate only worktree decision points
 
