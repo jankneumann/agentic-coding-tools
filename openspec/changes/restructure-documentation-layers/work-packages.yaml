@@ -46,7 +46,9 @@ packages:
       read_allow:
         - "**"
     context_impact:
-      surfaces: []
+      surfaces:
+        - apis
+        - documentation
     worktree:
       name: docs-layers-wp-contracts
       mode: isolated
@@ -354,7 +356,10 @@ packages:
       read_allow:
         - "**"
     context_impact:
-      surfaces: []
+      surfaces:
+        - apis
+        - capabilities
+        - documentation
     worktree:
       name: docs-layers-wp-integration
       mode: shared
