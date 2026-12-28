@@ -24,7 +24,9 @@ advances the phase. Capacity failures first persist the policy decision: WAIT pr
 the lane and pause window, while SWITCH excludes the observed lane and requests a fresh
 router decision. After a WAIT pause the resolver is told which lane is held, and a
 decision for another lane parks until the policy changes. Resuming on another lane spends
-the same switch budget as a policy switch, counted from the ledger's lane changes. Failed work closes the attempt
+the same switch budget as a policy switch, counted from the ledger's lane changes. A
+refused switch has no pause window: it waits for an operator, and the limited lane stays
+excluded once the switch is allowed. Failed work closes the attempt
 and fails the item in one checkpoint save. Vendor-limit
 status, policy action, and any WAIT pause window are committed in one checkpoint save;
 a configured cost ceiling without authoritative routed cost evidence fails closed.

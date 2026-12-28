@@ -207,7 +207,13 @@ On item failure:
 
 ### 6. Apply Vendor Policy on Limits
 
-When a vendor hits rate limits or budget constraints:
+In a routed run (a `routing_resolver` is supplied), WAIT holds the limited lane until
+its reset window ends, and SWITCH asks the resolver for another lane within
+`max_switch_attempts_per_item`. A spent budget, or any configured cost ceiling (no
+routed cost estimate exists to compare with it), parks the run until an operator changes
+the policy and acknowledges the escalation.
+
+Without a resolver, when a vendor hits rate limits or budget constraints:
 - The policy engine (`policy.py`) evaluates the roadmap's `policy` configuration
 - Supports `wait_if_budget_exceeded` (wait for limit reset) and `switch_if_time_saved` (try alternate vendor)
 - Cascading failover with `max_switch_attempts_per_item` guard

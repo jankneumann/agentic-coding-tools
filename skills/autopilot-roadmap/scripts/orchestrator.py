@@ -71,7 +71,7 @@ from policy import (  # type: ignore[import-untyped]
     select_registry_lane,
 )
 from replanner import replan  # type: ignore[import-untyped]
-from sanitizer import sanitize_dict  # type: ignore[import-untyped]
+from sanitizer import sanitize_dict, sanitize_string  # type: ignore[import-untyped]
 from shared import dispatch_contract  # noqa: E402
 from shared.environment_profile import host_id as current_host_id  # noqa: E402
 from shared.trust_posture import Gate  # noqa: E402
@@ -293,6 +293,8 @@ def _prepare_routing_attempt(
     if isinstance(decision.get("provenance"), Mapping):
         routing["provenance"] = copy.deepcopy(decision["provenance"])
     record = copy.deepcopy(routing)
+    if "provenance" in record:
+        record["provenance"] = sanitize_dict(record["provenance"])
     record.update(
         status="prepared",
         prepared_at=datetime.now(timezone.utc).isoformat(),
@@ -349,18 +351,20 @@ def _finish_routing_attempt(
     if not valid:
         record["failure_reason"] = "routing_proof_mismatch"
     elif failure_reason:
-        record["failure_reason"] = failure_reason
+        record["failure_reason"] = sanitize_string(failure_reason)
     elif policy_decision is not None:
         record["policy_action"] = policy_decision.action
         if policy_decision.action in {"wait", "fail_closed"}:
             now = datetime.now(timezone.utc).isoformat()
+            pause_reason = sanitize_string(policy_decision.reason)
             pause_state: dict[str, Any] = {
                 "paused": True,
-                "reason": policy_decision.reason,
+                "reason": pause_reason,
                 "paused_at": now,
                 "blocked_vendor": policy_decision.from_vendor,
             }
-            if policy_resume_at is not None:
+            # Only WAIT ends by itself; a fail-closed pause needs an operator.
+            if policy_decision.action == "wait" and policy_resume_at is not None:
                 pause_state["expected_resume_at"] = policy_resume_at
             checkpoint.pause_state = sanitize_dict(pause_state)
             escalation_kind = None
@@ -372,7 +376,7 @@ def _finish_routing_attempt(
                 safety = dict(checkpoint.execution_safety)
                 safety["escalation"] = {
                     "kind": escalation_kind,
-                    "reason": policy_decision.reason,
+                    "reason": pause_reason,
                     "item_id": record["item_id"],
                     "phase": record["phase"],
                     "created_at": now,
@@ -399,7 +403,7 @@ def _reject_routing_attempt(
         if attempt.get("dispatch_work_id") == routing["dispatch_work_id"]
     )
     record["status"] = "failed"
-    record["failure_reason"] = reason
+    record["failure_reason"] = sanitize_string(reason)
     record["resolved_at"] = datetime.now(timezone.utc).isoformat()
 
 
@@ -504,6 +508,7 @@ def _park_execution(
     reason: str,
 ) -> None:
     now = datetime.now(timezone.utc).isoformat()
+    reason = sanitize_string(reason)
     safety = dict(checkpoint.execution_safety)
     safety["escalation"] = {
         "kind": kind,
@@ -1429,7 +1434,7 @@ def _execute_item_phases(
     def _fail(reason: str, *, replan: bool = False) -> None:
         _handle_failure(
             item_id=item_id,
-            reason=reason,
+            reason=sanitize_string(reason),
             replan=replan,
             roadmap=roadmap,
             checkpoint=checkpoint,
@@ -1456,13 +1461,20 @@ def _execute_item_phases(
                 reason="Routed checkpoint requires routing_resolver before resume",
             )
             return False
+        # Under SWITCH, a refused switch still names a limited lane: once the
+        # operator allows the switch, it must not go back to that lane.
+        excluded_actions = (
+            {"switch"}
+            if roadmap.policy.default_action == PolicyAction.WAIT
+            else {"switch", "fail_closed"}
+        )
         prior_phase_limits = [
             attempt
             for attempt in checkpoint.routing_attempts
             if attempt.get("item_id") == item_id
             and attempt.get("phase") == phase.value
             and attempt.get("status") == "vendor_limit"
-            and attempt.get("policy_action") == "switch"
+            and attempt.get("policy_action") in excluded_actions
         ]
         routed_exclusions = [
             str(attempt["assignment"]["agent_id"])
@@ -1490,7 +1502,7 @@ def _execute_item_phases(
             if roadmap.policy.default_action == PolicyAction.WAIT
             and last_attempt.get("phase") == phase.value
             and last_attempt.get("status") == "vendor_limit"
-            and last_attempt.get("policy_action") == "wait"
+            and last_attempt.get("policy_action") in {"wait", "fail_closed"}
             else None
         )
         incomplete_routing_policy = any(
@@ -1664,7 +1676,7 @@ def _execute_item_phases(
             ):
                 reason = (
                     "Configured routing cost ceiling still cannot be evaluated; "
-                    "remove or change the ceiling before resuming"
+                    "remove the ceiling before resuming"
                     if prior_routing_fail_closed
                     and roadmap.policy.cost_ceiling_usd is not None
                     else (
@@ -1733,12 +1745,13 @@ def _execute_item_phases(
                         item_id,
                         phase.value,
                         type(exc).__name__,
+                        exc_info=True,
                     )
                     _park_execution(
                         checkpoint=checkpoint,
                         manager=mgr,
                         kind="routing_resolution_failed",
-                        reason=f"Routing resolution failed: {type(exc).__name__}",
+                        reason=f"Routing resolution failed: {type(exc).__name__}: {exc}",
                     )
                     return False
                 item_attempts = _item_routing_attempts(checkpoint, item_id)

@@ -1631,7 +1631,7 @@ def test_recovered_fail_closed_decision_does_not_park_later_phases(tmp_path) -> 
     )
     assert parked["status"] == "paused"
 
-    _write_roadmap(tmp_path, items=items, policy=policy(2))
+    _write_roadmap(tmp_path, items=items, policy=policy(3))
     limited = {"implementing"}
 
     def dispatch(_item, phase, context):
@@ -1853,6 +1853,95 @@ def test_switch_policy_releases_an_awaited_lane(tmp_path) -> None:
         resume_escalation=True,
     )
     assert resumed["status"] == "completed"
+
+
+@pytest.mark.parametrize(
+    ("recovered_action", "excluded", "awaited"),
+    [
+        (PolicyAction.SWITCH, ["lane-a", "lane-b"], None),
+        (PolicyAction.WAIT, ["lane-a"], "lane-b"),
+    ],
+)
+def test_refused_switch_waits_for_an_operator_and_remembers_the_lane(
+    tmp_path, recovered_action, excluded, awaited
+) -> None:
+    items = [RoadmapItem("ri-01", "Item", ItemStatus.APPROVED, 1, Effort.S)]
+    lanes = iter(["lane-a", "lane-b"])
+
+    def limited(_item, _phase, context):
+        result = _routed_result(context, status="vendor_limit")
+        result["capacity_retry_after_seconds"] = 0
+        return result
+
+    def resolve_next(*_args):
+        lane = next(lanes)
+        return _route_decision(agent_id=lane, decision_id=f"decision-{lane}")
+
+    def use_policy(action: PolicyAction, cap: int) -> None:
+        policy = Policy(default_action=action, max_switch_attempts_per_item=cap)
+        _write_roadmap(tmp_path, items=items, policy=policy)
+
+    use_policy(PolicyAction.SWITCH, 1)
+    execute_roadmap(tmp_path, routing_resolver=resolve_next, dispatch_fn=limited)
+    use_policy(recovered_action, 2)
+
+    unacknowledged = execute_roadmap(
+        tmp_path,
+        routing_resolver=lambda *_: pytest.fail("an elapsed reset is not approval"),
+        dispatch_fn=lambda *_: pytest.fail("an elapsed reset is not approval"),
+    )
+    assert unacknowledged["status"] == "paused"
+
+    contexts: list[dict] = []
+
+    def resolve(_item, phase, context):
+        contexts.append(context)
+        return _route_decision(
+            agent_id=awaited or "lane-c", decision_id=f"decision-resumed-{phase}"
+        )
+
+    resumed = execute_roadmap(
+        tmp_path,
+        routing_resolver=resolve,
+        dispatch_fn=lambda _item, _phase, context: _routed_result(context),
+        resume_escalation=True,
+    )
+    assert resumed["status"] == "completed"
+    assert contexts[0]["routing_exclusions"]["agent_ids"] == excluded
+    assert contexts[0].get("routing_awaited_agent_id") == awaited
+
+
+@pytest.mark.parametrize("source", ["wait", "failed", "unknown", "resolver"])
+def test_checkpoint_never_stores_credentials_from_routed_text(tmp_path, source) -> None:
+    secret = "supersecretvalue"
+    _write_roadmap(
+        tmp_path,
+        items=[RoadmapItem("ri-01", "Item", ItemStatus.APPROVED, 1, Effort.S)],
+        policy=Policy(default_action=PolicyAction.WAIT),
+    )
+
+    def resolve(*_args):
+        if source == "resolver":
+            raise ValueError(f"lookup failed token={secret}")
+        return {**_route_decision(), "provenance": {"note": f"token={secret}"}}
+
+    def dispatch(_item, _phase, context):
+        assert context["routing"]["provenance"] == {"note": f"token={secret}"}
+        if source == "wait":
+            result = _routed_result(context, status="vendor_limit")
+            return {**result, "outcome": f"vendor_limit:openai:token={secret}"}
+        if source == "failed":
+            result = _routed_result(context, status="failed")
+            return {**result, "outcome": f"failed:api_key={secret}"}
+        return {**_routed_result(context), "outcome": f"token={secret}"}
+
+    execute_roadmap(tmp_path, routing_resolver=resolve, dispatch_fn=dispatch)
+
+    stored = (tmp_path / "checkpoint.json").read_text()
+    assert secret not in stored
+    assert "[REDACTED:" in stored
+    if source == "resolver":
+        assert "ValueError: lookup failed" in stored
 
 
 @pytest.mark.parametrize("crash_on_recovery", [False, True])

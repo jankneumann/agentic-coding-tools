@@ -28,6 +28,18 @@ AND the resolver selects a different lane
 THEN the orchestrator SHALL count that change against `max_switch_attempts_per_item`, including after a restart
 AND SHALL park without dispatching when the budget is spent or a configured cost ceiling cannot be evaluated.
 
+#### Scenario: Refused switch waits for an operator
+
+WHEN policy authorizes switching but the switch is refused because the budget is spent or a cost ceiling cannot be evaluated
+THEN the pause SHALL NOT expire with the vendor's reset window
+AND SHALL end only on an explicit acknowledgement
+AND once the policy allows the switch, the next routing decision SHALL exclude the limited lane.
+
+#### Scenario: Durable routing text is sanitized
+
+WHEN a host result or resolver supplies free text that contains a credential pattern
+THEN the checkpoint SHALL store that text redacted in the ledger, the pause, the escalation and the item failure.
+
 #### Scenario: Router unavailable
 
 WHEN no validated routing decision can be obtained from the configured resolver
