@@ -65,6 +65,7 @@
         "replay_budget_exhausted",
         "unknown_kind",
         "merge_anomaly",
+        "journal_full",
         "aborted",
         "superseded",
         "operator_cancelled"
@@ -132,7 +133,8 @@
           "reason_code": {
             "enum": [
               "never_replay_interrupted", "probe_unknown", "probe_missing",
-              "replay_budget_exhausted", "unknown_kind", "merge_anomaly"
+              "replay_budget_exhausted", "unknown_kind", "merge_anomaly",
+              "journal_full"
             ]
           }
         }

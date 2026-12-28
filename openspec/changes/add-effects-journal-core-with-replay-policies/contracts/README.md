@@ -31,7 +31,7 @@ module validates with the standard library and nothing reads the schema at runti
 - `event`: `requested`, `started`, `completed`, `failed`, `cancelled`, `quarantined`.
 - `policy`: `replayable` < `verify_then_skip` < `never_replay`.
 - Quarantine `reason_code`: `never_replay_interrupted`, `probe_unknown`, `probe_missing`,
-  `replay_budget_exhausted`, `unknown_kind`, `merge_anomaly`.
+  `replay_budget_exhausted`, `unknown_kind`, `merge_anomaly`, `journal_full`.
 - Cancel `reason_code`: `aborted`, `superseded`, `operator_cancelled` (reserved for `ri-06`).
 - `resolution` on `completed`: `executed`, `verified`, `operator`.
 

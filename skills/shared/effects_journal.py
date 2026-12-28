@@ -27,7 +27,7 @@ import sys
 import tempfile
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Literal, NoReturn
@@ -93,6 +93,7 @@ ReasonCode = Literal[
     "replay_budget_exhausted",
     "unknown_kind",
     "merge_anomaly",
+    "journal_full",
 ]
 CancelReason = Literal["aborted", "superseded", "operator_cancelled"]
 
@@ -117,6 +118,7 @@ _QUARANTINE_REASONS = (
     "replay_budget_exhausted",
     "unknown_kind",
     "merge_anomaly",
+    "journal_full",
 )
 _CANCEL_REASONS = ("aborted", "superseded", "operator_cancelled")
 _RESOLUTIONS = ("executed", "verified", "operator")
@@ -321,9 +323,18 @@ def _check_payload_value(value: Any, where: str) -> None:
 
 
 def _canonical_json(value: Any) -> str:
-    """Sorted keys, compact separators, ASCII-escaped: the identity encoding (D2)."""
+    """Sorted keys, compact separators, ASCII-escaped: the identity encoding (D2).
+
+    Callers check the value first, so ``default`` only ever sees a ``Mapping``
+    that is not a ``dict``.
+    """
     return json.dumps(
-        value, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False
+        value,
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=True,
+        allow_nan=False,
+        default=dict,
     )
 
 
@@ -745,6 +756,8 @@ class _Fold:
     line_count: int = 0
     good_end: int = 0
     torn: bool = False
+    # The distinct complete lines, without their newline.
+    raw_lines: set[bytes] = field(default_factory=set)
 
 
 def _next_state(rec: _Rec, entry: Mapping[str, Any]) -> str | None:
@@ -771,8 +784,12 @@ def _next_state(rec: _Rec, entry: Mapping[str, Any]) -> str | None:
         return event if state == "quarantined" else None
     if state not in _UNRESOLVED:
         return None
-    if event == "failed" and entry["outcome"] == "unknown":
-        return "indeterminate"
+    if event == "failed":
+        if entry["outcome"] == "unknown":
+            return "indeterminate"
+        # The writer records one outcome per attempt, so a second one was merged
+        # in. Two hosts that disagree are no proof that nothing happened.
+        return "failed" if state == "started" else None
     return event
 
 
@@ -803,7 +820,6 @@ def _fold_bytes(data: bytes) -> _Fold:
     tail = lines.pop()
     fold.good_end = len(data) - len(tail)
     fold.line_count = len(lines)
-    seen: set[bytes] = set()
     for number, raw in enumerate(lines, start=1):
         try:
             entry = json.loads(raw)
@@ -814,9 +830,9 @@ def _fold_bytes(data: bytes) -> _Fold:
             _check_key_matches_identity(entry)
         except EntryInvalid as exc:
             raise JournalCorrupt(number, str(exc)) from None
-        if raw in seen:
+        if raw in fold.raw_lines:
             continue  # identical duplicate, e.g. from a union merge
-        seen.add(raw)
+        fold.raw_lines.add(raw)
         key = entry["key"]
         rec = fold.records.get(key)
         if rec is None:
@@ -867,7 +883,11 @@ def _lines_needed(fold: _Fold, entry: Mapping[str, Any]) -> int:
     event = entry["event"]
     if event not in ("requested", "started"):
         return 1
-    others = sum(_closing_lines(r) for key, r in fold.records.items() if key != entry["key"])
+    return _opening_lines_needed(fold, event, entry["key"])
+
+
+def _opening_lines_needed(fold: _Fold, event: str, key: str) -> int:
+    others = sum(_closing_lines(r) for other, r in fold.records.items() if other != key)
     return 1 + _CLOSING_LINES[event] + others
 
 
@@ -903,8 +923,16 @@ def _default_lock_dir(journal_path: Path) -> Path:
 # ---------------------------------------------------------------- journal
 
 
+_AT_FORMAT = "%Y-%m-%dT%H:%M:%S.%fZ"
+
+
 def _utc_now() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+    return datetime.now(timezone.utc).strftime(_AT_FORMAT)
+
+
+def _next_microsecond(at: str) -> str:
+    moment = datetime.fromisoformat(at).astimezone(timezone.utc)
+    return (moment + timedelta(microseconds=1)).strftime(_AT_FORMAT)
 
 
 class _StateChanged(Exception):
@@ -934,13 +962,14 @@ class EffectsJournal:
     ) -> None:
         if not _is_int(replay_budget) or replay_budget < 1:
             raise EntryInvalid("replay_budget must be an integer >= 1")
-        self.path = Path(path)
+        # Absolute, so a later chdir cannot separate the journal from its lock.
+        self.path = Path(os.path.abspath(path))
         self.replay_budget = replay_budget
         self.registry = registry
         self._clock = clock or _utc_now
         real = os.path.realpath(self.path)
-        self._lock_dir = Path(lock_dir) if lock_dir is not None else _default_lock_dir(
-            Path(real)
+        self._lock_dir = Path(
+            os.path.abspath(lock_dir if lock_dir is not None else _default_lock_dir(Path(real)))
         )
         digest = hashlib.sha256(real.encode("utf-8")).hexdigest()[:16]
         self._lock_stem = f"{Path(real).parent.name or 'journal'}-{digest}"
@@ -993,6 +1022,10 @@ class EffectsJournal:
             if entry is None:
                 return None
             line = _encode_entry(entry)
+            while line[:-1] in fold.raw_lines:
+                # The fold would drop an identical line as a merge duplicate.
+                entry = {**entry, "at": _next_microsecond(entry["at"])}
+                line = _encode_entry(entry)
             needed = _lines_needed(fold, entry)
             if fold.line_count + needed > MAX_JOURNAL_LINES:
                 raise JournalFull(
@@ -1329,7 +1362,13 @@ class EffectsJournal:
                 else:
                     return Resolution("completed", self._fold().records[key].freeze(), None, ())
             if action == "rerun":
-                return Resolution("rerun", rec.freeze(), None, ())
+                fold = self._fold()
+                needed = _opening_lines_needed(fold, "started", key)
+                if fold.line_count + needed <= MAX_JOURNAL_LINES:
+                    return Resolution("rerun", rec.freeze(), None, ())
+                # Left ``started`` it could never be closed: no line may start it
+                # again, and only a quarantine can be released.
+                reason = "journal_full"
             assert reason is not None
             seen = len(self._op_warnings)
             self._append_event(

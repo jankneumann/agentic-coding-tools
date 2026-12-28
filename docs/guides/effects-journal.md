@@ -19,7 +19,8 @@ and does not depend on the coordinator.
   agreement.
 - Bounds: at most 4096 bytes per line and 2000 lines per journal. A full journal refuses
   writes (`JournalFull`); it is never compacted. A new effect is refused slightly before the
-  limit, while there is still room to record the outcome of every effect already open.
+  limit, while there is still room to record the outcome of every effect already open. An
+  interrupted effect with no room for another attempt is quarantined with `journal_full`.
 - Lock files are never tracked. They live under the worktree's own git directory
   (`<git-dir>/effects-journal/`), or the system temp directory outside a git checkout.
 
@@ -40,7 +41,7 @@ nothing is rewritten in place.
 | `requested` | `request` | `started`, `cancelled` |
 | `cancelled` | `cancel` | `requested`, `started` |
 | `started` | `begin` | `completed`, `failed`, `quarantined`, `started` (attempt + 1) |
-| `indeterminate` | `fail(outcome="unknown")` | as `started` |
+| `indeterminate` | `fail(outcome="unknown")` | as `started`, except `failed` with outcome `not_performed` |
 | `failed` | `fail(outcome="not_performed")` | `started` (attempt + 1) |
 | `quarantined` | `resolve_interrupted`, a merge anomaly | `completed` or `failed`, only through `release_quarantine` |
 | `completed` | `complete`, a verified probe, an operator release | terminal |
@@ -165,7 +166,9 @@ effect.
 The escalation text names the effect:
 `effect_quarantined: <kind> on <target> (key <12-character prefix>): <reason_code>`.
 Reason codes: `never_replay_interrupted`, `probe_unknown`, `probe_missing`,
-`replay_budget_exhausted`, `unknown_kind`, `merge_anomaly`.
+`replay_budget_exhausted`, `unknown_kind`, `merge_anomaly`, `journal_full`. Releasing a
+`journal_full` quarantine records the verdict, but that journal has no room to run the effect
+again.
 
 In autopilot, `skills/autopilot/scripts/effects_park.py` provides
 `park_on_quarantine(change_id)`. Its hook runs `runner.py escalate` with the escalation text

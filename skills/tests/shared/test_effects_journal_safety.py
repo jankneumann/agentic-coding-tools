@@ -10,6 +10,7 @@ import json
 import os
 import sys
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
 
 import pytest
@@ -255,3 +256,108 @@ def test_an_interrupted_effect_is_closed_only_by_resolution(tmp_path: Path) -> N
     with pytest.raises(ej.IllegalTransition):
         journal.fail(key, code="rejected", outcome="not_performed")
     assert [r.action for r in journal.resolve_interrupted()] == ["quarantined"]
+
+
+# ------------------------------------------------------------ an interrupted effect always resolves
+
+
+@pytest.mark.parametrize("kind", ["pr_update", "pr_create"])
+def test_an_effect_that_cannot_be_rerun_for_lack_of_room_is_quarantined(
+    tmp_path: Path, kind: str
+) -> None:
+    journal = _journal(tmp_path)
+    _fill(journal, ej.MAX_JOURNAL_LINES - 4)
+    key = journal.begin(SCOPE, kind, "main", {}).key
+    _die(journal)
+    parked: list[str] = []
+    with pytest.raises(ej.EffectQuarantined) as caught:
+        ej.run_effect(
+            journal,
+            SCOPE,
+            kind,
+            "main",
+            {},
+            execute=_must_not_run,
+            probe=lambda _record: ej.ProbeResult.absent(),
+            park=lambda escalation: parked.append(escalation.reason_code),
+        )
+    assert caught.value.escalation.reason_code == "journal_full"
+    assert parked == ["journal_full"]
+    journal.release_quarantine(key, verdict="happened", decided_by="jan")
+    assert journal.begin(SCOPE, kind, "main", {}).action == "skip"
+
+
+def test_an_effect_is_rerun_when_the_next_attempt_just_fits(tmp_path: Path) -> None:
+    journal = _journal(tmp_path)
+    _fill(journal, ej.MAX_JOURNAL_LINES - 6)
+    key = journal.begin(SCOPE, "pr_update", "main", {}).key
+    _die(journal)
+    assert journal._restart(key, expected_attempts=1)
+    _die(journal)  # exactly 4 lines left: one more attempt and its closing lines
+    ej.run_effect(journal, SCOPE, "pr_update", "main", {}, execute=lambda: {"ok": True})
+    assert [line.get("attempt") for line in _lines(journal)[-4:]] == [1, 2, 3, 3]
+
+
+# ------------------------------------------------------------ merged outcomes that disagree
+
+
+@pytest.mark.parametrize("order", [("unknown", "not_performed"), ("not_performed", "unknown")])
+def test_merged_outcomes_that_disagree_never_allow_a_replay(
+    tmp_path: Path, order: tuple[str, str]
+) -> None:
+    journal = _journal(tmp_path)
+    key = journal.begin(SCOPE, "deploy", "staging", {}).key
+    _die(journal)
+    identity = {name: _lines(journal)[0][name] for name in ej._KEY_FIELDS}
+    with journal.path.open("ab") as handle:
+        for outcome in order:
+            entry = ej._build_entry(
+                "failed", identity, LATER, attempt=1, outcome=outcome, error={"code": "rejected"}
+            )
+            handle.write(ej._encode_entry(entry))
+    with pytest.raises(ej.EffectQuarantined) as caught:
+        ej.run_effect(journal, SCOPE, "deploy", "staging", {}, execute=_must_not_run)
+    assert caught.value.escalation.reason_code == "merge_anomaly"
+    assert _lines(journal)[-1]["key"] == key
+
+
+# ------------------------------------------------------------ paths, payloads and repeated lines
+
+
+def test_changing_directory_does_not_move_the_journal_or_its_locks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    monkeypatch.chdir(tmp_path / "a")
+    journal = ej.EffectsJournal("effects.jsonl", lock_dir="locks")
+    monkeypatch.chdir(tmp_path / "b")
+    journal.begin(SCOPE, "deploy", "staging", {})
+    assert (tmp_path / "a" / "effects.jsonl").is_file()
+    assert (tmp_path / "a" / "locks").is_dir()
+    assert list((tmp_path / "b").iterdir()) == []
+
+
+def test_any_mapping_is_an_accepted_payload() -> None:
+    plain = {"head": "x", "labels": [{"name": "bug"}], "meta": {"draft": True}}
+    wrapped = MappingProxyType(
+        {
+            "head": "x",
+            "labels": [MappingProxyType({"name": "bug"})],
+            "meta": MappingProxyType({"draft": True}),
+        }
+    )
+    assert ej.operation_digest(wrapped) == ej.operation_digest(plain)
+
+
+def test_a_repeated_request_at_the_same_instant_is_kept(tmp_path: Path) -> None:
+    journal = _journal(tmp_path, clock=lambda: LATER)
+    for _ in range(3):
+        key = journal.request(SCOPE, "deploy", "staging", {})
+        record = journal.lookup(key)
+        assert record is not None and record.state == "requested"
+        journal.cancel(key, reason_code="aborted")
+        record = journal.lookup(key)
+        assert record is not None and record.state == "cancelled"
+    lines = journal.path.read_bytes().splitlines()
+    assert len(set(lines)) == len(lines) == 6

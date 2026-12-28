@@ -32,6 +32,7 @@ caller can open a journal that is not under a change directory.
 
 - **WHEN** a journal is constructed with an explicit file path outside `openspec/changes/`
 - **THEN** all lifecycle operations work against that path
+- **AND** a later change of the working directory does not change the journal or its lock files
 
 ### Requirement: Deterministic Idempotency Keys
 
@@ -328,7 +329,8 @@ free-text output. Any string that contains URL userinfo (`scheme://user@host`) M
 rejected. A journal SHALL hold at most 2000 lines; an append that would exceed the limit
 MUST raise `JournalFull` and append nothing. A `requested` or `started` event SHALL also be
 refused with `JournalFull` unless room remains for every line needed to close all open
-effects.
+effects. An interrupted effect that policy would run again but whose next `started` event
+does not fit SHALL be quarantined with reason code `journal_full`.
 
 #### Scenario: Result stores observable identifiers
 
@@ -360,6 +362,12 @@ effects.
 
 - **WHEN** an append is attempted on a journal that already holds 2000 lines
 - **THEN** `JournalFull` is raised and the file is unchanged
+
+#### Scenario: Interrupted effect with no room for another attempt
+
+- **WHEN** a `replayable` effect started on the last lines the limit allows is interrupted and `run_effect` is called again
+- **THEN** it is quarantined with reason code `journal_full` and the execute callable is not invoked
+- **AND** an operator can release it
 
 #### Scenario: A started effect can always be closed
 
@@ -409,7 +417,10 @@ writes, and MUST NOT be repaired from any other artifact. The repository SHALL d
 line SHALL be ignored, `completed` SHALL be absorbing, and an event sequence that is illegal
 for a key SHALL resolve that key to `quarantined` with reason code `merge_anomaly`. A
 `completed`, `failed` or `quarantined` event whose attempt is not the key's current attempt
-SHALL count as illegal unless the key is already `completed`.
+SHALL count as illegal unless the key is already `completed`. A `failed` event with outcome
+`not_performed` that is not an operator release SHALL count as illegal after a `failed` event
+with outcome `unknown` for the same attempt. The writer MUST NOT append a line identical to
+one already in the journal.
 
 #### Scenario: Torn tail is skipped
 
@@ -444,6 +455,16 @@ SHALL count as illegal unless the key is already `completed`.
 - **WHEN** a merge places a `failed` event with outcome `not_performed` for attempt 1 after the `started` event of attempt 2
 - **THEN** the key's state is `quarantined` with reason code `merge_anomaly`
 - **AND** `begin` for that key does not return `execute`
+
+#### Scenario: Disagreeing outcomes of one attempt quarantine
+
+- **WHEN** a merge places `failed` events with outcomes `unknown` and `not_performed` for the same attempt in either order
+- **THEN** the key's state is `quarantined` with reason code `merge_anomaly`
+
+#### Scenario: Repeated request at the same instant is kept
+
+- **WHEN** `request`, `cancel` and `request` are called for one effect while the clock returns the same time
+- **THEN** the effect's state is `requested`
 
 #### Scenario: Illegal merged sequence quarantines
 

@@ -62,7 +62,7 @@ Derived states and legal transitions:
 | `requested` | `request` | `started`, `cancelled` |
 | `cancelled` | `cancel` | `requested`, `started` |
 | `started` | `begin` | `completed`, `failed`, `quarantined`, `started` (replay, attempt + 1) |
-| `indeterminate` | `fail(outcome="unknown")` | same as `started` |
+| `indeterminate` | `fail(outcome="unknown")` | same as `started`, except `failed(not_performed)` |
 | `failed` | `fail(outcome="not_performed")` | `started` (attempt + 1) |
 | `quarantined` | `resolve_interrupted`, fold anomaly | `completed` or `failed`, only via `release_quarantine` |
 | `completed` | `complete`, verified probe, operator release | terminal, absorbing |
@@ -122,7 +122,8 @@ unresolved keys in the journal by default, not only the current scope.
 until the terminal event (or process death, when the kernel releases it). The lock file is
 never tracked: it lives at `<git-dir>/effects-journal/<change-id>.lock` (the per-worktree
 git directory), falling back to the system temp directory keyed by the SHA-256 of the
-journal's real path. A second short lock serializes appends.
+journal's real path. A second short lock serializes appends. Both paths are made absolute when
+the journal is constructed, so a later `chdir` cannot separate the journal from its lock.
 
 - `started` with the lock **held** by another process: `in_flight`; nothing is resolved.
 - `started` with the lock **free**: no live process in this worktree is executing it. The
@@ -212,8 +213,15 @@ duplicate lines are ignored; `completed` is absorbing (later conflicting events 
 `merge_anomaly` warning); any other illegal sequence resolves the key to `quarantined` with
 reason `merge_anomaly`. A closing line whose `attempt` is not the current one is such a
 sequence: without the attempt number, a late `failed(not_performed)` for attempt 1 merged in
-after `started` attempt 2 would close attempt 2 and allow a third execution. `ri-03` declares the file's fork policy; this change only makes it
-mergeable.
+after `started` attempt 2 would close attempt 2 and allow a third execution. The same holds
+for `failed(not_performed)` after `failed(unknown)` for one attempt: the writer records one
+outcome per attempt, so two hosts disagree, and that is no proof that nothing happened.
+
+Because identical lines are dropped, the writer never appends one: when a line would repeat
+an earlier one (`request`, `cancel`, `request` within one clock tick), its `at` moves forward
+by a microsecond.
+
+`ri-03` declares the file's fork policy; this change only makes it mergeable.
 
 ### D9: Quarantine is recorded in the journal first; parking uses the existing escalate path
 
@@ -229,7 +237,8 @@ the same order, so it also parks exactly once.
 `policy`, `reason_code` and a rendered `text`:
 `effect_quarantined: <kind> on <target> (key <12-char prefix>): <reason_code>`.
 Reason codes are a closed set: `never_replay_interrupted`, `probe_unknown`,
-`probe_missing`, `replay_budget_exhausted`, `unknown_kind`, `merge_anomaly`.
+`probe_missing`, `replay_budget_exhausted`, `unknown_kind`, `merge_anomaly`,
+`journal_full`.
 
 `skills/autopilot/scripts/effects_park.py` provides `park_on_quarantine(change_id)`, which
 returns a hook that invokes the existing `runner.py escalate --change-id --reason <text>`
@@ -255,7 +264,9 @@ appends `completed` (resolution `operator`), `not_performed` appends `failed`
 - `requested` and `started` lines are refused unless the journal also has room for every line
   the open effects may still need (`started`: 3, for `failed(unknown)`, `quarantined` and the
   release). Closing lines use that room, so an effect that was allowed to run can always have
-  its outcome recorded. A union merge can still exceed the limit; that journal refuses all
+  its outcome recorded. Another attempt needs that room again. When it is missing,
+  `resolve_interrupted` quarantines with `journal_full` instead of answering `rerun`: an
+  effect left `started` could be neither run nor released. A union merge can still exceed the limit; that journal refuses all
   appends.
 - `target`: single line, <= 256 chars. `result`: flat, <= 8 entries, keys
   `^[a-z][a-z0-9_]{0,31}$`, values single-line str <= 512, int, bool or null.

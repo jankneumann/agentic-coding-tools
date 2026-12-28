@@ -112,9 +112,12 @@ Implemented the effects journal (skills/shared/effects_journal.py, standard libr
 3. **Opening lines reserve room for closing lines** `architectural: effects-journal` — An effect could start on the last free line and then have no room for its outcome.
 4. **A merge anomaly is recorded and parked once** `architectural: effects-journal` — The fold quarantined the effect without a durable line, so the park hook was never called.
 5. **The park hook reports a run that is already DONE** `architectural: effects-journal` — `runner.py escalate` exits 0 without parking such a run; it now says so on stdout and the hook raises.
+6. **An interrupted effect with no room for another attempt is quarantined** `architectural: effects-journal` — `rerun` needs a new reservation. Without it `run_effect` raised `JournalFull` forever and the operator could not release an effect that was still `started`. The new reason code is `journal_full`.
+7. **Disagreeing outcomes of one attempt are a merge anomaly** `architectural: effects-journal` — `failed(not_performed)` merged in after `failed(unknown)` allowed a `never_replay` effect to run again.
+8. **Paths are absolute from construction** `architectural: effects-journal` — After a `chdir`, a relative path pointed at another file while the lock still named the first one.
 
 ### Trade-offs
 - Accepted making `attempt` required in schema version 1 over a version bump because no journal had been written yet.
 
 ### Context
-The first three findings and the park-once gap came from the Codex and Grok reviews of 588bd559, and each was reproduced with a failing test in `skills/tests/shared/test_effects_journal_safety.py` or `skills/tests/autopilot/test_effects_park.py` before the fix.
+The first three findings and the park-once gap came from the Codex and Grok reviews of 588bd559, and each was reproduced with a failing test in `skills/tests/shared/test_effects_journal_safety.py` or `skills/tests/autopilot/test_effects_park.py` before the fix. Decisions 6 to 8 came from the second round, on 0b25136a, and were reproduced the same way.

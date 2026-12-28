@@ -79,6 +79,7 @@ ReasonCode = Literal[
     "replay_budget_exhausted",
     "unknown_kind",
     "merge_anomaly",
+    "journal_full",
 ]
 
 CancelReason = Literal["aborted", "superseded", "operator_cancelled"]
