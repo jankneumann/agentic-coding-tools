@@ -22,7 +22,9 @@ A routed host result is terminal only when its proof echoes the durable active d
 ID, dispatch work ID, observed agent ID, and expected ledger status. Completed work
 advances the phase. Capacity failures first persist the policy decision: WAIT preserves
 the lane and pause window, while SWITCH excludes the observed lane and requests a fresh
-router decision. Failed work closes the attempt and fails the item. Vendor-limit
+router decision. After a WAIT pause the resolver is told which lane is held, and a
+decision for another lane parks until the policy changes. Failed work closes the attempt
+and fails the item in one checkpoint save. Vendor-limit
 status, policy action, and any WAIT pause window are committed in one checkpoint save;
 a configured cost ceiling without authoritative routed cost evidence fails closed.
 The host-owned

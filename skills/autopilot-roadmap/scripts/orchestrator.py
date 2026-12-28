@@ -314,7 +314,11 @@ def _finish_routing_attempt(
     policy_resume_at: str | None = None,
     reconciling: bool = False,
 ) -> str:
-    """Verify routed result identity and durably close its prepared record.
+    """Verify routed result identity and close its prepared record.
+
+    A failed record is not saved here. The caller fails the item next, and that
+    single save commits both; a crash in between leaves the attempt prepared, so
+    a resume reconciles it instead of dispatching the phase again.
 
     While ``reconciling``, a proof mismatch leaves the record prepared: the
     submitted work's outcome is still unknown, so a later resume must reconcile
@@ -374,7 +378,8 @@ def _finish_routing_attempt(
                     "created_at": now,
                 }
                 checkpoint.execution_safety = safety
-    manager.save(checkpoint)
+    if record["status"] != "failed":
+        manager.save(checkpoint)
 
     if not valid:
         raise ValueError("routing result does not match the active durable attempt")
@@ -384,10 +389,10 @@ def _finish_routing_attempt(
 def _reject_routing_attempt(
     *,
     checkpoint: Any,
-    manager: CheckpointManager,
     routing: Mapping[str, Any],
     reason: str,
 ) -> None:
+    """Mark the attempt failed; the caller's item failure saves both."""
     record = next(
         attempt
         for attempt in reversed(checkpoint.routing_attempts)
@@ -396,7 +401,6 @@ def _reject_routing_attempt(
     record["status"] = "failed"
     record["failure_reason"] = reason
     record["resolved_at"] = datetime.now(timezone.utc).isoformat()
-    manager.save(checkpoint)
 
 
 def _routing_policy_decision(
@@ -1447,6 +1451,16 @@ def _execute_item_phases(
             last_attempt.get("status") == "vendor_limit"
             and last_attempt.get("policy_action") == "fail_closed"
         )
+        # WAIT promises not to switch, so the limited lane is still the one to use
+        # once the pause ends. Changing the policy releases it.
+        awaited_agent_id = (
+            str(last_attempt["assignment"]["agent_id"])
+            if roadmap.policy.default_action == PolicyAction.WAIT
+            and last_attempt.get("phase") == phase.value
+            and last_attempt.get("status") == "vendor_limit"
+            and last_attempt.get("policy_action") == "wait"
+            else None
+        )
         incomplete_routing_policy = any(
             attempt.get("item_id") == item_id
             and attempt.get("status") == "vendor_limit"
@@ -1657,6 +1671,8 @@ def _execute_item_phases(
                 context["routing_exclusions"] = {
                     "agent_ids": list(routed_exclusions),
                 }
+            if awaited_agent_id is not None:
+                context["routing_awaited_agent_id"] = awaited_agent_id
 
             if routing_resolver is not None:
                 try:
@@ -1677,6 +1693,8 @@ def _execute_item_phases(
                     routed_agent_id = str(routing["assignment"]["agent_id"])
                     if routed_agent_id in routed_exclusions:
                         raise ValueError("resolver returned an excluded routing lane")
+                    if awaited_agent_id not in (None, routed_agent_id):
+                        raise ValueError("resolver left the lane WAIT is holding")
                 except Exception as exc:
                     logger.warning(
                         "item.routing_failed: item=%s phase=%s error=%s",
@@ -1799,7 +1817,6 @@ def _execute_item_phases(
                 try:
                     _reject_routing_attempt(
                         checkpoint=checkpoint,
-                        manager=mgr,
                         routing=context["routing"],
                         reason=f"unknown_outcome:{outcome}",
                     )

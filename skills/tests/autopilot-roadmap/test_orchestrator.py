@@ -1741,3 +1741,115 @@ def test_acknowledged_no_progress_cap_needs_only_one_more_dispatch(tmp_path) -> 
     )
     assert dispatched == ["planning", "implementing", "reviewing", "validating"]
     assert resumed["status"] == "completed"
+
+
+@pytest.mark.parametrize("outcome", ["failed", "mismatched", "unknown"])
+def test_failed_attempt_is_reconciled_when_the_item_failure_was_not_saved(
+    tmp_path, monkeypatch, outcome
+) -> None:
+    """A failed attempt and its item failure land together or not at all."""
+    _write_roadmap(
+        tmp_path,
+        items=[RoadmapItem("ri-01", "Item", ItemStatus.APPROVED, 1, Effort.S)],
+    )
+
+    def dispatch(_item, _phase, context):
+        if outcome == "unknown":
+            return {**_routed_result(context), "outcome": "mystery"}
+        result = {**_routed_result(context, status="failed"), "outcome": "failed:boom"}
+        if outcome == "mismatched":
+            result["routing_proof"]["observed_agent_id"] = "another-lane"
+        return result
+
+    def crash(*_args, **_kwargs):
+        raise RuntimeError("simulated crash")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(CheckpointManager, "fail_item", crash)
+        with pytest.raises(RuntimeError, match="simulated crash"):
+            execute_roadmap(
+                tmp_path,
+                routing_resolver=lambda *_: _route_decision(),
+                dispatch_fn=dispatch,
+            )
+
+    resumed = execute_roadmap(
+        tmp_path,
+        routing_resolver=lambda *_: pytest.fail("must not reroute failed work"),
+        routing_reconciler=lambda attempt: {
+            **_routed_result({"routing": attempt}, status="failed"),
+            "outcome": "failed:boom",
+        },
+        dispatch_fn=lambda *_: pytest.fail("must not repeat failed work"),
+    )
+
+    checkpoint = json.loads((tmp_path / "checkpoint.json").read_text())
+    assert resumed["failed_count"] == 1
+    assert [a["status"] for a in checkpoint["routing_attempts"]] == ["failed"]
+
+
+def test_wait_policy_keeps_the_limited_lane_after_the_pause(tmp_path) -> None:
+    """Waiting is a promise not to switch; only a policy change releases the lane."""
+    items = [RoadmapItem("ri-01", "Item", ItemStatus.APPROVED, 1, Effort.S)]
+    _write_roadmap(tmp_path, items=items, policy=Policy(default_action=PolicyAction.WAIT))
+    execute_roadmap(
+        tmp_path,
+        routing_resolver=lambda *_: _route_decision(agent_id="lane-a"),
+        dispatch_fn=lambda _item, _phase, context: _routed_result(
+            context, status="vendor_limit"
+        ),
+    )
+    awaited: list[str | None] = []
+
+    def resolve_to(agent_id: str):
+        def resolve(_item, phase, context):
+            awaited.append(context.get("routing_awaited_agent_id"))
+            return _route_decision(
+                agent_id=agent_id, decision_id=f"decision-{agent_id}-{phase}"
+            )
+
+        return resolve
+
+    parked = execute_roadmap(
+        tmp_path,
+        routing_resolver=resolve_to("lane-b"),
+        dispatch_fn=lambda *_: pytest.fail("must not switch lanes under WAIT"),
+        resume_escalation=True,
+    )
+    assert parked["status"] == "paused"
+    assert awaited == ["lane-a"]
+
+    awaited.clear()
+    resumed = execute_roadmap(
+        tmp_path,
+        routing_resolver=resolve_to("lane-a"),
+        dispatch_fn=lambda _item, _phase, context: _routed_result(context),
+        resume_escalation=True,
+    )
+    assert resumed["status"] == "completed"
+    # Only the limited phase is held to the lane; later phases route freely.
+    assert awaited == ["lane-a", None, None, None]
+
+
+def test_switch_policy_releases_an_awaited_lane(tmp_path) -> None:
+    items = [RoadmapItem("ri-01", "Item", ItemStatus.APPROVED, 1, Effort.S)]
+    _write_roadmap(tmp_path, items=items, policy=Policy(default_action=PolicyAction.WAIT))
+    execute_roadmap(
+        tmp_path,
+        routing_resolver=lambda *_: _route_decision(agent_id="lane-a"),
+        dispatch_fn=lambda _item, _phase, context: _routed_result(
+            context, status="vendor_limit"
+        ),
+    )
+    _write_roadmap(
+        tmp_path, items=items, policy=Policy(default_action=PolicyAction.SWITCH)
+    )
+    resumed = execute_roadmap(
+        tmp_path,
+        routing_resolver=lambda _item, phase, _context: _route_decision(
+            agent_id="lane-b", decision_id=f"decision-b-{phase}"
+        ),
+        dispatch_fn=lambda _item, _phase, context: _routed_result(context),
+        resume_escalation=True,
+    )
+    assert resumed["status"] == "completed"

@@ -87,6 +87,8 @@ from orchestrator import PHASE_ARCHETYPE, PHASE_DISPATCH_MODE, execute_roadmap
 def resolve_route(item, phase, context):
     excluded = context.get("routing_exclusions", {}).get("agent_ids", [])
     roadmap_policy = {"excluded_agent_ids": excluded}
+    if awaited := context.get("routing_awaited_agent_id"):
+        roadmap_policy["allowed_agent_ids"] = [awaited]
     return try_select_model_for_task(
         {
             "archetype": PHASE_ARCHETYPE[phase],
@@ -133,7 +135,9 @@ declared configuration; do not synthesize a fallback lane in the state machine.
 
 For a routed run, `dispatch_fn` is a trusted coordinator-ledger adapter, not a raw
 worker callback. Routed SWITCH is permitted only when no cost ceiling requires
-unavailable cost evidence; otherwise the policy decision fails closed. The adapter may
+unavailable cost evidence; otherwise the policy decision fails closed. After a WAIT
+pause, `routing_awaited_agent_id` names the lane the policy is holding; a decision for
+any other lane parks until the policy changes to SWITCH. The adapter may
 return terminal `routing_proof` only after observing the
 correlated VendorResultEnvelope or ledger record. Echoing fields from dispatch context
 without that authoritative observation is invalid host integration.

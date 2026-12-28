@@ -18,7 +18,8 @@ AND reject a stale, mismatched, or unavailable completion without treating the p
 WHEN a routed attempt reports a vendor-limit result
 AND active roadmap policy requires waiting
 THEN the orchestrator SHALL close the attempt as vendor-limited and persist `policy_action: wait`
-AND SHALL persist the vendor pause and reset window without resolving or dispatching an alternate lane.
+AND SHALL persist the vendor pause and reset window without resolving or dispatching an alternate lane
+AND when the phase resumes while policy still requires waiting, SHALL accept only a routing decision for the limited lane.
 
 #### Scenario: Router unavailable
 
