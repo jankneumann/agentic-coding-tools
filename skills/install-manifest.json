@@ -160,6 +160,9 @@
       "parallel-infrastructure",
       "project-context-runtime"
     ],
+    "simplify-implementation": [
+      "parallel-infrastructure"
+    ],
     "skill-audit": [
       "shared",
       "coordination-bridge",
@@ -394,7 +397,7 @@
         "COORDINATOR_DIR for local coordinator administration"
       ]
     },
-    "simplify": {
+    "simplify-implementation": {
       "distribution": "portable"
     },
     "skill-audit": {

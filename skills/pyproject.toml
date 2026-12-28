@@ -117,7 +117,7 @@ testpaths = [
     # Phase 2 ADAPT-target invariant tests (added per-skill by Phase 2 work packages):
     "tests/implement-feature",
     "tests/plan-feature",
-    "tests/simplify",
+    "tests/simplify-implementation",
     "tests/parallel-review-plan",
     "tests/parallel-review-implementation",
     "tests/security-review",

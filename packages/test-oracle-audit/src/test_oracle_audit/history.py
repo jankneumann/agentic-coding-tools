@@ -32,7 +32,7 @@ INSUFFICIENT = "insufficient"
 # ``fixup!`` and every other type do not match.
 FIX_SUBJECT_RE = re.compile(r"^fix(\([^)]*\))?!?:")
 
-# Adapted from skills/simplify/scripts/check_test_contract.py (ASSERT_LINE_RE). Vendored rather
+# Adapted from skills/simplify-implementation/scripts/check_test_contract.py (ASSERT_LINE_RE). Vendored rather
 # than imported so the package does not depend on the skills tree. Differences from the original:
 # the diff-prefix (``^[+\-]\s*``) is dropped because lines are classified after the diff marker
 # is stripped, and the pattern is anchored with ``match`` on the left-stripped line.
