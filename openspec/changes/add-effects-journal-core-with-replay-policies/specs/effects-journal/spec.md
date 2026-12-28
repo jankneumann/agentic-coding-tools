@@ -95,7 +95,10 @@ of `execute`, `skip`, `resolve_first`, `in_flight` or `blocked`. `complete` SHAL
 an outcome of `not_performed` or `unknown`; an `unknown` outcome SHALL leave the effect
 unresolved exactly as an interrupted `started` entry. `request` SHALL append a `requested`
 event without starting the effect, and `cancel` SHALL be accepted only for an effect whose
-state is `requested`. An illegal transition MUST raise an error and append nothing.
+state is `requested`. `complete` and `fail` SHALL be accepted only from the journal instance
+that holds the effect lock for that key. Every `completed`, `failed` and `quarantined` event
+SHALL name the attempt it closes. An illegal transition MUST raise an error and append
+nothing.
 
 #### Scenario: Started is durable before execution
 
@@ -133,6 +136,11 @@ state is `requested`. An illegal transition MUST raise an error and append nothi
 #### Scenario: Cancel after start is refused
 
 - **WHEN** `cancel` is called for a key whose state is `started`
+- **THEN** an illegal-transition error is raised and nothing is appended
+
+#### Scenario: Only the lock holder closes a running effect
+
+- **WHEN** `complete` or `fail` is called for a `started` effect by a journal instance that does not hold its effect lock
 - **THEN** an illegal-transition error is raised and nothing is appended
 
 #### Scenario: Complete without start is refused
@@ -245,7 +253,9 @@ effect kind, the target, the first 12 characters of the key and a reason code. T
 `quarantined` event SHALL be durable before any park hook is called. While an effect is
 quarantined, `begin` for that key SHALL return `blocked` and `blocking_escalations` SHALL
 list it. When a park hook is supplied, the system SHALL call it once per newly quarantined
-effect; a hook failure MUST NOT remove or alter the `quarantined` event. The autopilot park
+effect; a hook failure MUST NOT remove or alter the `quarantined` event. An effect that a
+merge anomaly quarantined SHALL get one durable `quarantined` event, and one call of the park
+hook, the first time `resolve_interrupted` or `run_effect` handles it. The autopilot park
 hook SHALL park the run through the existing `runner.py escalate` path with the escalation
 text as the reason and MUST NOT write `loop-state.json` by any other path. A quarantine
 SHALL be left only through `release_quarantine` with a verdict of `happened` or
@@ -272,6 +282,18 @@ SHALL be left only through `release_quarantine` with a verdict of `happened` or
 - **WHEN** the park hook raises
 - **THEN** the `quarantined` event remains in the journal
 - **AND** the caller receives `EffectQuarantined` with the hook failure reported as a warning
+
+#### Scenario: Merge anomaly is recorded and parked once
+
+- **WHEN** `run_effect` is called twice with a park hook for a key that a merge anomaly quarantined
+- **THEN** exactly one `quarantined` event with reason code `merge_anomaly` is appended
+- **AND** the park hook is called exactly once
+- **AND** both calls raise `EffectQuarantined`
+
+#### Scenario: Finished run cannot be parked
+
+- **WHEN** an effect is quarantined with the autopilot park hook and the run's loop state is already DONE
+- **THEN** the hook failure is reported as a warning and the `quarantined` event remains
 
 #### Scenario: No loop state, no hook
 
@@ -304,7 +326,9 @@ of at most 512 characters, integers, booleans or null. An `error` SHALL consist 
 matching `^[a-z][a-z0-9_]{0,63}$` and an optional integer exit code, and MUST NOT carry
 free-text output. Any string that contains URL userinfo (`scheme://user@host`) MUST be
 rejected. A journal SHALL hold at most 2000 lines; an append that would exceed the limit
-MUST raise `JournalFull` and append nothing.
+MUST raise `JournalFull` and append nothing. A `requested` or `started` event SHALL also be
+refused with `JournalFull` unless room remains for every line needed to close all open
+effects.
 
 #### Scenario: Result stores observable identifiers
 
@@ -336,6 +360,12 @@ MUST raise `JournalFull` and append nothing.
 
 - **WHEN** an append is attempted on a journal that already holds 2000 lines
 - **THEN** `JournalFull` is raised and the file is unchanged
+
+#### Scenario: A started effect can always be closed
+
+- **WHEN** `begin` returned `execute` for the last effect that the line limit allowed
+- **THEN** its outcome, a later quarantine and the operator release can all still be appended
+- **AND** `begin` for a further new effect raises `JournalFull` before that effect runs
 
 ### Requirement: Coordinator Independence
 
@@ -377,7 +407,9 @@ line's identity fields) MUST raise `JournalCorrupt` naming the line number, MUST
 writes, and MUST NOT be repaired from any other artifact. The repository SHALL declare
 `merge=union` for `openspec/changes/**/effects.jsonl`. When folding, a duplicate identical
 line SHALL be ignored, `completed` SHALL be absorbing, and an event sequence that is illegal
-for a key SHALL resolve that key to `quarantined` with reason code `merge_anomaly`.
+for a key SHALL resolve that key to `quarantined` with reason code `merge_anomaly`. A
+`completed`, `failed` or `quarantined` event whose attempt is not the key's current attempt
+SHALL count as illegal unless the key is already `completed`.
 
 #### Scenario: Torn tail is skipped
 
@@ -406,6 +438,12 @@ for a key SHALL resolve that key to `quarantined` with reason code `merge_anomal
 
 - **WHEN** a merged journal contains a `completed` event followed by a `failed` event with outcome `not_performed` for the same key
 - **THEN** the key's state is `completed` and a `merge_anomaly` warning is reported
+
+#### Scenario: Outcome of an older attempt does not close a newer one
+
+- **WHEN** a merge places a `failed` event with outcome `not_performed` for attempt 1 after the `started` event of attempt 2
+- **THEN** the key's state is `quarantined` with reason code `merge_anomaly`
+- **AND** `begin` for that key does not return `execute`
 
 #### Scenario: Illegal merged sequence quarantines
 

@@ -13,5 +13,6 @@
   "error": {
     "code": "auth_rejected",
     "exit_code": 128
-  }
+  },
+  "attempt": 1
 }

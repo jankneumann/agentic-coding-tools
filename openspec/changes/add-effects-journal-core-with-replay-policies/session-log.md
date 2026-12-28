@@ -100,3 +100,21 @@ Replaced the plan-roadmap scaffold for durable-execution ri-01 with a full plan:
 ### Context
 Implemented the effects journal (skills/shared/effects_journal.py, standard library only) with deterministic keys, the lifecycle, three replay policies and the seed catalog, interrupted-effect resolution, operator release, run_effect, the on_append observer, a status/release CLI, the autopilot park hook, the guides and the merge=union rule. All five packages ran inline in one worktree because no Agent tool and no coordinator were available. Deviations: the torn tail is cut back instead of prefixed with a newline, lock files are named by a realpath hash, the CLI accepts a 12-character key prefix, and three packages' context_impact surfaces were corrected.
 
+---
+
+## Phase: Review fixes (2026-12-28)
+
+**Agent**: claude | **Session**: N/A
+
+### Decisions
+1. **Closing lines name the attempt they close** `architectural: effects-journal` — A union merge could place a late `failed(not_performed)` for attempt 1 after `started` attempt 2, which allowed a third execution. The fold now treats a different attempt as a merge anomaly.
+2. **Only the lock holder may complete or fail an effect** `architectural: effects-journal` — A second process could otherwise close an effect that another process was still executing.
+3. **Opening lines reserve room for closing lines** `architectural: effects-journal` — An effect could start on the last free line and then have no room for its outcome.
+4. **A merge anomaly is recorded and parked once** `architectural: effects-journal` — The fold quarantined the effect without a durable line, so the park hook was never called.
+5. **The park hook reports a run that is already DONE** `architectural: effects-journal` — `runner.py escalate` exits 0 without parking such a run; it now says so on stdout and the hook raises.
+
+### Trade-offs
+- Accepted making `attempt` required in schema version 1 over a version bump because no journal had been written yet.
+
+### Context
+The first three findings and the park-once gap came from the Codex and Grok reviews of 588bd559, and each was reproduced with a failing test in `skills/tests/shared/test_effects_journal_safety.py` or `skills/tests/autopilot/test_effects_park.py` before the fix.

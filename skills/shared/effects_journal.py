@@ -149,15 +149,18 @@ _EVENT_FIELDS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
     "requested": (frozenset({"policy"}), frozenset({"policy"})),
     "started": (frozenset({"policy", "attempt"}), frozenset({"policy", "attempt"})),
     "completed": (
-        frozenset({"result", "resolution"}),
-        frozenset({"result", "resolution", "decided_by"}),
+        frozenset({"attempt", "result", "resolution"}),
+        frozenset({"attempt", "result", "resolution", "decided_by"}),
     ),
     "failed": (
-        frozenset({"outcome", "error"}),
-        frozenset({"outcome", "error", "resolution", "decided_by"}),
+        frozenset({"attempt", "outcome", "error"}),
+        frozenset({"attempt", "outcome", "error", "resolution", "decided_by"}),
     ),
     "cancelled": (frozenset({"reason_code"}), frozenset({"reason_code"})),
-    "quarantined": (frozenset({"reason_code", "policy"}), frozenset({"reason_code", "policy"})),
+    "quarantined": (
+        frozenset({"attempt", "reason_code", "policy"}),
+        frozenset({"attempt", "reason_code", "policy"}),
+    ),
 }
 
 
@@ -518,8 +521,13 @@ def _validate_entry(entry: Any) -> None:
         _check_enum(entry, "reason_code", _CANCEL_REASONS)
     if event == "quarantined":
         _check_enum(entry, "reason_code", _QUARANTINE_REASONS)
-    if "attempt" in entry and (not _is_int(entry["attempt"]) or entry["attempt"] < 1):
-        raise EntryInvalid("attempt must be an integer >= 1")
+    if "attempt" in entry:
+        # A merge anomaly can quarantine an effect that never started; its
+        # quarantine and release lines then name attempt 0.
+        may_be_zero = event == "quarantined" or entry.get("resolution") == "operator"
+        minimum = 0 if may_be_zero else 1
+        if not _is_int(entry["attempt"]) or entry["attempt"] < minimum:
+            raise EntryInvalid(f"attempt must be an integer >= {minimum}")
     if "result" in entry:
         _check_result(entry["result"])
     if "error" in entry:
@@ -706,6 +714,13 @@ class _Rec:
     attempts: int = 0
     result: dict[str, Any] | None = None
     reason_code: str | None = None
+    # False while a quarantine exists only in the fold (a merge anomaly with no
+    # ``quarantined`` line of its own yet).
+    quarantine_recorded: bool = False
+
+    @property
+    def anomaly_unrecorded(self) -> bool:
+        return self.state == "quarantined" and not self.quarantine_recorded
 
     def freeze(self) -> EffectRecord:
         ident = self.identity
@@ -732,30 +747,33 @@ class _Fold:
     torn: bool = False
 
 
-def _next_state(state: str | None, attempts: int, entry: Mapping[str, Any]) -> str | None:
-    """The state ``entry`` moves a key to, or None when the move is illegal (D1)."""
+def _next_state(rec: _Rec, entry: Mapping[str, Any]) -> str | None:
+    """The state ``entry`` moves a key to, or None when the move is illegal (D1).
+
+    Every line that closes an attempt names it. A line merged in from an older
+    attempt therefore never decides the outcome of a newer one (D8).
+    """
     event = entry["event"]
-    resolution = entry.get("resolution")
+    state = rec.state
     if event == "requested":
         return "requested" if state in (None, "cancelled") else None
-    if event == "started":
-        allowed = (None, "requested", "cancelled", "failed", *_UNRESOLVED)
-        return "started" if state in allowed and entry["attempt"] == attempts + 1 else None
-    if event == "completed":
-        if resolution == "operator":
-            return "completed" if state == "quarantined" else None
-        return "completed" if state in _UNRESOLVED else None
-    if event == "failed":
-        if resolution == "operator":
-            return "failed" if state == "quarantined" else None
-        if state not in _UNRESOLVED:
-            return None
-        return "indeterminate" if entry["outcome"] == "unknown" else "failed"
     if event == "cancelled":
         return "cancelled" if state == "requested" else None
+    if event == "started":
+        allowed = (None, "requested", "cancelled", "failed", *_UNRESOLVED)
+        return "started" if state in allowed and entry["attempt"] == rec.attempts + 1 else None
+    if entry["attempt"] != rec.attempts:
+        return None
     if event == "quarantined":
-        return "quarantined" if state in _UNRESOLVED else None
-    return None
+        records_anomaly = rec.anomaly_unrecorded and entry["reason_code"] == "merge_anomaly"
+        return "quarantined" if state in _UNRESOLVED or records_anomaly else None
+    if entry.get("resolution") == "operator":
+        return event if state == "quarantined" else None
+    if state not in _UNRESOLVED:
+        return None
+    if event == "failed" and entry["outcome"] == "unknown":
+        return "indeterminate"
+    return event
 
 
 def _apply(rec: _Rec, entry: Mapping[str, Any], new_state: str) -> None:
@@ -773,6 +791,7 @@ def _apply(rec: _Rec, entry: Mapping[str, Any], new_state: str) -> None:
         rec.reason_code = None
     elif event in ("cancelled", "quarantined"):
         rec.reason_code = entry["reason_code"]
+        rec.quarantine_recorded = event == "quarantined"
     else:
         rec.reason_code = None
 
@@ -808,12 +827,14 @@ def _fold_bytes(data: bytes) -> _Fold:
                 f"{key[:12]}; completed is kept"
             )
             continue
-        new_state = _next_state(rec.state, rec.attempts, entry)
+        new_state = _next_state(rec, entry)
         if new_state is None:
             fold.warnings.append(
                 f"merge_anomaly: line {number}: {entry['event']} is illegal after "
-                f"{rec.state or 'nothing'} for {key[:12]}; quarantined"
+                f"{rec.state or 'nothing'} (attempt {rec.attempts}) for {key[:12]}; quarantined"
             )
+            if rec.state != "quarantined":
+                rec.quarantine_recorded = False
             rec.state = "quarantined"
             rec.reason_code = "merge_anomaly"
             continue
@@ -824,6 +845,30 @@ def _fold_bytes(data: bytes) -> _Fold:
             f"torn_tail: line {fold.line_count + 1} is incomplete and was skipped"
         )
     return fold
+
+
+# The most lines each state may still need until its effect is closed (D10):
+# failed(unknown), quarantined, release.
+_CLOSING_LINES = {"requested": 1, "started": 3, "indeterminate": 2}
+
+
+def _closing_lines(rec: _Rec) -> int:
+    if rec.state == "quarantined":
+        return 1 if rec.quarantine_recorded else 2
+    return _CLOSING_LINES.get(rec.state or "", 0)
+
+
+def _lines_needed(fold: _Fold, entry: Mapping[str, Any]) -> int:
+    """Free lines ``entry`` requires: itself, plus room to close every open effect.
+
+    Only an opening line pays for that room. A closing line uses it up, so an
+    effect that was allowed to start can always have its outcome recorded.
+    """
+    event = entry["event"]
+    if event not in ("requested", "started"):
+        return 1
+    others = sum(_closing_lines(r) for key, r in fold.records.items() if key != entry["key"])
+    return 1 + _CLOSING_LINES[event] + others
 
 
 # ---------------------------------------------------------------- locks
@@ -898,7 +943,7 @@ class EffectsJournal:
             Path(real)
         )
         digest = hashlib.sha256(real.encode("utf-8")).hexdigest()[:16]
-        self._lock_stem = f"{self.path.parent.name or 'journal'}-{digest}"
+        self._lock_stem = f"{Path(real).parent.name or 'journal'}-{digest}"
         # (fd, key) of the effect lock this instance holds between begin and
         # the effect's terminal event (design D4).
         self._held: tuple[int, str] | None = None
@@ -948,9 +993,11 @@ class EffectsJournal:
             if entry is None:
                 return None
             line = _encode_entry(entry)
-            if fold.line_count >= MAX_JOURNAL_LINES:
+            needed = _lines_needed(fold, entry)
+            if fold.line_count + needed > MAX_JOURNAL_LINES:
                 raise JournalFull(
-                    f"{self.path} holds {fold.line_count} lines; the limit is {MAX_JOURNAL_LINES}"
+                    f"{self.path} holds {fold.line_count} lines and a {entry['event']} line "
+                    f"needs {needed} free; the limit is {MAX_JOURNAL_LINES}"
                 )
             creating = not self.path.exists()
             fd = os.open(self.path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
@@ -1041,6 +1088,8 @@ class EffectsJournal:
                 raise IllegalTransition(
                     f"{event} is not legal for {key[:12]} in state {rec.state}"
                 )
+            if event != "cancelled":  # every other closing line names its attempt
+                fields["attempt"] = rec.attempts
             return self._entry(event, rec.identity, **fields)
 
         entry = self._write(decide)
@@ -1128,9 +1177,11 @@ class EffectsJournal:
         return self._entry("started", identity, policy=policy.wire, attempt=attempts + 1)
 
     def complete(self, key: str, result: Mapping[str, Any]) -> None:
-        """Record the effect's observable result (PR URL, commit SHA); never transcripts."""
-        self._append_event(key, "completed", _UNRESOLVED, result=result, resolution="executed")
-        self._release_effect_lock(key)
+        """Record the effect's observable result (PR URL, commit SHA); never transcripts.
+
+        Only the instance whose ``begin`` returned ``execute`` may call this.
+        """
+        self._close_running(key, "completed", result=result, resolution="executed")
 
     def fail(
         self,
@@ -1140,11 +1191,27 @@ class EffectsJournal:
         outcome: Literal["not_performed", "unknown"],
         exit_code: int | None = None,
     ) -> None:
-        """``not_performed`` allows a retry; ``unknown`` leaves the effect unresolved."""
+        """``not_performed`` allows a retry; ``unknown`` leaves the effect unresolved.
+
+        Only the instance whose ``begin`` returned ``execute`` may call this.
+        """
         if outcome not in _OUTCOMES:
             raise EntryInvalid(f"outcome {outcome!r} is not one of {list(_OUTCOMES)}")
         error = {"code": code, "exit_code": exit_code}
-        self._append_event(key, "failed", _UNRESOLVED, outcome=outcome, error=error)
+        self._close_running(key, "failed", outcome=outcome, error=error)
+
+    def _close_running(self, key: str, event: str, **fields: Any) -> None:
+        """Append the outcome of the effect this instance is executing, then unlock (D4).
+
+        Without the lock the caller has no evidence about the running attempt:
+        another process may be executing it, or it was interrupted and only
+        ``resolve_interrupted`` may close it.
+        """
+        if self._held is None or self._held[1] != key:
+            raise IllegalTransition(
+                f"{event} is not legal for {key[:12]}: this journal instance is not executing it"
+            )
+        self._append_event(key, event, _UNRESOLVED, **fields)
         self._release_effect_lock(key)
 
     def cancel(self, key: str, *, reason_code: CancelReason) -> None:
@@ -1168,20 +1235,72 @@ class EffectsJournal:
         the journal unless ``keys`` or ``scope`` filter explicitly; an
         escalation moves the loop to a new transition, so the interrupted
         effect usually belongs to an older scope. ``probes`` are keyed by
-        effect kind. ``park`` is called once per newly quarantined effect,
+        effect kind. A merge anomaly that has no ``quarantined`` line yet is
+        given one here. ``park`` is called once per newly quarantined effect,
         after the ``quarantined`` line is durable; its failure is a warning.
         """
         wanted = set(keys) if keys is not None else None
         resolutions: list[Resolution] = []
         for rec in self._fold().records.values():
-            if rec.state not in _UNRESOLVED:
+            if rec.state not in _UNRESOLVED and not rec.anomaly_unrecorded:
                 continue
             if wanted is not None and rec.identity["key"] not in wanted:
                 continue
             if scope is not None and rec.freeze().scope != scope:
                 continue
-            resolutions.append(self._resolve_one(rec.identity["key"], probes or {}, park))
+            key = rec.identity["key"]
+            if rec.anomaly_unrecorded:
+                recorded = self._record_anomaly(key, park)
+                if recorded is not None:
+                    resolutions.append(recorded)
+            else:
+                resolutions.append(self._resolve_one(key, probes or {}, park))
         return resolutions
+
+    def _record_anomaly(self, key: str, park: ParkHook | None) -> Resolution | None:
+        """Make a merge anomaly's quarantine durable and park once; None when already done.
+
+        Needs only the append lock: the line states what the fold already says.
+        """
+
+        def decide(fold: _Fold) -> Mapping[str, Any] | None:
+            rec = fold.records.get(key)
+            if rec is None or not rec.anomaly_unrecorded:
+                return None
+            policy = rec.policy or ReplayPolicy.NEVER_REPLAY
+            return self._entry(
+                "quarantined",
+                rec.identity,
+                reason_code="merge_anomaly",
+                policy=policy.wire,
+                attempt=rec.attempts,
+            )
+
+        seen = len(self._op_warnings)
+        entry = self._write(decide)
+        if entry is None:
+            return None
+        policy = ReplayPolicy.from_wire(entry["policy"])
+        return self._quarantined(entry, policy, "merge_anomaly", seen, park)
+
+    def _quarantined(
+        self,
+        identity: Mapping[str, Any],
+        policy: ReplayPolicy,
+        reason: str,
+        seen: int,
+        park: ParkHook | None,
+    ) -> Resolution:
+        """Park after a durable ``quarantined`` line and report it (D9)."""
+        record = self._fold().records[identity["key"]].freeze()
+        escalation = _escalation(identity, policy, reason)
+        warnings = self._op_warnings[seen:]
+        if park is not None:
+            try:
+                park(escalation)
+            except Exception as exc:  # a hook failure never undoes the quarantine
+                warnings.append(f"park_hook_failed: {type(exc).__name__}: {exc}")
+        return Resolution("quarantined", record, escalation, tuple(warnings))
 
     def _resolve_one(
         self, key: str, probes: Mapping[str, Probe], park: ParkHook | None
@@ -1218,15 +1337,7 @@ class EffectsJournal:
             )
         finally:
             os.close(fd)
-        record = self._fold().records[key].freeze()
-        escalation = _escalation(rec.identity, policy, reason)
-        warnings: list[str] = list(self._op_warnings[seen:])
-        if park is not None:
-            try:
-                park(escalation)
-            except Exception as exc:  # a hook failure never undoes the quarantine
-                warnings.append(f"park_hook_failed: {type(exc).__name__}: {exc}")
-        return Resolution("quarantined", record, escalation, tuple(warnings))
+        return self._quarantined(rec.identity, policy, reason, seen, park)
 
     def release_quarantine(
         self,
@@ -1428,7 +1539,10 @@ def run_effect(
             return decision.result or MappingProxyType({})
         if decision.action == "blocked":
             assert decision.escalation is not None
-            raise EffectQuarantined(decision.escalation)
+            # Empty unless this is a merge anomaly that was not recorded yet.
+            recorded = journal.resolve_interrupted(keys=[decision.key], park=park)
+            warnings = recorded[0].warnings if recorded else ()
+            raise EffectQuarantined(decision.escalation, warnings)
         if decision.action == "in_flight":
             raise EffectInFlight(f"effect {decision.key[:12]} is held by a live process")
         if decision.action == "resolve_first":

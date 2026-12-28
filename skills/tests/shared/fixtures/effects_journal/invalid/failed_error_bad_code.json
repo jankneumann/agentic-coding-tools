@@ -12,5 +12,6 @@
   "outcome": "unknown",
   "error": {
     "code": "Timeout Error"
-  }
+  },
+  "attempt": 1
 }

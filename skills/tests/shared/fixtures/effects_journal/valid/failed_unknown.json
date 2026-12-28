@@ -13,5 +13,6 @@
   "error": {
     "code": "timeout_error",
     "exit_code": null
-  }
+  },
+  "attempt": 1
 }

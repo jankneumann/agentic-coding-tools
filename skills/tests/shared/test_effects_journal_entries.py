@@ -81,7 +81,7 @@ def test_builder_orders_identity_fields_first_and_validates_against_schema() -> 
 
 def test_result_stores_observable_identifiers_only() -> None:
     result = {"url": "https://github.com/example/repo/pull/12", "commit_sha": "a" * 40}
-    entry = ej._build_entry("completed", _identity(), AT, result=result, resolution="executed")
+    entry = ej._build_entry("completed", _identity(), AT, attempt=1, result=result, resolution="executed")
     line = ej._encode_entry(entry)
     assert json.loads(line)["result"] == result
     assert _schema_valid(json.loads(line))
@@ -97,25 +97,25 @@ def test_result_stores_observable_identifiers_only() -> None:
 )
 def test_multi_line_result_value_is_rejected(result: dict) -> None:
     with pytest.raises(ej.EntryInvalid):
-        ej._build_entry("completed", _identity(), AT, result=result, resolution="executed")
+        ej._build_entry("completed", _identity(), AT, attempt=1, result=result, resolution="executed")
 
 
 def test_result_shape_limits() -> None:
     with pytest.raises(ej.EntryInvalid):
         ej._build_entry(
-            "completed", _identity(), AT, result={f"k{i}": i for i in range(9)},
+            "completed", _identity(), AT, attempt=1, result={f"k{i}": i for i in range(9)},
             resolution="executed",
         )
     with pytest.raises(ej.EntryInvalid):
         ej._build_entry(
-            "completed", _identity(), AT, result={"note": "x" * 513}, resolution="executed"
+            "completed", _identity(), AT, attempt=1, result={"note": "x" * 513}, resolution="executed"
         )
     with pytest.raises(ej.EntryInvalid):
         ej._build_entry(
-            "completed", _identity(), AT, result={"ratio": 0.5}, resolution="executed"
+            "completed", _identity(), AT, attempt=1, result={"ratio": 0.5}, resolution="executed"
         )
     entry = ej._build_entry(
-        "completed", _identity(), AT,
+        "completed", _identity(), AT, attempt=1,
         result={f"k{i}": None for i in range(8)}, resolution="executed",
     )
     assert len(entry["result"]) == 8
@@ -133,14 +133,14 @@ def test_credential_bearing_target_is_rejected(target: str) -> None:
 def test_credential_bearing_result_value_is_rejected() -> None:
     with pytest.raises(ej.EntryInvalid):
         ej._build_entry(
-            "completed", _identity(), AT,
+            "completed", _identity(), AT, attempt=1,
             result={"url": "https://user:secret@host/"}, resolution="executed",
         )
 
 
 def test_plain_urls_and_email_like_values_are_accepted() -> None:
     entry = ej._build_entry(
-        "completed", _identity(target="https://github.com/org/repo"), AT,
+        "completed", _identity(target="https://github.com/org/repo"), AT, attempt=1,
         result={"author": "dev@example.com", "url": "https://host/path@v1"},
         resolution="executed",
     )
@@ -149,20 +149,20 @@ def test_plain_urls_and_email_like_values_are_accepted() -> None:
 
 def test_error_carries_code_and_exit_code_only() -> None:
     entry = ej._build_entry(
-        "failed", _identity(), AT, outcome="unknown",
+        "failed", _identity(), AT, attempt=1, outcome="unknown",
         error={"code": "timeout_error", "exit_code": None},
     )
     assert entry["error"] == {"code": "timeout_error", "exit_code": None}
     with pytest.raises(ej.EntryInvalid):
         ej._build_entry(
-            "failed", _identity(), AT, outcome="unknown",
+            "failed", _identity(), AT, attempt=1, outcome="unknown",
             error={"code": "timeout_error", "message": "stderr with a token"},
         )
 
 
 def test_oversized_entry_is_rejected() -> None:
     result = {f"k{i}": "x" * 512 for i in range(8)}
-    entry = ej._build_entry("completed", _identity(), AT, result=result, resolution="executed")
+    entry = ej._build_entry("completed", _identity(), AT, attempt=1, result=result, resolution="executed")
     with pytest.raises(ej.EntryInvalid, match="4096"):
         ej._encode_entry(entry)
 

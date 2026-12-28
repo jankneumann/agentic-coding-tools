@@ -48,7 +48,11 @@
       "description": "Informational UTC timestamp. Never part of identity or fold logic."
     },
     "policy": {"enum": ["replayable", "verify_then_skip", "never_replay"]},
-    "attempt": {"type": "integer", "minimum": 1},
+    "attempt": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "The attempt this line starts or closes, counted from 1. 0 appears only on a quarantined or operator line for an effect that has no started line."
+    },
     "result": {"$ref": "#/$defs/Result"},
     "resolution": {"enum": ["executed", "verified", "operator"]},
     "outcome": {"enum": ["not_performed", "unknown"]},
@@ -66,7 +70,7 @@
         "operator_cancelled"
       ]
     },
-    "decided_by": {"type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[^\\r\\n]*$"}
+    "decided_by": {"type": "string", "minLength": 1, "maxLength": 128, "pattern": "^(?!.*://[^/\\s@]*@)[^\\r\\n]*$"}
   },
   "allOf": [
     {
@@ -92,18 +96,18 @@
     {
       "if": {"properties": {"event": {"const": "completed"}}, "required": ["event"]},
       "then": {
-        "required": ["result", "resolution"],
+        "required": ["attempt", "result", "resolution"],
         "properties": {
-          "policy": false, "attempt": false, "outcome": false, "error": false, "reason_code": false
+          "policy": false, "outcome": false, "error": false, "reason_code": false
         }
       }
     },
     {
       "if": {"properties": {"event": {"const": "failed"}}, "required": ["event"]},
       "then": {
-        "required": ["outcome", "error"],
+        "required": ["attempt", "outcome", "error"],
         "properties": {
-          "policy": false, "attempt": false, "result": false, "reason_code": false
+          "policy": false, "result": false, "reason_code": false
         }
       }
     },
@@ -121,9 +125,9 @@
     {
       "if": {"properties": {"event": {"const": "quarantined"}}, "required": ["event"]},
       "then": {
-        "required": ["reason_code", "policy"],
+        "required": ["attempt", "reason_code", "policy"],
         "properties": {
-          "attempt": false, "result": false, "resolution": false,
+          "result": false, "resolution": false,
           "outcome": false, "error": false, "decided_by": false,
           "reason_code": {
             "enum": [
@@ -148,6 +152,15 @@
         "if": {"required": ["resolution"]},
         "then": {"properties": {"resolution": {"const": "operator"}, "outcome": {"const": "not_performed"}}}
       }
+    },
+    {
+      "if": {
+        "anyOf": [
+          {"properties": {"event": {"const": "quarantined"}}, "required": ["event"]},
+          {"properties": {"resolution": {"const": "operator"}}, "required": ["resolution"]}
+        ]
+      },
+      "else": {"properties": {"attempt": {"minimum": 1}}}
     }
   ],
   "$defs": {

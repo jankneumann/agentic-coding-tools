@@ -14,5 +14,6 @@
     "url": "https://github.com/example/repo/pull/12",
     "number": 12
   },
-  "policy": "replayable"
+  "policy": "replayable",
+  "attempt": 1
 }

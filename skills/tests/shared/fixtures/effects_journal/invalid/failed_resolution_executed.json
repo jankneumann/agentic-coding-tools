@@ -14,5 +14,6 @@
     "code": "auth_rejected",
     "exit_code": 128
   },
-  "resolution": "executed"
+  "resolution": "executed",
+  "attempt": 1
 }

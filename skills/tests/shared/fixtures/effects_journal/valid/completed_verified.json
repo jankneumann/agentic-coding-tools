@@ -14,5 +14,6 @@
     "url": "https://github.com/example/repo/pull/12",
     "draft": false,
     "merged_at": null
-  }
+  },
+  "attempt": 1
 }

@@ -34,8 +34,10 @@ def _started(identity: dict | None = None, attempt: int = 1) -> bytes:
     return _line("started", identity, policy="verify_then_skip", attempt=attempt)
 
 
-def _completed(identity: dict | None = None, **result: object) -> bytes:
-    return _line("completed", identity, result=result or {"url": "u"}, resolution="executed")
+def _completed(identity: dict | None = None, attempt: int = 1, **result: object) -> bytes:
+    return _line(
+        "completed", identity, attempt=attempt, result=result or {"url": "u"}, resolution="executed"
+    )
 
 
 def _journal(tmp_path: Path, name: str = "effects.jsonl") -> ej.EffectsJournal:
@@ -105,7 +107,7 @@ def test_earlier_lines_are_never_modified(tmp_path: Path) -> None:
         _started(_identity("a")),
         _started(_identity("b")),
         _completed(_identity("a")),
-        _line("failed", _identity("b"), outcome="unknown", error={"code": "boom"}),
+        _line("failed", _identity("b"), attempt=1, outcome="unknown", error={"code": "boom"}),
     ]
     for line in lines:
         before = journal.path.read_bytes() if journal.path.exists() else b""
@@ -122,9 +124,9 @@ def test_fold_derives_state_attempts_policy_and_result(tmp_path: Path) -> None:
     journal = _journal(tmp_path)
     ident = _identity()
     _append(journal, _started(ident))
-    _append(journal, _line("failed", ident, outcome="not_performed", error={"code": "rejected"}))
+    _append(journal, _line("failed", ident, attempt=1, outcome="not_performed", error={"code": "rejected"}))
     _append(journal, _started(ident, attempt=2))
-    _append(journal, _completed(ident, url="https://example/pull/1", number=1))
+    _append(journal, _completed(ident, attempt=2, url="https://example/pull/1", number=1))
 
     record = journal.lookup(ident["key"])
     assert record is not None
@@ -141,7 +143,7 @@ def test_unknown_failure_is_indeterminate_and_unresolved(tmp_path: Path) -> None
     journal = _journal(tmp_path)
     ident = _identity()
     _append(journal, _started(ident))
-    _append(journal, _line("failed", ident, outcome="unknown", error={"code": "timeout_error"}))
+    _append(journal, _line("failed", ident, attempt=1, outcome="unknown", error={"code": "timeout_error"}))
     assert journal.lookup(ident["key"]).state == "indeterminate"
     assert [r.key for r in journal.unresolved()] == [ident["key"]]
 
@@ -167,7 +169,7 @@ def test_duplicate_identical_line_is_ignored(tmp_path: Path) -> None:
 def test_completed_absorbs_a_later_conflicting_event(tmp_path: Path) -> None:
     journal = _journal(tmp_path)
     ident = _identity()
-    failed = _line("failed", ident, outcome="not_performed", error={"code": "rejected"})
+    failed = _line("failed", ident, attempt=1, outcome="not_performed", error={"code": "rejected"})
     journal.path.write_bytes(_started(ident) + _completed(ident) + failed)
     assert journal.lookup(ident["key"]).state == "completed"
     assert any(w.startswith("merge_anomaly") for w in journal.warnings())
@@ -278,7 +280,7 @@ def test_full_journal_fails_closed(tmp_path: Path) -> None:
 
 def test_journal_below_the_limit_accepts_one_more_line(tmp_path: Path) -> None:
     journal = _journal(tmp_path)
-    journal.path.write_bytes(_bulk_lines(ej.MAX_JOURNAL_LINES - 2))
+    journal.path.write_bytes(_bulk_lines(ej.MAX_JOURNAL_LINES - 4))
     _append(journal, _started(_identity("last")))
     assert journal.lookup(_identity("last")["key"]).state == "started"
 

@@ -10,8 +10,9 @@ those of any other host escalation. This module never writes
 ``loop-state.json`` itself.
 
 The journal calls the hook only after the ``quarantined`` line is durable. A
-non-zero exit raises, and the journal turns that into a ``park_hook_failed``
-warning without touching the quarantine.
+non-zero exit raises, and so does a run that was already DONE and therefore was
+not parked. The journal turns either into a ``park_hook_failed`` warning without
+touching the quarantine.
 
 Autopilot depends on ``shared``; ``shared.effects_journal`` never imports
 autopilot.
@@ -31,6 +32,7 @@ if TYPE_CHECKING:
 _RUNNER = Path(__file__).resolve().parent / "runner.py"
 _TIMEOUT_SECONDS = 120
 _DETAIL_CHARS = 200
+_NOT_PARKED = "not_parked: "
 
 
 def park_on_quarantine(change_id: str) -> Callable[[Escalation], None]:
@@ -38,7 +40,8 @@ def park_on_quarantine(change_id: str) -> Callable[[Escalation], None]:
 
     The command runs in the current working directory, which is where
     ``runner.py`` resolves ``openspec/changes/<change_id>/loop-state.json``.
-    Raises ``RuntimeError`` when the command exits non-zero.
+    Raises ``RuntimeError`` when the command exits non-zero, or exits 0 without
+    parking the run because the run is already DONE.
     """
 
     def park(escalation: Escalation) -> None:
@@ -61,5 +64,8 @@ def park_on_quarantine(change_id: str) -> Callable[[Escalation], None]:
             lines = proc.stderr.strip().splitlines()
             detail = lines[-1][:_DETAIL_CHARS] if lines else "no output"
             raise RuntimeError(f"runner.py escalate exited {proc.returncode}: {detail}")
+        if proc.stdout.startswith(_NOT_PARKED):
+            detail = proc.stdout.splitlines()[0][len(_NOT_PARKED) :]
+            raise RuntimeError(f"runner.py escalate parked nothing: {detail}")
 
     return park

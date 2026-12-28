@@ -13,5 +13,6 @@
   "result": {
     "url": "https://github.com/example/repo/pull/12",
     "number": 12
-  }
+  },
+  "attempt": 1
 }

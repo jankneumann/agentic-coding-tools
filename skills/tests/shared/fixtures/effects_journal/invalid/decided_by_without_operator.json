@@ -14,5 +14,6 @@
     "url": "https://github.com/example/repo/pull/12",
     "number": 12
   },
-  "decided_by": "jan"
+  "decided_by": "jan",
+  "attempt": 1
 }

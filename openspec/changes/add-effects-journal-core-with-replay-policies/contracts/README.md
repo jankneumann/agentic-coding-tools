@@ -19,9 +19,12 @@ module validates with the standard library and nothing reads the schema at runti
 
 - `key` equals the key recomputed from the line's identity fields (`JournalCorrupt` otherwise).
 - A serialized line is at most 4096 bytes including the newline; a journal holds at most
-  2000 lines (`JournalFull`).
+  2000 lines (`JournalFull`). Opening lines also need room for the lines that close every
+  open effect (design D10).
 - Event order per key follows the transition table in design D1.
 - `attempt` on a `started` line is one more than the number of earlier `started` lines for the key.
+- `attempt` on a `completed`, `failed` or `quarantined` line equals that number; the schema
+  requires the field but cannot compare it.
 
 ### Closed value sets
 

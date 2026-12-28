@@ -161,3 +161,25 @@ def test_hook_matches_the_contract() -> None:
     params = list(inspect.signature(effects_park.park_on_quarantine).parameters)
     assert params == ["change_id"]
     assert callable(effects_park.park_on_quarantine(CHANGE_ID))
+
+
+def test_a_finished_run_is_reported_as_not_parked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # runner.py escalate exits 0 for a DONE run without parking it.
+    state_path = _seed_state(tmp_path, CHANGE_ID)
+    state = json.loads(state_path.read_text())
+    state["current_phase"] = "DONE"
+    state_path.write_text(json.dumps(state))
+    monkeypatch.chdir(tmp_path)
+    journal = ej.EffectsJournal.for_change(state_path.parent, lock_dir=tmp_path / "locks")
+    key = _interrupted_deploy(journal, ej.EffectScope(CHANGE_ID, "SUBMIT_PR", 4))
+
+    [resolution] = journal.resolve_interrupted(
+        keys=[key], park=effects_park.park_on_quarantine(CHANGE_ID)
+    )
+
+    assert resolution.action == "quarantined"
+    [warning] = resolution.warnings
+    assert warning.startswith("park_hook_failed: ") and "DONE" in warning
+    assert json.loads(state_path.read_text())["current_phase"] == "DONE"

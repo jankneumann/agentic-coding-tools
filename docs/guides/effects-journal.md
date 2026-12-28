@@ -18,7 +18,8 @@ and does not depend on the coordinator.
   every line with hand-written checks that mirror the schema; a test corpus keeps the two in
   agreement.
 - Bounds: at most 4096 bytes per line and 2000 lines per journal. A full journal refuses
-  writes (`JournalFull`); it is never compacted.
+  writes (`JournalFull`); it is never compacted. A new effect is refused slightly before the
+  limit, while there is still room to record the outcome of every effect already open.
 - Lock files are never tracked. They live under the worktree's own git directory
   (`<git-dir>/effects-journal/`), or the system temp directory outside a git checkout.
 
@@ -45,6 +46,9 @@ nothing is rewritten in place.
 | `completed` | `complete`, a verified probe, an operator release | terminal |
 
 The `started` line is fsynced before the effect runs, and `completed` or `failed` after it.
+Only the journal instance that began the effect, and so holds its lock, may record that
+outcome. Each `completed`, `failed` or `quarantined` line names the attempt it closes, so a
+line merged in from an older attempt never decides a newer one.
 
 ## API
 
@@ -148,7 +152,8 @@ returns an extended registry.
 - The file merges with `merge=union` (see `.gitattributes`). After a merge, identical
   duplicate lines are ignored, `completed` stays `completed` (later conflicting events give a
   `merge_anomaly` warning), and any other illegal sequence quarantines the effect with reason
-  `merge_anomaly`.
+  `merge_anomaly`. The next `run_effect` or `resolve_interrupted` records that quarantine in
+  the journal and calls the park hook once.
 
 ## When an effect is quarantined
 
@@ -165,7 +170,9 @@ Reason codes: `never_replay_interrupted`, `probe_unknown`, `probe_missing`,
 In autopilot, `skills/autopilot/scripts/effects_park.py` provides
 `park_on_quarantine(change_id)`. Its hook runs `runner.py escalate` with the escalation text
 as the reason, so the run parks in ESCALATE through the same path as any other host
-escalation. Standalone skills pass no hook and stop on `EffectQuarantined`.
+escalation. A run that is already DONE cannot be parked; the hook then reports
+`park_hook_failed` as a warning on `EffectQuarantined`. Standalone skills pass no hook and
+stop on `EffectQuarantined`.
 
 Operator procedure:
 

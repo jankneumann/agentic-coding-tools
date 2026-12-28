@@ -13,5 +13,6 @@
   "error": {
     "code": "timeout_error",
     "message": "token abc leaked"
-  }
+  },
+  "attempt": 1
 }

@@ -9,5 +9,6 @@
   "target": "openspec/demo-change",
   "operation_digest": "sha256:b3b2944f400b569ca063d6b4e91dc80b6e05894309dbc858bfdebeb88d0afa53",
   "at": "2026-12-10T12:00:00Z",
-  "outcome": "unknown"
+  "outcome": "unknown",
+  "attempt": 1
 }

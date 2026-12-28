@@ -67,6 +67,10 @@ Derived states and legal transitions:
 | `quarantined` | `resolve_interrupted`, fold anomaly | `completed` or `failed`, only via `release_quarantine` |
 | `completed` | `complete`, verified probe, operator release | terminal, absorbing |
 
+`completed`, `failed` and `quarantined` lines carry the `attempt` they close, and are legal
+only when it equals the key's current attempt (D8). It is 0 only when a merge anomaly left a
+key with no `started` line, on the `quarantined` line and its operator release.
+
 Every line carries the full identity tuple and the key. The fold recomputes the key from the
 identity fields and raises `JournalCorrupt` on mismatch, which detects hand edits.
 
@@ -127,6 +131,10 @@ journal's real path. A second short lock serializes appends.
   proven dead. It is also resolved by policy, which is safe in every case: `replayable` is
   safe to run twice by definition, `verify_then_skip` probes first, `never_replay`
   quarantines.
+
+Only the journal instance that holds the lock for a key may `complete` or `fail` it. Any
+other caller has no evidence about the running attempt and gets `IllegalTransition`; an
+interrupted effect is closed by `resolve_interrupted` alone.
 
 The effect lock is journal-wide, so effects of one change in one worktree run one at a
 time. Effects are pushes, PR calls and deploys, which are sequential by nature; parallel
@@ -202,7 +210,9 @@ line-oriented and append-only, which is the case union merge is correct for. Aft
 merge a key's events may interleave if both branches touched it. Fold rules: identical
 duplicate lines are ignored; `completed` is absorbing (later conflicting events produce a
 `merge_anomaly` warning); any other illegal sequence resolves the key to `quarantined` with
-reason `merge_anomaly`. `ri-03` declares the file's fork policy; this change only makes it
+reason `merge_anomaly`. A closing line whose `attempt` is not the current one is such a
+sequence: without the attempt number, a late `failed(not_performed)` for attempt 1 merged in
+after `started` attempt 2 would close attempt 2 and allow a third execution. `ri-03` declares the file's fork policy; this change only makes it
 mergeable.
 
 ### D9: Quarantine is recorded in the journal first; parking uses the existing escalate path
@@ -210,6 +220,10 @@ mergeable.
 Order on quarantine: (1) append `quarantined` and `fsync`; (2) call the optional `park`
 hook with the `Escalation`; (3) raise `EffectQuarantined`. A hook failure is a warning and
 never undoes step 1.
+
+A merge anomaly is first seen by the fold, which writes nothing. The next
+`resolve_interrupted` or `run_effect` appends one `quarantined` line for it and then follows
+the same order, so it also parks exactly once.
 
 `Escalation` has `name = "effect_quarantined"`, `effect_kind`, `target`, `key`,
 `policy`, `reason_code` and a rendered `text`:
@@ -220,7 +234,9 @@ Reason codes are a closed set: `never_replay_interrupted`, `probe_unknown`,
 `skills/autopilot/scripts/effects_park.py` provides `park_on_quarantine(change_id)`, which
 returns a hook that invokes the existing `runner.py escalate --change-id --reason <text>`
 command path. That path is already the sole writer for a host-side park
-(`_cmd_escalate` -> `enter_escalate`). No new `park.kind` is added, so
+(`_cmd_escalate` -> `enter_escalate`). A run that is already DONE cannot be parked: the
+command says so on stdout and still exits 0, and the hook raises on that line so the caller
+sees a `park_hook_failed` warning instead of silence. No new `park.kind` is added, so
 `dispatch-result.schema.json`, `gate_router.ANSWER_PATHS` and the supervisor schemas are
 untouched. The shared module does not import autopilot; the dependency points from autopilot
 to shared.
@@ -236,6 +252,11 @@ appends `completed` (resolution `operator`), `not_performed` appends `failed`
 ### D10: Bounds and content rules
 
 - Line <= 4096 bytes; journal <= 2000 lines (`JournalFull`, fail closed, no compaction).
+- `requested` and `started` lines are refused unless the journal also has room for every line
+  the open effects may still need (`started`: 3, for `failed(unknown)`, `quarantined` and the
+  release). Closing lines use that room, so an effect that was allowed to run can always have
+  its outcome recorded. A union merge can still exceed the limit; that journal refuses all
+  appends.
 - `target`: single line, <= 256 chars. `result`: flat, <= 8 entries, keys
   `^[a-z][a-z0-9_]{0,31}$`, values single-line str <= 512, int, bool or null.
 - `error`: `{code, exit_code}` only. No free-text message, so stderr (which can contain
