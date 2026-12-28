@@ -5,6 +5,28 @@
 
 ---
 
+## 2026-12-28 — harden-expedite-report-probing
+
+### Phase: Plan
+
+**Follow symlinks that end at a regular file; dangling or looping links are unreadable** — Keeps worktree symlink setups working while making a broken link present, so --accept-missing-validation cannot mask it.
+
+- Status: `active`
+- Source: [openspec/changes/harden-expedite-report-probing/session-log.md](/openspec/changes/harden-expedite-report-probing/session-log.md) (D3)
+
+---
+
+## 2026-12-28 — harden-expedite-report-probing
+
+### Phase: Plan
+
+**Widen the skip AST guard and add a cross-skill behavioural matrix** — The visitor catches positional, constant, ** mapping, attribute, setattr, async and module-level skip forms; the matrix tests the property itself (principle: test-behaviour-not-wiring).
+
+- Status: `active`
+- Source: [openspec/changes/harden-expedite-report-probing/session-log.md](/openspec/changes/harden-expedite-report-probing/session-log.md) (D4)
+
+---
+
 ## 2026-10-15 — 2026-11-28-make-expedite-fail-closed-on-missing-validation
 
 ### Phase: Plan

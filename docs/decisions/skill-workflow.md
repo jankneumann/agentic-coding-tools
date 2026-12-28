@@ -5,6 +5,17 @@
 
 ---
 
+## 2026-12-28 — harden-expedite-report-probing
+
+### Phase: Plan
+
+**Include rework_report and the autopilot goal gate in scope** — Both share the exists-then-open pattern and the FIFO hang; leaving one out would leave a reader that still blocks.
+
+- Status: `active`
+- Source: [openspec/changes/harden-expedite-report-probing/session-log.md](/openspec/changes/harden-expedite-report-probing/session-log.md) (D5)
+
+---
+
 ## 2026-12-14 — apply-arena-discipline-to-prototype-feature
 
 ### Phase: Plan

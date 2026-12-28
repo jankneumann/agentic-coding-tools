@@ -1,0 +1,75 @@
+{
+  "schema_version": 1,
+  "written_at": "2026-12-28T17:56:58.181921+00:00",
+  "coordinator_error": {
+    "error_type": "rpc_failed",
+    "message": "non-dict response: NoneType",
+    "http_status": null
+  },
+  "payload": {
+    "agent_name": "claude_code",
+    "session_id": null,
+    "summary": "Planned the follow-up to #702's codex and grok findings: one descriptor-based report reader shared by expedite, gate_logic, rework_report and the autopilot goal gate, so a dangling link or non-regular file is unreadable (never missing), a FIFO cannot hang a reader, and each report is read once.",
+    "completed_work": [],
+    "in_progress": [],
+    "decisions": [
+      {
+        "title": "Shared descriptor-based reader (report_io.read_report)",
+        "rationale": "Deciding regular-file status with fstat on the open descriptor is the only option that closes the check-then-open TOCTOU; O_NONBLOCK makes a FIFO unable to block by construction.",
+        "capability": "validate-feature",
+        "supersedes": null
+      },
+      {
+        "title": "New 'unreadable' phase status in gate_logic",
+        "rationale": "Every existing caller already blocks on anything other than pass, so the new status fails closed without new branches, and keeps missing vs unreadable distinct for expedite's override rule.",
+        "capability": "validate-feature",
+        "supersedes": null
+      },
+      {
+        "title": "Follow symlinks that end at a regular file; dangling or looping links are unreadable",
+        "rationale": "Keeps worktree symlink setups working while making a broken link present, so --accept-missing-validation cannot mask it.",
+        "capability": "expedite",
+        "supersedes": null
+      },
+      {
+        "title": "Widen the skip AST guard and add a cross-skill behavioural matrix",
+        "rationale": "The visitor catches positional, constant, ** mapping, attribute, setattr, async and module-level skip forms; the matrix tests the property itself (principle: test-behaviour-not-wiring).",
+        "capability": "expedite",
+        "supersedes": null
+      },
+      {
+        "title": "Include rework_report and the autopilot goal gate in scope",
+        "rationale": "Both share the exists-then-open pattern and the FIFO hang; leaving one out would leave a reader that still blocks.",
+        "capability": "skill-workflow",
+        "supersedes": null
+      }
+    ],
+    "next_steps": [
+      "Gate 2 approval",
+      "Seed coordinator tasks",
+      "Implement after #801 merges, before Change C (version-merge-evidence-records)"
+    ],
+    "relevant_files": [
+      {
+        "path": "skills/validate-feature/scripts/gate_logic.py",
+        "description": "check_phase_status and pre_merge_gate"
+      },
+      {
+        "path": "skills/expedite/scripts/expedite.py",
+        "description": "report probing and override"
+      },
+      {
+        "path": "skills/validate-feature/scripts/rework_report.py",
+        "description": "load_rework_report"
+      },
+      {
+        "path": "skills/autopilot/scripts/goal_gate.py",
+        "description": "goal gate report read"
+      },
+      {
+        "path": "skills/expedite/scripts/tests/test_skill_md_drift.py",
+        "description": "skip AST guard"
+      }
+    ]
+  }
+}

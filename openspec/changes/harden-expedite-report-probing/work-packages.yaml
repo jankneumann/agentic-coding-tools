@@ -1,0 +1,126 @@
+schema_version: 1
+
+feature:
+  id: harden-expedite-report-probing
+  title: "Harden expedite report probing"
+  plan_revision: 1
+  created_by: claude_code
+  created_at: "2026-12-28T00:00:00Z"
+  deployable: false
+
+contracts:
+  revision: 1
+  openapi:
+    primary: "openspec/changes/harden-expedite-report-probing/contracts/README.md"
+    files:
+      - "openspec/changes/harden-expedite-report-probing/contracts/README.md"
+
+defaults:
+  priority: 5
+  lock_ttl_minutes: 120
+  timeout_minutes: 90
+  retry_budget: 1
+  verification_tier_required: B
+  min_trust_level: 2
+
+packages:
+  - package_id: wp-main
+    title: "Shared report reader and its four call sites"
+    task_type: implement
+    role: implementer
+    description: >-
+      Tasks 0.1-5.1, sequential tier. One package: every call site depends on
+      report_io.py (D1), and expedite (D5) and the goal gate (D6) also depend on
+      gate_logic's single-read path (D3), so a split would only serialise.
+    priority: 1
+    depends_on: []
+    timeout_minutes: 150
+    retry_budget: 1
+    min_trust_level: 2
+    locks:
+      files:
+        - "skills/validate-feature/scripts/report_io.py"
+        - "skills/validate-feature/scripts/gate_logic.py"
+        - "skills/validate-feature/scripts/rework_report.py"
+        - "skills/expedite/scripts/expedite.py"
+        - "skills/expedite/SKILL.md"
+        - "skills/autopilot/scripts/goal_gate.py"
+      keys:
+        - "feature:harden-expedite-report-probing:main"
+      ttl_minutes: 120
+      reason: "Owns every read of validation and rework reports"
+    scope:
+      write_allow:
+        - "skills/validate-feature/scripts/report_io.py"
+        - "skills/validate-feature/scripts/gate_logic.py"
+        - "skills/validate-feature/scripts/rework_report.py"
+        - "skills/validate-feature/scripts/tests/**"
+        - "skills/expedite/scripts/expedite.py"
+        - "skills/expedite/scripts/tests/**"
+        - "skills/expedite/SKILL.md"
+        - "skills/autopilot/scripts/goal_gate.py"
+        - "skills/tests/autopilot/test_goal_gate.py"
+        - "skills/tests/validate-feature/**"
+        - "openspec/changes/harden-expedite-report-probing/**"
+      read_allow:
+        - "skills/validate-feature/**"
+        - "skills/expedite/**"
+        - "skills/autopilot/**"
+        - "skills/merge-pull-requests/scripts/merge_pr.py"
+        - "skills/tests/ci_coverage/**"
+        - "openspec/specs/expedite/spec.md"
+        - "openspec/specs/skill-workflow/spec.md"
+        - "docs/principles/test-behaviour-not-wiring.md"
+      deny:
+        - "skills/validate-feature/SKILL.md"
+        - "skills/autopilot/SKILL.md"
+    context_impact:
+      surfaces:
+        - "semantic_code"
+    worktree:
+      name: wp-main
+      mode: shared
+    verification:
+      tier_required: B
+      steps:
+        - name: "Validate-feature script tests"
+          kind: command
+          command: "skills/.venv/bin/python -m pytest skills/validate-feature/scripts/tests -q"
+          evidence:
+            artifacts: []
+            result_keys: ["validate_feature_tests"]
+        - name: "Expedite tests"
+          kind: command
+          command: "skills/.venv/bin/python -m pytest skills/expedite/scripts/tests -q"
+          evidence:
+            artifacts: []
+            result_keys: ["expedite_tests"]
+        - name: "Autopilot tests"
+          kind: command
+          command: "skills/.venv/bin/python -m pytest skills/tests/autopilot -q"
+          evidence:
+            artifacts: []
+            result_keys: ["autopilot_tests"]
+        - name: "Cross-skill matrix and CI coverage"
+          kind: command
+          command: "skills/.venv/bin/python -m pytest skills/tests/validate-feature skills/tests/ci_coverage -q"
+          evidence:
+            artifacts: []
+            result_keys: ["matrix_tests"]
+        - name: "Runtime mirrors in sync"
+          kind: command
+          command: "bash skills/install.sh --check"
+          evidence:
+            artifacts: []
+            result_keys: ["mirrors_in_sync"]
+        - name: "Strict OpenSpec validation"
+          kind: command
+          command: "openspec validate harden-expedite-report-probing --strict"
+          evidence:
+            artifacts: []
+            result_keys: ["openspec_strict"]
+    outputs:
+      result_keys: ["validate_feature_tests", "expedite_tests", "autopilot_tests", "matrix_tests", "mirrors_in_sync", "openspec_strict"]
+    metadata:
+      loc_estimate: 450
+      package_kind: algorithm
