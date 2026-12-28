@@ -47,30 +47,35 @@ The coordinator is the authoritative source of phase mappings. Skills are
 pure clients of the resolution endpoint via the `coordination_bridge`
 helper.
 
-## The 13-Phase Default Mapping
+## The Default Phase Mapping
 
-Defined in `agent-coordinator/archetypes.yaml` under `phase_mapping`:
+Defined in `agent-coordinator/archetypes.yaml` under `phase_mapping`.
+Concrete Claude-family models below are **resolved** from `model_aliases`
+at load time — edit the YAML, not this table.
 
-| Phase | Archetype | Default model | Signals consulted |
+| Phase | Archetype | Tier (→ Claude model) | Signals consulted |
 |---|---|---|---|
-| `INIT` | `runner` | haiku | (none) |
-| `PLAN` | `architect` | opus | `capabilities_touched` |
-| `PLAN_ITERATE` | `architect` | opus | `capabilities_touched`, `iteration_count` |
-| `PLAN_REVIEW` | `reviewer` | opus | `proposal_loc`, `capabilities_touched` |
-| `PLAN_FIX` | `architect` | opus | `findings_severity`, `findings_count` |
-| `IMPLEMENT` | `implementer` | sonnet (→ opus on escalation) | `loc_estimate`, `write_allow`, `dependencies`, `complexity` |
-| `IMPL_ITERATE` | `implementer` | sonnet | `iteration_count`, `write_allow` |
-| `IMPL_REVIEW` | `reviewer` | opus | `files_changed`, `lines_changed` |
-| `IMPL_FIX` | `implementer` | sonnet | `findings_severity`, `findings_count` |
-| `VALIDATE` | `analyst` | sonnet | `test_count`, `suite_duration` |
-| `VAL_REVIEW` | `reviewer` | opus | `findings_severity` |
-| `VAL_FIX` | `implementer` | sonnet | `findings_severity` |
-| `SUBMIT_PR` | `runner` | haiku | (none) |
+| `PLAN` | `architect` | `frontier → claude-opus-5-5 @ high` | `capabilities_touched` |
+| `PLAN_ITERATE` | `architect` | `frontier → claude-opus-5-5 @ high` | `capabilities_touched`, `iteration_count` |
+| `PLAN_REVIEW` | `reviewer` | `premium → claude-opus-5-5 @ high` | `proposal_loc`, `capabilities_touched` |
+| `PLAN_FIX` | `architect` | `frontier → claude-opus-5-5 @ high` | `findings_severity`, `findings_count` |
+| `IMPLEMENT` | `implementer` | `standard → claude-sonnet-5-5 @ medium` | `loc_estimate`, `write_allow`, `dependencies`, `complexity` |
+| `IMPL_ITERATE` | `implementer` | `standard → claude-sonnet-5-5 @ medium` | `iteration_count`, `write_allow` |
+| `IMPL_REVIEW` | `reviewer` | `premium → claude-opus-5-5 @ high` | `files_changed`, `lines_changed` |
+| `IMPL_FIX` | `implementer` | `standard → claude-sonnet-5-5 @ medium` | `findings_severity`, `findings_count` |
+| `VALIDATE` | `validator` | `standard → claude-sonnet-5-5 @ medium` | `test_count`, `suite_duration` |
+| `VAL_REVIEW` | `reviewer` | `premium → claude-opus-5-5 @ high` | `findings_severity` |
+| `VAL_FIX` | `implementer` | `standard → claude-sonnet-5-5 @ medium` | `findings_severity` |
+| `INIT` | `runner` | `economy → claude-haiku-5-5 @ low` | (none) |
+| `GATEKEEPER` | `gatekeeper` | `premium → claude-opus-5-5 @ high` | `gate_signals` |
+| `SUBMIT_PR` | `runner` | `economy → claude-haiku-5-5 @ low` | (none) |
 
-**Tuning the mapping**: Edit `agent-coordinator/archetypes.yaml` and
-restart the coordinator. No code changes required. The schema is validated
-on load (`schema_version: 2`); a `phase_mapping` entry referencing an
-undefined archetype raises `ValueError` at coordinator startup.
+**Tuning**: Edit `agent-coordinator/archetypes.yaml`. The coordinator
+re-reads the file when its mtime or size changes. The next
+`resolve_for_phase` call uses the new map. A save that does not validate
+stays off the air: the process keeps serving the last good config and logs
+the error. No restart is required.
+
 
 ## The `local` Provider
 

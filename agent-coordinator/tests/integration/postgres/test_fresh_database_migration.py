@@ -26,6 +26,7 @@ role permitted to CREATE DATABASE; skipped otherwise.
 from __future__ import annotations
 
 import asyncio
+import json
 import uuid
 
 import asyncpg
@@ -55,6 +56,8 @@ REQUIRED_TABLES = [
     "audit_log",
     "file_locks",
     "work_queue",
+    "vendor_probe_state",
+    "vendor_rate_limits",
 ]
 
 REQUIRED_FUNCTIONS = [
@@ -63,6 +66,12 @@ REQUIRED_FUNCTIONS = [
     "coordinator_notify",
     "get_agent_profile",
     "is_domain_allowed",
+    "upsert_vendor_probe_state",
+    "persist_vendor_probe_state",
+    "record_vendor_rate_limit",
+    "compact_vendor_rate_limits",
+    "mutate_issue_if_unowned",
+    "close_issues_if_unowned",
 ]
 
 
@@ -146,6 +155,234 @@ async def migrated_database():
             pass
 
 
+@pytest.fixture
+async def pre039_upgrade_database(tmp_path):
+    """A 038-era database upgraded through 039 with ambiguous labelled rows."""
+    if not _postgres_available:
+        pytest.skip("PostgreSQL not running (start with: docker-compose up -d)")
+
+    name = f"migtest_{uuid.uuid4().hex[:12]}"
+    try:
+        admin = await asyncio.wait_for(_connect(POSTGRES_DSN), timeout=ADMIN_TIMEOUT)
+    except (TimeoutError, OSError) as exc:
+        pytest.skip(f"could not reach PostgreSQL to create a test database: {exc}")
+
+    try:
+        await admin.execute(f'CREATE DATABASE "{name}"')
+    except asyncpg.InsufficientPrivilegeError:
+        pytest.skip("role may not CREATE DATABASE")
+    finally:
+        await admin.close()
+
+    dsn = _admin_dsn_for(name)
+    pre039_dir = tmp_path / "pre039"
+    post039_dir = tmp_path / "post039"
+    pre039_dir.mkdir()
+    post039_dir.mkdir()
+    for sequence, filename, path in discover_migrations():
+        if sequence < 39:
+            (pre039_dir / filename).symlink_to(path)
+        elif sequence == 39:
+            (post039_dir / filename).symlink_to(path)
+
+    try:
+        await asyncio.wait_for(
+            run_migrations(dsn, migrations_dir=pre039_dir), timeout=MIGRATE_TIMEOUT
+        )
+        conn = await _connect(dsn)
+        try:
+            legitimate_raw = await conn.fetchval(
+                "SELECT submit_task('issue', 'Autopilot phase INIT', $1::jsonb, "
+                "1, NULL::uuid[], NULL::timestamptz, NULL::jsonb, $2::text[])",
+                json.dumps(
+                    {
+                        "change_id": "upgrade-legitimate",
+                        "phase": "INIT",
+                        "transition_sequence": 0,
+                    }
+                ),
+                ["change:upgrade-legitimate", "projection:autopilot-phase"],
+            )
+            legitimate = json.loads(legitimate_raw)
+            assert legitimate["success"] is True
+            assert legitimate["created"] is True
+            legitimate_id = uuid.UUID(legitimate["task_id"])
+            spoof_id = await conn.fetchval(
+                "INSERT INTO work_queue "
+                "(task_type, description, input_data, priority, labels) "
+                "VALUES ('issue', 'ordinary spoof', $1::jsonb, 5, $2::text[]) "
+                "RETURNING id",
+                json.dumps(
+                    {
+                        "change_id": "upgrade-spoof",
+                        "phase": "PLAN",
+                        "transition_sequence": 7,
+                    }
+                ),
+                ["change:upgrade-spoof", "projection:autopilot-phase"],
+            )
+        finally:
+            await conn.close()
+
+        await asyncio.wait_for(
+            run_migrations(dsn, migrations_dir=post039_dir), timeout=MIGRATE_TIMEOUT
+        )
+        yield dsn, legitimate_id, spoof_id
+    finally:
+        try:
+            admin = await asyncio.wait_for(_connect(POSTGRES_DSN), timeout=ADMIN_TIMEOUT)
+            try:
+                await admin.execute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
+            finally:
+                await admin.close()
+        except Exception:
+            pass
+
+
+async def test_039_upgrade_fails_closed_until_owner_registers_verified_row(
+    pre039_upgrade_database,
+) -> None:
+    dsn, legitimate_id, spoof_id = pre039_upgrade_database
+    labels = ["change:upgrade-legitimate", "projection:autopilot-phase"]
+    conn = await _connect(dsn)
+    try:
+        ownership = await conn.fetch(
+            "SELECT task_id FROM work_queue_projection_ownership ORDER BY task_id"
+        )
+        assert ownership == []
+
+        collision_raw = await conn.fetchval(
+            "SELECT submit_task('issue', 'Autopilot phase INIT', $1::jsonb, "
+            "1, NULL::uuid[], NULL::timestamptz, NULL::jsonb, $2::text[])",
+            json.dumps(
+                {
+                    "change_id": "upgrade-legitimate",
+                    "phase": "INIT",
+                    "transition_sequence": 0,
+                }
+            ),
+            labels,
+        )
+        collision = json.loads(collision_raw)
+        assert collision["success"] is False
+        assert collision["reason"] == "projection_key_collision"
+
+        reconcile_raw = await conn.fetchval(
+            "SELECT reconcile_work_projection('upgrade-legitimate', 'PLAN', 1, "
+            "'issue', 'Autopilot phase PLAN', '{}'::jsonb, 1, NULL::jsonb, "
+            "$1::text[])",
+            labels,
+        )
+        reconcile = json.loads(reconcile_raw)
+        assert reconcile["success"] is False
+        assert reconcile["reason"] == "projection_key_collision"
+        assert (
+            await conn.fetchval(
+                "SELECT COUNT(*) FROM work_queue WHERE input_data->>'change_id'="
+                "'upgrade-legitimate'"
+            )
+            == 1
+        )
+        assert await conn.fetchrow(
+            "SELECT phase, transition_sequence FROM work_queue_projection_heads "
+            "WHERE change_id='upgrade-legitimate'"
+        ) == ("INIT", 0)
+
+        await conn.execute(
+            "INSERT INTO work_queue_projection_ownership(task_id) VALUES ($1)",
+            legitimate_id,
+        )
+        replay_raw = await conn.fetchval(
+            "SELECT reconcile_work_projection('upgrade-legitimate', 'PLAN', 1, "
+            "'issue', 'Autopilot phase PLAN', '{}'::jsonb, 1, NULL::jsonb, "
+            "$1::text[])",
+            labels,
+        )
+        replay = json.loads(replay_raw)
+        assert replay["success"] is True
+        assert replay["created"] is True
+        assert str(legitimate_id) in replay["cancelled_task_ids"]
+        legitimate = await conn.fetchrow(
+            "SELECT status, labels FROM work_queue WHERE id=$1", legitimate_id
+        )
+        assert legitimate["status"] == "cancelled"
+        assert legitimate["labels"] == []
+
+        spoof = await conn.fetchrow(
+            "SELECT status, labels, result FROM work_queue WHERE id=$1", spoof_id
+        )
+        assert spoof["status"] == "pending"
+        assert spoof["labels"] == [
+            "change:upgrade-spoof",
+            "projection:autopilot-phase",
+        ]
+        assert spoof["result"] is None
+        assert (
+            await conn.fetchval(
+                "SELECT EXISTS (SELECT 1 FROM work_queue_projection_ownership WHERE task_id=$1)",
+                spoof_id,
+            )
+            is False
+        )
+    finally:
+        await conn.close()
+
+
+async def test_039_unlabelled_reconcile_fails_closed_on_reserved_upgrade_row(
+    pre039_upgrade_database,
+) -> None:
+    dsn, _legitimate_id, spoof_id = pre039_upgrade_database
+    conn = await _connect(dsn)
+    try:
+        result = json.loads(
+            await conn.fetchval(
+                "SELECT reconcile_work_projection('upgrade-spoof','IMPLEMENT',8,"
+                "'issue','legacy caller','{}'::jsonb,1,NULL::jsonb,NULL::text[])"
+            )
+        )
+        assert result["success"] is False
+        assert result["reason"] == "projection_key_collision"
+        assert await conn.fetchrow(
+            "SELECT status,labels FROM work_queue WHERE id=$1", spoof_id
+        ) == (
+            "pending",
+            ["change:upgrade-spoof", "projection:autopilot-phase"],
+        )
+        assert (
+            await conn.fetchval(
+                "SELECT COUNT(*) FROM work_queue_projection_heads WHERE change_id='upgrade-spoof'"
+            )
+            == 0
+        )
+    finally:
+        await conn.close()
+
+
+async def test_039_issue_mutation_fails_closed_on_reserved_upgrade_row(
+    pre039_upgrade_database,
+) -> None:
+    dsn, _legitimate_id, spoof_id = pre039_upgrade_database
+    conn = await _connect(dsn)
+    try:
+        result = json.loads(
+            await conn.fetchval(
+                "SELECT mutate_issue_if_unowned($1, $2::jsonb)",
+                spoof_id,
+                json.dumps({"status": "completed"}),
+            )
+        )
+        assert result["success"] is False
+        assert result["reason"] == "reserved_projection_label"
+        assert await conn.fetchrow(
+            "SELECT status,labels FROM work_queue WHERE id=$1", spoof_id
+        ) == (
+            "pending",
+            ["change:upgrade-spoof", "projection:autopilot-phase"],
+        )
+    finally:
+        await conn.close()
+
+
 async def test_every_migration_applies_to_an_empty_database(migrated_database) -> None:
     """No migration may be skipped, and none may fail.
 
@@ -161,6 +398,148 @@ async def test_every_migration_applies_to_an_empty_database(migrated_database) -
     )
 
 
+async def test_reserved_projection_rows_are_database_owned_and_issue_immutable(
+    migrated_database,
+) -> None:
+    dsn, _applied = migrated_database
+    change_id = "ordinary-issue-isolation"
+    labels = [f"change:{change_id}", "projection:autopilot-phase"]
+    conn = await _connect(dsn)
+    try:
+        with pytest.raises(asyncpg.InsufficientPrivilegeError, match="reserved_projection_label"):
+            await conn.execute(
+                "INSERT INTO work_queue "
+                "(task_type,description,input_data,priority,labels) "
+                "VALUES ('issue','spoof','{}'::jsonb,5,$1::text[])",
+                labels,
+            )
+
+        ordinary_id = await conn.fetchval(
+            "INSERT INTO work_queue "
+            "(task_type,description,input_data,priority,labels) "
+            "VALUES ('issue','ordinary','{}'::jsonb,5,ARRAY[]::text[]) RETURNING id"
+        )
+        reserved_patch = json.loads(
+            await conn.fetchval(
+                "SELECT mutate_issue_if_unowned($1, $2::jsonb)",
+                ordinary_id,
+                json.dumps({"labels": labels}),
+            )
+        )
+        assert reserved_patch == {
+            "success": False,
+            "reason": "reserved_projection_label",
+        }
+
+        projected = json.loads(
+            await conn.fetchval(
+                "SELECT reconcile_work_projection($1,'INIT',0,'issue',"
+                "'Autopilot phase INIT','{}'::jsonb,1,NULL::jsonb,$2::text[])",
+                change_id,
+                labels,
+            )
+        )
+        assert projected["success"] is True
+        projection_id = uuid.UUID(projected["task_id"])
+        assert (
+            await conn.fetchval(
+                "SELECT labels=$2::text[] FROM work_queue WHERE id=$1",
+                projection_id,
+                labels,
+            )
+            is True
+        )
+
+        immutable = json.loads(
+            await conn.fetchval(
+                "SELECT mutate_issue_if_unowned($1, $2::jsonb)",
+                projection_id,
+                json.dumps({"description": "tampered", "status": "completed"}),
+            )
+        )
+        assert immutable == {
+            "success": False,
+            "reason": "projection_issue_immutable",
+        }
+        assert await conn.fetchrow(
+            "SELECT description,status,labels FROM work_queue WHERE id=$1",
+            projection_id,
+        ) == ("Autopilot phase INIT", "pending", labels)
+
+        second_ordinary_id = await conn.fetchval(
+            "INSERT INTO work_queue "
+            "(task_type,description,input_data,priority,labels) "
+            "VALUES ('issue','second ordinary','{}'::jsonb,5,ARRAY[]::text[]) "
+            "RETURNING id"
+        )
+        refused_batch = json.loads(
+            await conn.fetchval(
+                "SELECT close_issues_if_unowned($1::jsonb)",
+                json.dumps(
+                    {
+                        "issue_ids": [
+                            str(ordinary_id),
+                            str(projection_id),
+                            str(second_ordinary_id),
+                        ],
+                        "closed_at": "2026-09-14T14:00:00+00:00",
+                        "reason": None,
+                    }
+                ),
+            )
+        )
+        assert refused_batch == {
+            "success": False,
+            "reason": "projection_issue_immutable",
+        }
+        assert (
+            await conn.fetchval("SELECT status FROM work_queue WHERE id=$1", ordinary_id)
+            == "pending"
+        )
+        assert (
+            await conn.fetchval("SELECT status FROM work_queue WHERE id=$1", second_ordinary_id)
+            == "pending"
+        )
+
+        closed_batch = json.loads(
+            await conn.fetchval(
+                "SELECT close_issues_if_unowned($1::jsonb)",
+                json.dumps(
+                    {
+                        "issue_ids": [str(ordinary_id), str(second_ordinary_id)],
+                        "closed_at": "2026-09-14T14:00:00+00:00",
+                        "reason": "batch complete",
+                    }
+                ),
+            )
+        )
+        assert closed_batch["success"] is True
+        assert [uuid.UUID(row["id"]) for row in closed_batch["issues"]] == [
+            ordinary_id,
+            second_ordinary_id,
+        ]
+
+        advanced = json.loads(
+            await conn.fetchval(
+                "SELECT reconcile_work_projection($1,'PLAN',1,'issue',"
+                "'Autopilot phase PLAN','{}'::jsonb,1,NULL::jsonb,$2::text[])",
+                change_id,
+                labels,
+            )
+        )
+        assert advanced["success"] is True
+        assert (
+            await conn.fetchval(
+                "SELECT COUNT(*) FROM work_queue WHERE task_type='issue' "
+                "AND status='pending' AND labels @> $1::text[]",
+                labels,
+            )
+            == 1
+        )
+    finally:
+        await conn.close()
+
+
 async def test_fresh_database_has_the_objects_the_code_calls(migrated_database) -> None:
     """A migrated database must actually contain what the services dereference.
 
@@ -173,9 +552,7 @@ async def test_fresh_database_has_the_objects_the_code_calls(migrated_database) 
     try:
         tables = {
             r["tablename"]
-            for r in await conn.fetch(
-                "SELECT tablename FROM pg_tables WHERE schemaname = 'public'"
-            )
+            for r in await conn.fetch("SELECT tablename FROM pg_tables WHERE schemaname = 'public'")
         }
         functions = {
             r["proname"]
@@ -254,9 +631,7 @@ async def test_seeded_database_survives_the_first_run_pass(migrated_database) ->
 
     conn = await _connect(dsn)
     try:
-        body = await conn.fetchval(
-            "SELECT pg_get_functiondef('notify_work_queue_change'::regproc)"
-        )
+        body = await conn.fetchval("SELECT pg_get_functiondef('notify_work_queue_change'::regproc)")
         recorded = await conn.fetchval("SELECT count(*) FROM schema_migrations")
     finally:
         await conn.close()
@@ -268,3 +643,358 @@ async def test_seeded_database_survives_the_first_run_pass(migrated_database) ->
     assert recorded == len(discover_migrations()), (
         "the first-run pass stopped early and left migrations unrecorded"
     )
+
+
+def _routing_decision(decision_id: str, **overrides: object) -> dict:
+    provenance = {
+        "source": "coordinator",
+        "policy_version": "dg04-v1",
+        "policy_checksum": "a" * 64,
+    }
+    return {
+        "decision_id": decision_id,
+        "request": {"task_signals": {"archetype": "architect"}, "allow_exploration": False},
+        "selected": None,
+        "assignment": None,
+        "provenance": provenance,
+        "retention": {
+            "retained": True,
+            "reason": "incumbent-unresolved",
+            "margin": 0.05,
+            "incumbent_score": None,
+        },
+        "alternatives": [],
+        "excluded": [],
+        "exploration": False,
+        "fallback": False,
+        "policy_version": "linear-utility-v1",
+        "budget_state": {},
+        **overrides,
+    }
+
+
+def _agentless_link(decision_id: str) -> dict:
+    return {
+        "decision_id": decision_id,
+        "selected_agent_id": None,
+        "selected_model": None,
+        "routing_policy_version": "dg04-v1",
+        "routing_policy_checksum": "a" * 64,
+        "source": "coordinator",
+        "success": True,
+    }
+
+
+async def _record(conn: asyncpg.Connection, decision: dict, link: dict) -> None:
+    await conn.fetchval(
+        "SELECT record_routing_decision_with_audit($1::jsonb, $2::jsonb)",
+        json.dumps(decision),
+        json.dumps(link),
+    )
+
+
+async def test_044_persists_a_catalogless_retention(migrated_database) -> None:
+    """Migration 044: a kept incumbent with no catalog row persists with a null
+    selection, its retention record, and an agentless audit link."""
+    dsn, _applied = migrated_database
+    decision_id = str(uuid.uuid4())
+
+    conn = await _connect(dsn)
+    try:
+        await _record(conn, _routing_decision(decision_id), _agentless_link(decision_id))
+        row = await conn.fetchrow(
+            "SELECT selected, retention FROM routing_decisions WHERE decision_id = $1::uuid",
+            decision_id,
+        )
+        assert row is not None
+        assert row["selected"] is None  # SQL NULL, not a JSON null
+        assert json.loads(row["retention"])["reason"] == "incumbent-unresolved"
+    finally:
+        await conn.close()
+
+
+async def test_044_rejects_a_null_selection_without_retention(migrated_database) -> None:
+    dsn, _applied = migrated_database
+    decision_id = str(uuid.uuid4())
+    decision = _routing_decision(decision_id)
+    del decision["retention"]
+
+    conn = await _connect(dsn)
+    try:
+        with pytest.raises(asyncpg.CheckViolationError):
+            await _record(conn, decision, _agentless_link(decision_id))
+    finally:
+        await conn.close()
+
+
+async def test_044_keeps_the_042_selected_decision_path(migrated_database) -> None:
+    """A normal selection (no retention) still records exactly as under 042."""
+    dsn, _applied = migrated_database
+    decision_id = str(uuid.uuid4())
+    selected = {
+        "vendor": "codex",
+        "model": "gpt-5.6-terra",
+        "endpoint_kind": "vendor-cli",
+        "score": 0.8,
+        "assignment": {"agent_id": "codex-local"},
+        "provenance": {
+            "source": "coordinator",
+            "policy_version": "dg04-v1",
+            "policy_checksum": "a" * 64,
+        },
+    }
+    decision = _routing_decision(decision_id, selected=selected)
+    del decision["retention"]
+    link = {
+        **_agentless_link(decision_id),
+        "selected_agent_id": "codex-local",
+        "selected_model": "gpt-5.6-terra",
+    }
+
+    conn = await _connect(dsn)
+    try:
+        await _record(conn, decision, link)
+        row = await conn.fetchrow(
+            "SELECT retention FROM routing_decisions WHERE decision_id = $1::uuid", decision_id
+        )
+        assert row is not None and row["retention"] is None
+    finally:
+        await conn.close()
+
+
+async def _upsert_probe(dsn: str, observed_at: str, status: str) -> object:
+    """Call persist_vendor_probe_state through the production client.
+
+    The client matters: it registers jsonb with a text codec, which is what made
+    asyncpg refuse to decode the old SETOF-composite result of the 041 function (#643).
+    """
+    from src.config import PostgresConfig
+    from src.db_postgres import DirectPostgresClient
+
+    client = DirectPostgresClient(PostgresConfig(dsn=dsn, pool_min=1, pool_max=1))
+    try:
+        return await client.rpc(
+            "persist_vendor_probe_state",
+            {
+                "p_agent_id": "claude-remote",
+                "p_observation_id": f"watchdog:claude-remote:{observed_at}",
+                "p_status": status,
+                "p_source_agent_id": "watchdog",
+                "p_reason": None,
+                "p_observed_at": observed_at,
+                "p_stale_after": "2099-01-01T00:00:00+00:00",
+                "p_metadata": {"probe": "vendor_health"},
+            },
+        )
+    finally:
+        await client.close()
+
+
+async def test_045_vendor_probe_upsert_round_trips_through_the_client(migrated_database) -> None:
+    """Migration 045: the probe upsert returns a decodable row and persists it."""
+    dsn, _applied = migrated_database
+
+    result = await _upsert_probe(dsn, "2026-09-28T12:00:00+00:00", "available")
+
+    assert isinstance(result, dict)
+    assert (result["agent_id"], result["status"]) == ("claude-remote", "available")
+    conn = await _connect(dsn)
+    try:
+        row = await conn.fetchrow(
+            "SELECT status, metadata FROM vendor_probe_state WHERE agent_id = 'claude-remote'"
+        )
+        assert row is not None
+        assert row["status"] == "available"
+        assert json.loads(row["metadata"]) == {"probe": "vendor_health"}
+    finally:
+        await conn.close()
+
+
+async def test_045_older_probe_does_not_overwrite_a_newer_one(migrated_database) -> None:
+    dsn, _applied = migrated_database
+    await _upsert_probe(dsn, "2026-09-28T12:00:00+00:00", "available")
+
+    stale = await _upsert_probe(dsn, "2026-09-28T11:00:00+00:00", "unavailable")
+
+    assert stale is None
+    conn = await _connect(dsn)
+    try:
+        status = await conn.fetchval(
+            "SELECT status FROM vendor_probe_state WHERE agent_id = 'claude-remote'"
+        )
+        assert status == "available"
+    finally:
+        await conn.close()
+
+
+async def test_watchdog_stale_agent_sweep_runs_against_the_migrated_schema(
+    migrated_database,
+) -> None:
+    """The watchdog's stale-agent sweep must query a relation that exists (#634).
+
+    It queried `agent_discovery`, the name of migration 003's *file*, while 003
+    actually extends `agent_sessions`. Every cycle failed, so stale agents were
+    never reported, disconnected, or relieved of their locks.
+    """
+    from unittest.mock import AsyncMock
+
+    from src.config import PostgresConfig
+    from src.db_postgres import DirectPostgresClient
+    from src.watchdog import WatchdogService
+
+    dsn, _applied = migrated_database
+    conn = await _connect(dsn)
+    try:
+        await conn.execute(
+            "INSERT INTO agent_sessions (id, agent_id, agent_type, status, last_heartbeat) VALUES "
+            "('s-stale', 'stale-agent', 'codex', 'active', NOW() - INTERVAL '1 hour'), "
+            "('s-fresh', 'fresh-agent', 'codex', 'active', NOW())"
+        )
+        await conn.execute(
+            "INSERT INTO file_locks (file_path, locked_by, agent_type, expires_at) VALUES "
+            "('src/held.py', 'stale-agent', 'codex', NOW() + INTERVAL '1 hour')"
+        )
+    finally:
+        await conn.close()
+
+    client = DirectPostgresClient(PostgresConfig(dsn=dsn, pool_min=1, pool_max=1))
+    watchdog = WatchdogService(db=client)
+    watchdog._emit_event = AsyncMock()  # type: ignore[method-assign]
+    try:
+        await watchdog._check_stale_agents()
+    finally:
+        await client.close()
+
+    reported = [call.kwargs["agent_id"] for call in watchdog._emit_event.await_args_list]
+    assert reported == ["stale-agent"]
+    conn = await _connect(dsn)
+    try:
+        statuses = dict(await conn.fetch("SELECT agent_id, status FROM agent_sessions"))
+        assert statuses == {"stale-agent": "disconnected", "fresh-agent": "active"}
+        held = await conn.fetchval(
+            "SELECT count(*) FROM file_locks WHERE locked_by = 'stale-agent'"
+        )
+        assert held == 0
+    finally:
+        await conn.close()
+
+
+# --------------------------------------------------------------------------
+# 046: cross-host review queue
+# --------------------------------------------------------------------------
+
+_HEAD_A = "a" * 40
+_HEAD_B = "b" * 40
+_BASE = "c" * 40
+
+
+async def _rpc(conn: asyncpg.Connection, sql: str, *args: object) -> dict:
+    return json.loads(await conn.fetchval(sql, *args))
+
+
+async def _submit(conn: asyncpg.Connection, head: str, round_: int | None = None) -> dict:
+    return await _rpc(
+        conn,
+        "SELECT submit_review_job('o/r', 7, $1, $2, 'ci', $3::int)",
+        head,
+        _BASE,
+        round_,
+    )
+
+
+async def test_046_submit_is_idempotent_per_head_and_supersedes_older_heads(
+    migrated_database,
+) -> None:
+    dsn, _applied = migrated_database
+    conn = await _connect(dsn)
+    try:
+        first = await _submit(conn, _HEAD_A)
+        assert first["success"] is True and first["created"] is True
+        assert first["job"]["round"] == 1
+        first_task = uuid.UUID(first["job"]["task_id"])
+
+        again = await _submit(conn, _HEAD_A)
+        assert again["deduplicated"] is True
+        assert again["job"]["job_id"] == first["job"]["job_id"]
+
+        newer = await _submit(conn, _HEAD_B)
+        assert newer["created"] is True
+        assert newer["job"]["round"] == 2
+        assert newer["superseded_task_ids"] == [str(first_task)]
+        assert await conn.fetchrow(
+            "SELECT status, close_reason FROM work_queue WHERE id=$1", first_task
+        ) == ("cancelled", "superseded_by_new_head")
+        assert (
+            await conn.fetchval(
+                "SELECT status FROM review_jobs WHERE id=$1",
+                uuid.UUID(first["job"]["job_id"]),
+            )
+            == "superseded"
+        )
+
+        assert (await _submit(conn, _HEAD_A, 0))["reason"] == "invalid_round"
+    finally:
+        await conn.close()
+
+
+async def test_046_lanes_reach_quorum_across_passes_and_publish_once(
+    migrated_database,
+) -> None:
+    dsn, _applied = migrated_database
+    conn = await _connect(dsn)
+    try:
+        job = (await _submit(conn, _HEAD_A))["job"]
+        task = uuid.UUID(job["task_id"])
+        await conn.execute("UPDATE work_queue SET claimed_by='host-1' WHERE id=$1", task)
+
+        stranger = await _rpc(
+            conn, "SELECT record_review_lanes($1, 'host-2', '[]'::jsonb)", task
+        )
+        assert stranger["reason"] == "not_claimant"
+
+        partial = await _rpc(
+            conn,
+            "SELECT record_review_lanes($1, 'host-1', $2::jsonb)",
+            task,
+            json.dumps([{"vendor": "codex", "verified": True, "findings": []}]),
+        )
+        assert partial["success"] is True
+        assert partial["publish_ready"] is False
+        residual = uuid.UUID(partial["residual_task_id"])
+        residual_input = json.loads(
+            await conn.fetchval("SELECT input_data FROM work_queue WHERE id=$1", residual)
+        )
+        assert residual_input["exclude_vendors"] == ["codex"]
+
+        stale = await _rpc(
+            conn, "SELECT record_review_lanes($1, 'host-1', '[]'::jsonb)", task
+        )
+        assert stale["reason"] == "stale_pass"
+
+        await conn.execute("UPDATE work_queue SET claimed_by='host-2' WHERE id=$1", residual)
+        done = await _rpc(
+            conn,
+            "SELECT record_review_lanes($1, 'host-2', $2::jsonb)",
+            residual,
+            json.dumps([{"vendor": "gemini", "verified": True}]),
+        )
+        assert done["verified_vendors"] == ["codex", "gemini"]
+        assert done["publish_ready"] is True
+        assert done["job"]["status"] == "quorum_met"
+
+        job_id = uuid.UUID(job["job_id"])
+        claims = [
+            await _rpc(conn, "SELECT claim_review_publication($1)", job_id)
+            for _ in range(2)
+        ]
+        assert [c["claimed"] for c in claims] == [True, False]
+
+        failed = await _rpc(
+            conn, "SELECT finish_review_publication($1, NULL, 'boom')", job_id
+        )
+        assert failed["success"] is True
+        retry = await _rpc(conn, "SELECT claim_review_publication($1)", job_id)
+        assert retry["claimed"] is True
+        assert retry["job"]["publish_error"] is None
+    finally:
+        await conn.close()

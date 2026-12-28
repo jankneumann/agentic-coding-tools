@@ -48,6 +48,18 @@ try:
 except ImportError:
     select_strategies = None  # type: ignore[assignment]
 
+try:
+    from phase_fixer import apply_phase_fixes  # type: ignore[import-untyped]
+except ImportError:
+    apply_phase_fixes = None  # type: ignore[assignment]
+
+try:
+    from gatekeeper_shadow import (  # type: ignore[import-untyped]
+        shadow_gatekeeper_judgment,
+    )
+except ImportError:
+    shadow_gatekeeper_judgment = None  # type: ignore[assignment]
+
 # The trust-posture gate contract (ri-04) and the interviewer that executes it
 # (ri-05) live under skills/shared/. They are imported eagerly and unguarded:
 # a gate the loop cannot evaluate must be a loud import error, never a silently
@@ -57,6 +69,7 @@ _SKILLS_ROOT = _SCRIPTS_DIR.parent.parent
 if str(_SKILLS_ROOT) not in sys.path:
     sys.path.insert(0, str(_SKILLS_ROOT))
 
+from shared import approval_gate as shared_approval_gate  # noqa: E402
 from shared.approval_gate import (  # noqa: E402
     ApprovalDecision,
     Resolution,
@@ -64,12 +77,13 @@ from shared.approval_gate import (  # noqa: E402
 )
 from shared.trust_posture import Gate  # noqa: E402
 
-LOOP_STATE_SCHEMA_VERSION = 5
+LOOP_STATE_SCHEMA_VERSION = 6
 
 
 # ---------------------------------------------------------------------------
 # LoopState dataclass  (mirrors convergence-state.schema.json)
 # ---------------------------------------------------------------------------
+
 
 @dataclass
 class LoopState:
@@ -85,6 +99,7 @@ class LoopState:
         5 — adds gate_decisions, pending_gate, goal_gate (trust-posture gates
             and the DONE evidence check; OpenSpec
             encode-autopilot-gates-and-goal-gate-in-code, design D7)
+        6 — adds park and degradations (OpenSpec dispatch-contract, D11)
     """
 
     schema_version: int = LOOP_STATE_SCHEMA_VERSION
@@ -143,11 +158,21 @@ class LoopState:
     gate_decisions: list[dict[str, Any]] = field(default_factory=list)
     pending_gate: dict[str, Any] | None = None
     goal_gate: dict[str, Any] | None = None
+    # NEW (v6, dispatch-contract D11): why a run stopped before reaching a gate
+    # (`permission_blocked` / `capability_unavailable`), and the closed-code
+    # degradations the dispatch result reports. `runner.py park` and
+    # `runner.py record-degradation` are the only writers that set them;
+    # `_apply_transition` refuses while `park` is set, and only an approved
+    # `runner.py gate-answer --gate escalate_resume` clears it (with
+    # `--approval-ref` when that gate is also pending).
+    park: dict[str, Any] | None = None
+    degradations: list[dict[str, Any]] = field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------
 # State persistence
 # ---------------------------------------------------------------------------
+
 
 def save_state(state: LoopState, path: str | Path) -> None:
     """Serialize *state* to JSON at *path*."""
@@ -160,14 +185,13 @@ def load_state(path: str | Path) -> LoopState:
     """Deserialize a LoopState from the JSON file at *path*.
 
     Migrates older snapshots forward (D7): a v4 file loads with
-    ``gate_decisions = []``, ``pending_gate = None`` and ``goal_gate = None``
-    while every field it did carry (``phase_history`` included) is preserved;
-    the migration is persisted on the next ``save_state`` call.
+    ``gate_decisions = []``, ``pending_gate = None`` and ``goal_gate = None``,
+    and a v5 file with ``park = None`` and ``degradations = []``, while every
+    field it did carry (``phase_history`` included) is preserved; the
+    migration is persisted on the next ``save_state`` call.
     """
     data = json.loads(Path(path).read_text())
-    state = LoopState(
-        **{k: v for k, v in data.items() if k in LoopState.__dataclass_fields__}
-    )
+    state = LoopState(**{k: v for k, v in data.items() if k in LoopState.__dataclass_fields__})
     # Forward migration: bump schema_version on load so callers see the current
     # shape immediately. New fields (phase_archetype, force, gate_signals,
     # gate_verdict, gate_decisions, pending_gate, goal_gate) default via the
@@ -177,9 +201,63 @@ def load_state(path: str | Path) -> LoopState:
     return state
 
 
+def persist_and_project(
+    state: LoopState,
+    path: str | Path,
+    queue_projection_fn: Callable[..., Any] | None = None,
+    *,
+    mode: str = "submit",
+) -> dict[str, Any]:
+    """Persist authoritative state, then best-effort project it to the queue.
+
+    The callback (typically the coordination-bridge ``try_submit_work`` /
+    ``try_reconcile_projection`` helpers) does not always raise on failure —
+    when the coordinator is unreachable or refuses the payload it returns a
+    structured ``{"status": "skipped"|"failed", ...}`` envelope instead. A
+    non-success envelope is classified the same as a raised exception: it is
+    never reported as ``"ok"``, so callers (and the run loop) can see that
+    the previous queue generation may still be live.
+    """
+    save_state(state, path)
+    return _project_saved_state(state, queue_projection_fn, mode=mode)
+
+
+def _project_saved_state(
+    state: LoopState,
+    queue_projection_fn: Callable[..., Any] | None,
+    *,
+    mode: str,
+) -> dict[str, Any]:
+    """Best-effort projection for a state that is already durable."""
+    if queue_projection_fn is None:
+        return {"status": "skipped", "reason": "projection_callback_absent"}
+    try:
+        response = queue_projection_fn(state, mode=mode)
+    except Exception as exc:
+        logger.warning("Queue projection failed after state persistence: %s", exc)
+        return {"status": "failed", "reason": "projection_failed", "error": str(exc)}
+    if isinstance(response, dict):
+        envelope_status = response.get("status")
+        if envelope_status is not None and envelope_status != "ok":
+            reason = response.get("reason") or response.get("error")
+            logger.warning(
+                "Queue projection callback returned non-success status %r after "
+                "state persistence (mode=%s): %s",
+                envelope_status,
+                mode,
+                reason,
+            )
+            return {"status": envelope_status, "reason": reason, "response": response}
+    return {"status": "ok", "response": response}
+
+
 # ---------------------------------------------------------------------------
 # Transition table
 # ---------------------------------------------------------------------------
+
+# Outcome applied only by an operator-approved escalate_resume carrying
+# resume_at=IMPLEMENT; never returned by a phase handler or phase agent.
+OPERATOR_ACCEPT = "operator_accept"
 
 TRANSITIONS: dict[str, dict[str, str]] = {
     "INIT": {"next": "GATEKEEPER_OR_PLAN"},
@@ -190,7 +268,17 @@ TRANSITIONS: dict[str, dict[str, str]] = {
     },
     "PLAN": {"exists": "PLAN_ITERATE", "created": "PLAN_ITERATE", "failed": "ESCALATE"},
     "PLAN_ITERATE": {"complete": "PLAN_REVIEW_OR_IMPLEMENT", "failed": "ESCALATE"},
-    "PLAN_REVIEW": {"converged": "IMPLEMENT", "not_converged": "PLAN_FIX", "max_iter": "ESCALATE"},
+    # "operator_accept" exists only for an operator-approved escalate_resume
+    # that names resume_at=IMPLEMENT: the operator accepts a reviewed plan
+    # that did not reach quorum convergence. It is recorded under its own name
+    # so phase_history never claims a convergence that did not happen, and the
+    # runner refuses it on the agent-callable `transition` subcommand.
+    "PLAN_REVIEW": {
+        "converged": "IMPLEMENT",
+        "not_converged": "PLAN_FIX",
+        "max_iter": "ESCALATE",
+        "operator_accept": "IMPLEMENT",
+    },
     "PLAN_FIX": {"fixed": "PLAN_REVIEW", "stuck": "ESCALATE"},
     "IMPLEMENT": {"complete": "IMPL_ITERATE", "failed": "ESCALATE"},
     "IMPL_ITERATE": {"complete": "IMPL_REVIEW_OR_VALIDATE", "failed": "ESCALATE"},
@@ -200,7 +288,17 @@ TRANSITIONS: dict[str, dict[str, str]] = {
     "VAL_REVIEW": {"converged": "SUBMIT_PR", "not_converged": "VAL_FIX", "max_iter": "ESCALATE"},
     "VAL_FIX": {"fixed": "VALIDATE", "stuck": "ESCALATE"},
     "SUBMIT_PR": {"created": "DONE"},
-    "ESCALATE": {"resolved": "_previous_phase", "abandoned": "DONE"},
+    # "revalidate" exists only for an operator-approved escalate_resume that
+    # names resume_at=VALIDATE: evidence the goal gate refused is regenerated
+    # by this run instead of being edited after the fact.
+    # From ESCALATE, "operator_accept" is legal only when the escalation came
+    # out of PLAN_REVIEW (enforced in transition()).
+    "ESCALATE": {
+        "resolved": "_previous_phase",
+        "revalidate": "VALIDATE",
+        "operator_accept": "IMPLEMENT",
+        "abandoned": "DONE",
+    },
 }
 
 
@@ -216,6 +314,11 @@ def transition(state: LoopState, outcome: str) -> str:
     target = table.get(outcome)
     if target is None:
         raise ValueError(f"Invalid outcome {outcome!r} for phase {phase!r}")
+    if outcome == OPERATOR_ACCEPT and phase == "ESCALATE" and state.previous_phase != "PLAN_REVIEW":
+        raise ValueError(
+            "operator_accept from ESCALATE requires previous_phase PLAN_REVIEW, "
+            f"got {state.previous_phase!r}"
+        )
 
     # Dynamic resolution
     if target == "GATEKEEPER_OR_PLAN":
@@ -250,9 +353,7 @@ GATE_REQUEST_SCHEMA_VERSION = 1
 class GateEvaluator(Protocol):
     """The approval-gate surface the loop depends on (``ApprovalGate``)."""
 
-    def evaluate(
-        self, gate: Gate, context: dict[str, Any] | None = None
-    ) -> ApprovalDecision:
+    def evaluate(self, gate: Gate, context: dict[str, Any] | None = None) -> ApprovalDecision:
         """Resolve *gate* against the trust posture and return a decision."""
         ...
 
@@ -267,6 +368,19 @@ class GatePending(RuntimeError):
     def __init__(self, gate: str) -> None:
         self.gate = gate
         super().__init__(f"gate {gate!r} is pending; the loop cannot transition")
+
+
+class ParkActive(RuntimeError):
+    """Raised by ``_apply_transition`` while ``state.park`` is set (D11).
+
+    Same enforcement point as :class:`GatePending`: a parked child stopped
+    before reaching a gate and no phase may move until the supervisor's
+    ``escalate_resume`` answer clears the park.
+    """
+
+    def __init__(self, kind: str) -> None:
+        self.kind = kind
+        super().__init__(f"run is parked ({kind!r}); the loop cannot transition")
 
 
 class GoalGateRefused(RuntimeError):
@@ -307,7 +421,9 @@ def _fallback_gate_session(state: LoopState) -> "_GateSession":
     state file to persist to — so it can never turn a gate off.
     """
     return _GateSession(
-        change_id=state.change_id, state_path=None, repo_root=Path.cwd(),
+        change_id=state.change_id,
+        state_path=None,
+        repo_root=Path.cwd(),
     )
 
 
@@ -320,14 +436,37 @@ def _build_gate_evaluator(change_id: str, repo_root: Path) -> GateEvaluator:
     return build_default_gate(
         agent_id=f"autopilot:{change_id}" if change_id else "autopilot",
         repo_root=str(repo_root),
+        marker_reader=launch_marker_reader(change_id, repo_root),
     )
+
+
+def launch_marker_reader(change_id: str, repo_root: Path) -> Callable[[dict[str, Any]], Any]:
+    """The gate's marker seam for this run (D8, D10a): this worktree's launch
+    marker for ``change_id``, read through ``dispatch_contract`` only. The
+    evaluation context plays no part, so no caller can assert a scope.
+
+    A cloud worker never receives the host-local marker; it falls back to the
+    roadmap scope in the checkpoint committed at HEAD, which carries no
+    ``gate_answer`` or ``owner_nonce``."""
+
+    def read(_context: dict[str, Any]) -> Any:
+        from shared import dispatch_contract
+
+        marker = dispatch_contract.read_launch_marker(change_id, repo_root=repo_root)
+        if marker is not None:
+            return marker
+        return dispatch_contract.read_committed_dispatch_scope(change_id, repo_root=repo_root)
+
+    return read
 
 
 def _scalar_context(context: dict[str, Any]) -> dict[str, Any]:
     """Coerce a gate context to the scalars gate-request.schema.json allows."""
     coerced: dict[str, Any] = {}
     for key, value in context.items():
-        coerced[key] = value if isinstance(value, (str, int, float, bool, type(None))) else str(value)
+        coerced[key] = (
+            value if isinstance(value, (str, int, float, bool, type(None))) else str(value)
+        )
     return coerced
 
 
@@ -359,6 +498,10 @@ def build_gate_request(
             "posture_present": decision.posture_present,
         },
     }
+    provenance = decision.provenance or {}
+    if provenance.get("source") == "posture" and provenance.get("posture_digest"):
+        # D5: a standalone gate-check re-evaluates when the posture moved.
+        request["posture"]["posture_digest"] = provenance["posture_digest"]
     if edge is not None:
         request["edge"] = dict(edge)
     return request
@@ -380,10 +523,9 @@ class _GateSession:
     state_path: Path | None
     repo_root: Path
     evaluator: GateEvaluator | None = None
+    queue_projection_fn: Callable[..., Any] | None = None
 
-    def evaluate(
-        self, gate: Gate, context: dict[str, Any] | None = None
-    ) -> ApprovalDecision:
+    def evaluate(self, gate: Gate, context: dict[str, Any] | None = None) -> ApprovalDecision:
         if self.evaluator is None:
             self.evaluator = _build_gate_evaluator(self.change_id, self.repo_root)
         return self.evaluator.evaluate(gate, dict(context or {}))
@@ -396,9 +538,7 @@ class _GateSession:
         phase: str,
         extra: dict[str, Any] | None = None,
     ) -> None:
-        state.gate_decisions.append(
-            build_gate_decision_record(decision, phase=phase, extra=extra)
-        )
+        state.gate_decisions.append(build_gate_decision_record(decision, phase=phase, extra=extra))
         self._flush(state)
 
     def park(
@@ -439,44 +579,41 @@ class _GateSession:
             # one, which is what makes "recorded before the loop acts" true.
             logger.debug("gate session has no state_path; decision not persisted")
             return
-        save_state(state, self.state_path)
+        persist_and_project(
+            state, self.state_path, self.queue_projection_fn, mode="submit"
+        )
 
 
-def build_gate_decision_record(
-    decision: ApprovalDecision,
-    *,
-    phase: str,
-    extra: dict[str, Any] | None = None,
-) -> dict[str, Any]:
-    """Flatten an ApprovalDecision to a gate-decision.schema.json record."""
-    record = decision.to_audit_record()
-    # The schema names `disposition`; to_audit_record() calls the same value
-    # `authorizing_disposition`. Carry both so neither reader has to translate.
-    record["disposition"] = record.get("authorizing_disposition")
-    record["phase"] = phase
-    record["recorded_at"] = _now_iso()
-    if extra:
-        record.update(extra)
-    return record
+# Thin delegating alias (ri-04, D2): the record shape now lives in
+# shared.approval_gate so supervise's gate_router.py can share it without
+# importing autopilot.py. This module's own seven call sites (and
+# test_gate_call_sites' single-call-site invariant per gate) are untouched.
+build_gate_decision_record = shared_approval_gate.build_gate_decision_record
 
 
 # ---------------------------------------------------------------------------
 # Escalation helpers
 # ---------------------------------------------------------------------------
 
+
 def enter_escalate(
     state: LoopState,
     reason: str,
     status_fn: Callable[[LoopState, str, str, bool], None] | None = None,
 ) -> LoopState:
-    """Transition *state* into ESCALATE, recording the originating phase."""
-    state.previous_phase = state.current_phase
-    state.escalation_reason = reason
-    state.current_phase = "ESCALATE"
-    state.phase_started_at = _now_iso()
+    """Enter ESCALATE once, preserving the original incident on retries."""
+    if state.current_phase != "ESCALATE":
+        state.previous_phase = state.current_phase
+        state.current_phase = "ESCALATE"
+        state.total_iterations += 1
+        state.escalation_reason = reason
+        state.phase_started_at = _now_iso()
     _safe_status_call(
-        status_fn, state, "status.escalated",
-        f"Escalated: {reason}", urgent=True,
+        status_fn,
+        state,
+        "status.escalated",
+        f"Escalated: {reason}",
+        urgent=True,
     )
     return state
 
@@ -520,10 +657,14 @@ def _default_apply_outcome_runner(
         sys.executable,
         str(_SCRIPTS_DIR / "runner.py"),
         "apply-outcome",
-        "--change-id", change_id,
-        "--phase", phase,
-        "--outcome", outcome,
-        "--handoff-id", handoff_id,
+        "--change-id",
+        change_id,
+        "--phase",
+        phase,
+        "--outcome",
+        outcome,
+        "--handoff-id",
+        handoff_id,
     ]
     if allow_phase_mismatch:
         cmd.append("--allow-phase-mismatch")
@@ -531,7 +672,10 @@ def _default_apply_outcome_runner(
     if completed.returncode != 0:
         logger.warning(
             "apply-outcome exited %d for phase=%s change=%s: %s",
-            completed.returncode, phase, change_id, completed.stderr.strip(),
+            completed.returncode,
+            phase,
+            change_id,
+            completed.stderr.strip(),
         )
     return completed.returncode
 
@@ -546,18 +690,21 @@ def apply_outcome_or_escalate(
     allow_phase_mismatch: bool = False,
     apply_runner: ApplyOutcomeRunner | None = None,
     status_fn: Callable[[LoopState, str, str, bool], None] | None = None,
+    queue_projection_fn: Callable[..., Any] | None = None,
 ) -> int:
     """Run apply-outcome and escalate on failure (design D9).
 
     Invokes ``runner.py apply-outcome`` (via *apply_runner*, injectable for
-    tests). On a zero exit, returns 0 and leaves the state as apply-outcome
-    wrote it. On a non-zero exit the orchestrator MUST NOT continue silently;
+    tests). On a zero exit, leaves the state as apply-outcome wrote it and
+    best-effort projects that durable unchanged generation before returning 0.
+    On a non-zero exit the orchestrator MUST NOT continue silently;
     instead it:
 
       1. Retains the un-applied handoff file (this function never deletes it).
       2. Appends a ``phase_history`` entry recording the apply-outcome failure.
       3. Transitions ``current_phase`` to ``ESCALATE`` with ``previous_phase``
-         set to the failing *phase*.
+         set from the authoritative durable phase; the caller phase remains
+         diagnostic history only.
 
     Best-effort (D9.1): if the ESCALATE write ALSO fails (corrupt/read-only
     loop-state), the failure is logged at CRITICAL with the handoff path and
@@ -575,6 +722,15 @@ def apply_outcome_or_escalate(
         allow_phase_mismatch=allow_phase_mismatch,
     )
     if rc == 0:
+        if queue_projection_fn is not None:
+            try:
+                _project_saved_state(
+                    load_state(state_path), queue_projection_fn, mode="submit"
+                )
+            except Exception as exc:  # noqa: BLE001
+                logger.warning(
+                    "Could not project successful apply-outcome state: %s", exc
+                )
         return 0
 
     # Non-zero exit — escalate. Operate on the raw JSON dict so unknown keys
@@ -588,15 +744,17 @@ def apply_outcome_or_escalate(
         history = raw.get("phase_history")
         if not isinstance(history, list):
             history = []
-        history.append({
-            "phase": phase,
-            "outcome": "apply_outcome_failed",
-            "at": _now_iso(),
-            "note": (
-                f"runner.py apply-outcome exited {rc}; handoff {handoff_id} "
-                f"retained un-applied. Resolve the underlying cause and resume."
-            ),
-        })
+        history.append(
+            {
+                "phase": phase,
+                "outcome": "apply_outcome_failed",
+                "at": _now_iso(),
+                "note": (
+                    f"runner.py apply-outcome exited {rc}; handoff {handoff_id} "
+                    f"retained un-applied. Resolve the underlying cause and resume."
+                ),
+            }
+        )
         raw["phase_history"] = history
         # v5 pass-through (D7): a v4 file being escalated must come back out as
         # a v5 file, or the next load_state migration would silently invent the
@@ -604,22 +762,39 @@ def apply_outcome_or_escalate(
         raw.setdefault("gate_decisions", [])
         raw.setdefault("pending_gate", None)
         raw.setdefault("goal_gate", None)
+        raw.setdefault("park", None)
+        raw.setdefault("degradations", [])
         raw["schema_version"] = LOOP_STATE_SCHEMA_VERSION
-        raw["previous_phase"] = phase
-        raw["current_phase"] = "ESCALATE"
-        raw["escalation_reason"] = (
-            f"apply-outcome failed (exit {rc}) for phase {phase}; handoff "
-            f"{handoff_id} retained un-applied"
-        )
-        raw["phase_started_at"] = _now_iso()
+        # Retry-safe: an apply-outcome retry while already parked must publish
+        # the same generation and retain its original resume target. This
+        # mirrors ``enter_escalate`` rather than inventing a second ESCALATE
+        # writer with different generation semantics.
+        authoritative_phase = raw.get("current_phase")
+        if not isinstance(authoritative_phase, str) or not authoritative_phase:
+            raise ValueError(f"loop state has invalid current_phase in {path}")
+        if authoritative_phase != "ESCALATE":
+            raw["previous_phase"] = authoritative_phase
+            raw["current_phase"] = "ESCALATE"
+            raw["total_iterations"] = int(raw.get("total_iterations", 0)) + 1
+            raw["escalation_reason"] = (
+                f"apply-outcome failed (exit {rc}) for phase {phase}; handoff "
+                f"{handoff_id} retained un-applied"
+            )
+            raw["phase_started_at"] = _now_iso()
         path.write_text(json.dumps(raw, indent=2) + "\n")
+        _project_saved_state(
+            load_state(path), queue_projection_fn, mode="submit"
+        )
 
         if status_fn is not None:
             # Reload a dataclass view for the status callback signature.
             try:
                 _safe_status_call(
-                    status_fn, load_state(path), "status.escalated",
-                    f"apply-outcome failed for {phase}; escalated", urgent=True,
+                    status_fn,
+                    load_state(path),
+                    "status.escalated",
+                    f"apply-outcome failed for {phase}; escalated",
+                    urgent=True,
                 )
             except Exception:  # noqa: BLE001
                 logger.debug("status_fn call after escalate failed", exc_info=True)
@@ -630,7 +805,10 @@ def apply_outcome_or_escalate(
             "(%s). Handoff %s is retained at its path under "
             "openspec/changes/%s/handoffs/; loop-state may be inconsistent. "
             "Operator must resolve manually before resume.",
-            rc, exc, handoff_id, change_id,
+            rc,
+            exc,
+            handoff_id,
+            change_id,
         )
     return rc
 
@@ -638,6 +816,7 @@ def apply_outcome_or_escalate(
 # ---------------------------------------------------------------------------
 # Callback protocol (optional typing aid for callers)
 # ---------------------------------------------------------------------------
+
 
 class PhaseFn(Protocol):
     """Signature for phase callback functions."""
@@ -687,12 +866,14 @@ def _resolve_phase_archetype_for_state_only(
         # type checking and gracefully degrades if the bridge module is
         # missing (e.g., minimal harness environments).
         import coordination_bridge  # type: ignore[import-not-found]
+
         resolved = coordination_bridge.try_resolve_archetype_for_phase(phase, {})
     except Exception as exc:  # noqa: BLE001
         logger.warning(
             "_resolve_phase_archetype_for_state_only(%s) bridge raised: %s; "
             "leaving phase_archetype=None",
-            phase, exc,
+            phase,
+            exc,
         )
         return
     if not isinstance(resolved, dict):
@@ -705,6 +886,7 @@ def _resolve_phase_archetype_for_state_only(
 # ---------------------------------------------------------------------------
 # Internal helpers
 # ---------------------------------------------------------------------------
+
 
 def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
@@ -728,6 +910,7 @@ def _apply_transition(
     status_fn: Callable[[LoopState, str, str, bool], None] | None = None,
     *,
     change_dir: str | Path | None = None,
+    operator_authorized: bool = False,
 ) -> LoopState:
     """Compute and apply the transition, updating bookkeeping fields.
 
@@ -739,22 +922,57 @@ def _apply_transition(
        human question is outstanding.
     2. resolved target is DONE (and the edge is not ESCALATE/abandoned) → the
        goal gate must find its evidence, or ``GoalGateRefused``.
+
+    ``operator_accept`` is refused (``ValueError``) unless the caller passes
+    ``operator_authorized=True``. Only ``runner.py gate-answer`` does, and only
+    for an approved escalate_resume whose recorded answer names
+    resume_at=IMPLEMENT; every agent-reachable path (``transition``,
+    ``apply-outcome``, run_loop) leaves it False.
     """
+    if outcome == OPERATOR_ACCEPT and not operator_authorized:
+        raise ValueError(
+            "operator_accept is applied only by gate-answer for an approved "
+            "escalate_resume with resume_at=IMPLEMENT"
+        )
     if state.pending_gate:
         raise GatePending(str(state.pending_gate.get("gate", "unknown")))
+    if state.park:
+        raise ParkActive(str(state.park.get("kind", "unknown")))
 
     old_phase = state.current_phase
     next_phase = transition(state, outcome)
+    if outcome == OPERATOR_ACCEPT:
+        # No phase handler produced this outcome, so nothing else logs it: the
+        # history must show that the operator, not quorum review, moved the plan on.
+        state.phase_history.append(
+            {"phase": old_phase, "outcome": OPERATOR_ACCEPT, "at": _now_iso()}
+        )
+    if old_phase == "GATEKEEPER" and outcome in _GATEKEEPER_OUTCOMES:
+        # The host-driven path (`runner.py transition`) applies the judge's
+        # verdict here, so its review scheduling must be applied here too —
+        # not only in run_loop's GATEKEEPER handler.
+        state.gate_verdict = outcome
+        if outcome == "proceed_with_review":
+            state.val_review_enabled = True
 
     if next_phase == "DONE":
         _check_done_evidence(state, old_phase, outcome, change_dir)
+    if next_phase == "ESCALATE":
+        return enter_escalate(
+            state,
+            f"{old_phase} transitioned to ESCALATE via outcome {outcome!r}",
+            status_fn=status_fn,
+        )
 
     state.current_phase = next_phase
     state.phase_started_at = _now_iso()
     state.total_iterations += 1
     _safe_status_call(
-        status_fn, state, "phase.transition",
-        f"Phase {old_phase} -> {next_phase}", urgent=False,
+        status_fn,
+        state,
+        "phase.transition",
+        f"Phase {old_phase} -> {next_phase}",
+        urgent=False,
     )
     return state
 
@@ -780,9 +998,7 @@ def _check_done_evidence(
     # another skill's dependency tree for runs that never reach DONE.
     import goal_gate as goal_gate_module  # type: ignore[import-not-found]
 
-    verdict = goal_gate_module.check_goal_gate(
-        state, _resolve_change_dir(state, change_dir)
-    )
+    verdict = goal_gate_module.check_goal_gate(state, _resolve_change_dir(state, change_dir))
     # Merge rather than replace: the merge gate records its authorization into
     # goal_gate.evidence before SUBMIT_PR -> DONE is applied (design D2).
     prior_evidence = dict((state.goal_gate or {}).get("evidence") or {})
@@ -844,6 +1060,7 @@ def _safe_status_call(
 # run_loop — main entry point
 # ---------------------------------------------------------------------------
 
+
 def run_loop(
     change_id: str,
     change_dir: str | Path,
@@ -864,7 +1081,9 @@ def run_loop(
     assess_complexity_fn: Callable[..., Any] | None = None,
     gatekeeper_fn: Callable[[LoopState], str] | None = None,
     post_fix_validator_fn: Callable[[Path], list[str]] | None = None,
+    fix_callback: Callable[[list[dict[str, Any]], Path], None] | None = None,
     status_fn: Callable[[LoopState, str, str, bool], None] | None = None,
+    queue_projection_fn: Callable[..., Any] | None = None,
     gate_evaluator: GateEvaluator | None = None,
     cli_review_enabled: bool = True,
     force: bool = False,
@@ -906,6 +1125,11 @@ def run_loop(
         Passed through to convergence loop as ``post_fix_validator``.
         Called after fixes are applied during review phases to catch
         regressions (e.g. test failures on changed files).
+    fix_callback:
+        Real PLAN_FIX / IMPL_FIX / VAL_FIX applicator passed into
+        ``converge()``. When omitted, ``apply_phase_fixes`` dispatches a
+        scoped vendor/conductor fix. History recording wraps the
+        operation; it is not a substitute for applying edits.
     status_fn:
         Called on phase transitions and escalations to report status.
         Signature: ``(state, event_type, message, urgent) -> None``.
@@ -942,8 +1166,11 @@ def run_loop(
         state.cli_review_enabled = cli_review_enabled
         logger.info(
             "Resumed loop state at phase=%s iteration=%d",
-            state.current_phase, state.total_iterations,
+            state.current_phase,
+            state.total_iterations,
         )
+        if queue_projection_fn is not None:
+            persist_and_project(state, state_path, queue_projection_fn, mode="reconcile")
     else:
         state = LoopState(
             change_id=change_id,
@@ -957,12 +1184,15 @@ def run_loop(
     # re-applied from the caller on every run, mirroring cli_review_enabled so a
     # resume honors the flag the operator passed this time.
     state.force = force
+    if not state_path.exists():
+        persist_and_project(state, state_path, queue_projection_fn, mode="submit")
 
     gates = _GateSession(
         change_id=change_id,
         state_path=state_path,
         repo_root=worktree_path,
         evaluator=gate_evaluator,
+        queue_projection_fn=queue_projection_fn,
     )
 
     # Re-entry with an unanswered gate: report and return rather than run a
@@ -971,7 +1201,9 @@ def run_loop(
         pending = str(state.pending_gate.get("gate", "unknown"))
         logger.info("Gate %s is pending for %s; not advancing", pending, change_id)
         _safe_status_call(
-            status_fn, state, "gate.pending",
+            status_fn,
+            state,
+            "gate.pending",
             f"Gate {pending} awaiting a decision (runner.py gate-check {change_id})",
             urgent=True,
         )
@@ -1000,72 +1232,94 @@ def run_loop(
                 assess_complexity_fn=_assess,
                 gatekeeper_fn=gatekeeper_fn,
                 post_fix_validator_fn=post_fix_validator_fn,
+                fix_callback=fix_callback,
                 gates=gates,
             )
         except Exception as exc:
             logger.error("Phase %s raised: %s", phase, exc)
             state.error = str(exc)
             enter_escalate(state, f"Exception in {phase}: {exc}", status_fn=status_fn)
-            save_state(state, state_path)
+            # ESCALATE is a phase change like any other transition — route it
+            # through the same persist-then-project seam so a coordinated run
+            # can't durably enter ESCALATE while the previous queue
+            # generation stays active.
+            persist_and_project(state, state_path, queue_projection_fn, mode="submit")
             break
 
         if outcome == GATE_PENDING:
             # A gate raised a question for the host. Park in place — the answer
             # arrives out of band via `runner.py gate-answer`.
             pending = str((state.pending_gate or {}).get("gate", "unknown"))
-            save_state(state, state_path)
+            persist_and_project(state, state_path, queue_projection_fn, mode="submit")
             _safe_status_call(
-                status_fn, state, "gate.pending",
-                f"Gate {pending} awaiting a decision at {phase}", urgent=True,
+                status_fn,
+                state,
+                "gate.pending",
+                f"Gate {pending} awaiting a decision at {phase}",
+                urgent=True,
             )
             break
 
         if outcome is None:
             # Phase signalled "stay" (e.g. unresolved escalation, or a gate that
             # blocked after a human was consulted or the coordinator was down)
-            save_state(state, state_path)
+            persist_and_project(state, state_path, queue_projection_fn, mode="submit")
             break
 
         # If phase handler already changed the phase (e.g. enter_escalate),
-        # skip the normal transition — just save and continue.
+        # skip the normal transition — just persist (and project) and continue.
         if state.current_phase != phase:
-            save_state(state, state_path)
+            persist_and_project(state, state_path, queue_projection_fn, mode="submit")
             continue
 
         prev_phase = state.current_phase
         try:
             _apply_transition(
-                state, outcome, status_fn=status_fn, change_dir=change_dir,
+                state,
+                outcome,
+                status_fn=status_fn,
+                change_dir=change_dir,
             )
         except GoalGateRefused as exc:
             # A refusal is never a silent stop: it lands as an ESCALATE whose
             # reason names the missing evidence.
             enter_escalate(
-                state, f"goal gate refused: {exc.reason}", status_fn=status_fn,
+                state,
+                f"goal gate refused: {exc.reason}",
+                status_fn=status_fn,
             )
-            save_state(state, state_path)
+            persist_and_project(state, state_path, queue_projection_fn, mode="submit")
             break
         except GatePending as exc:
-            save_state(state, state_path)
+            persist_and_project(state, state_path, queue_projection_fn, mode="submit")
             _safe_status_call(
-                status_fn, state, "gate.pending",
-                f"Gate {exc.gate} awaiting a decision at {phase}", urgent=True,
+                status_fn,
+                state,
+                "gate.pending",
+                f"Gate {exc.gate} awaiting a decision at {phase}",
+                urgent=True,
             )
             break
 
         # Write handoff at major boundaries (with optional token instrumentation)
         _maybe_handoff(
-            prev_phase, state.current_phase, state, handoff_fn,
+            prev_phase,
+            state.current_phase,
+            state,
+            handoff_fn,
             token_meter_fn=token_meter_fn,
         )
 
-        save_state(state, state_path)
+        persist_and_project(state, state_path, queue_projection_fn, mode="submit")
 
     # Report DONE status
     if state.current_phase == "DONE":
         _safe_status_call(
-            status_fn, state, "phase.transition",
-            f"Loop completed for {change_id}", urgent=False,
+            status_fn,
+            state,
+            "phase.transition",
+            f"Loop completed for {change_id}",
+            urgent=False,
         )
 
     # Final memory on completion
@@ -1073,7 +1327,7 @@ def run_loop(
         mid = memory_fn(state, f"Loop completed for {change_id}")
         if mid:
             state.memory_ids.append(mid)
-            save_state(state, state_path)
+            persist_and_project(state, state_path, queue_projection_fn, mode="submit")
 
     return state
 
@@ -1081,6 +1335,7 @@ def run_loop(
 # ---------------------------------------------------------------------------
 # Phase dispatch
 # ---------------------------------------------------------------------------
+
 
 def _run_phase(
     state: LoopState,
@@ -1101,6 +1356,7 @@ def _run_phase(
     post_fix_validator_fn: Callable[[Path], list[str]] | None,
     gatekeeper_fn: Callable[[LoopState], str] | None = None,
     gates: _GateSession | None = None,
+    fix_callback: Callable[[list[dict[str, Any]], Path], None] | None = None,
 ) -> str | None:
     """Run a single phase and return the outcome string, or None to pause."""
     phase = state.current_phase
@@ -1110,7 +1366,7 @@ def _run_phase(
         return _phase_init(state, change_dir, assess_complexity_fn)
 
     if phase == "GATEKEEPER":
-        return _phase_gatekeeper(state, gatekeeper_fn, gates)
+        return _phase_gatekeeper(state, gatekeeper_fn, gates, change_dir=change_dir)
 
     if phase == "PLAN":
         return _phase_plan(state, change_dir, plan_fn, gates)
@@ -1120,10 +1376,13 @@ def _run_phase(
 
     if phase == "PLAN_REVIEW":
         return _gate_convergence_failure(
-            state, gates, phase,
+            state,
+            gates,
+            phase,
             _phase_review(
                 state, change_dir, worktree_path, converge_fn,
                 fix_mode="inline", post_fix_validator_fn=post_fix_validator_fn,
+                fix_callback=fix_callback,
             ),
         )
 
@@ -1142,6 +1401,7 @@ def _run_phase(
         return _phase_review(
             state, change_dir, worktree_path, converge_fn,
             fix_mode="targeted", post_fix_validator_fn=post_fix_validator_fn,
+            fix_callback=fix_callback,
         )
 
     if phase == "IMPL_FIX":
@@ -1149,13 +1409,17 @@ def _run_phase(
 
     if phase == "VALIDATE":
         return _gate_validation_failure(
-            state, gates, phase, _phase_validate(state, validate_fn),
+            state,
+            gates,
+            phase,
+            _phase_validate(state, validate_fn),
         )
 
     if phase == "VAL_REVIEW":
         return _phase_review(
             state, change_dir, worktree_path, converge_fn,
             fix_mode="targeted", post_fix_validator_fn=post_fix_validator_fn,
+            fix_callback=fix_callback,
         )
 
     if phase == "VAL_FIX":
@@ -1199,7 +1463,10 @@ def _gate_convergence_failure(
     gates.record(state, decision, phase=phase)
     if not decision.proceed:
         return gates.park(
-            state, decision, phase=phase, context=context,
+            state,
+            decision,
+            phase=phase,
+            context=context,
             edge={"outcome": outcome, "target": "ESCALATE"},
         )
     return outcome
@@ -1219,7 +1486,10 @@ def _gate_validation_failure(
     gates.record(state, decision, phase=phase)
     if not decision.proceed:
         return gates.park(
-            state, decision, phase=phase, context=context,
+            state,
+            decision,
+            phase=phase,
+            context=context,
             edge={"outcome": outcome, "target": TRANSITIONS[phase][outcome]},
         )
     return outcome
@@ -1228,8 +1498,7 @@ def _gate_validation_failure(
 def _failing_validation_section(state: LoopState) -> str:
     """Best-effort name of what failed, for the operator-facing gate context."""
     titles = [
-        f.get("title") for f in state.blocking_findings
-        if isinstance(f, dict) and f.get("title")
+        f.get("title") for f in state.blocking_findings if isinstance(f, dict) and f.get("title")
     ]
     return "; ".join(str(t) for t in titles) if titles else "unspecified"
 
@@ -1237,6 +1506,7 @@ def _failing_validation_section(state: LoopState) -> str:
 # ---------------------------------------------------------------------------
 # Individual phase implementations
 # ---------------------------------------------------------------------------
+
 
 def _phase_init(
     state: LoopState,
@@ -1299,9 +1569,7 @@ _RISK_SIGNAL_KEYS: tuple[str, ...] = (
     "has_broad_write_scope",
 )
 
-_GATEKEEPER_OUTCOMES: frozenset[str] = frozenset(
-    {"proceed", "proceed_with_review", "escalate"}
-)
+_GATEKEEPER_OUTCOMES: frozenset[str] = frozenset({"proceed", "proceed_with_review", "escalate"})
 
 # Gate status for "could not be checked" (OpenSpec introduce-fitness-function-gates,
 # design decision D6). A fail-open path must be distinguishable from a real pass,
@@ -1339,6 +1607,8 @@ def _phase_gatekeeper(
     state: LoopState,
     gatekeeper_fn: Callable[[LoopState], str] | None,
     gates: _GateSession | None = None,
+    *,
+    change_dir: Path | None = None,
 ) -> str | None:
     """Judge whether the change is verifiable and low-risk enough to automate.
 
@@ -1346,6 +1616,12 @@ def _phase_gatekeeper(
     returns ``proceed`` / ``proceed_with_review`` / ``escalate``. When no judge
     is wired (headless CI, coordinator down, unit tests) the gate falls back to
     a permissive signal-only verdict rather than blocking.
+
+    When ``change_dir`` is known, a second, calibrated shadow judgment (design
+    `run-the-gatekeeper-as-a-scored-decision-in-shadow-mode`, D1) runs
+    alongside this decision and records its own candidate verdict to
+    ``state.phase_history`` for later disagreement measurement. It never
+    influences the value this function returns.
     """
     gates = gates or _fallback_gate_session(state)
     state.phase_started_at = _now_iso()
@@ -1371,6 +1647,16 @@ def _phase_gatekeeper(
         )
 
     state.gate_verdict = outcome
+
+    # Shadow judgment runs immediately once the acting verdict is fixed, and
+    # strictly before any branch below that can return early (the escalation
+    # approval gate parking BLOCKED). Every GATEKEEPER run gets a shadow
+    # record regardless of which exit path the acting verdict takes -- a
+    # Codex review finding on PR #591 caught the escalate-and-park path
+    # skipping it when the call lived after this block.
+    if shadow_gatekeeper_judgment is not None:
+        shadow_gatekeeper_judgment(state, change_dir, acting_verdict=outcome)
+
     if outcome == "proceed_with_review":
         state.val_review_enabled = True
     elif outcome == "escalate":
@@ -1384,7 +1670,10 @@ def _phase_gatekeeper(
         gates.record(state, decision, phase="GATEKEEPER")
         if not decision.proceed:
             return gates.park(
-                state, decision, phase="GATEKEEPER", context=context,
+                state,
+                decision,
+                phase="GATEKEEPER",
+                context=context,
                 edge={"outcome": outcome, "target": "ESCALATE"},
             )
         # Route through the escalation helper so previous_phase and
@@ -1394,9 +1683,9 @@ def _phase_gatekeeper(
         # ESCALATE "resolved" -> _previous_phase resume path.
         enter_escalate(
             state,
-            "GATEKEEPER judged the change unverifiable or too risky for "
-            "autonomous execution",
+            "GATEKEEPER judged the change unverifiable or too risky for autonomous execution",
         )
+
     return outcome
 
 
@@ -1439,7 +1728,10 @@ def _phase_plan(
     gates.record(state, decision, phase="PLAN")
     if not decision.proceed:
         return gates.park(
-            state, decision, phase="PLAN", context=context,
+            state,
+            decision,
+            phase="PLAN",
+            context=context,
             edge={"outcome": outcome, "target": "PLAN_ITERATE"},
         )
     return outcome
@@ -1464,6 +1756,48 @@ _PHASE_TO_REVIEW_TYPE: dict[str, str] = {
 }
 
 
+def _make_phase_fix_callback(
+    state: LoopState,
+    *,
+    fix_phase: str | None,
+    fix_mode: str,
+    change_dir: Path,
+    user_callback: Callable[[list[dict[str, Any]], Path], None] | None,
+) -> Callable[[list[dict[str, Any]], Path], None]:
+    """Wrap PLAN_FIX / IMPL_FIX / VAL_FIX around a real applicator.
+
+    History recording is a sub-step around the actual operation, not a
+    substitute for applying edits.
+    """
+
+    def _fix(blocking_items: list[dict[str, Any]], worktree: Path) -> None:
+        if fix_phase:
+            state.phase_history.append({
+                "phase": fix_phase,
+                "outcome": "fix_callback",
+                "at": _now_iso(),
+                "sub_step": True,
+                "blocking_count": len(blocking_items),
+            })
+        if user_callback is not None:
+            user_callback(blocking_items, worktree)
+            return
+        if apply_phase_fixes is None:
+            raise RuntimeError(
+                "phase_fixer.apply_phase_fixes is unavailable and no "
+                "fix_callback was provided"
+            )
+        apply_phase_fixes(
+            blocking_items,
+            worktree,
+            fix_mode=fix_mode,
+            change_dir=change_dir,
+            package_authors=state.package_authors,
+        )
+
+    return _fix
+
+
 def _phase_review(
     state: LoopState,
     change_dir: Path,
@@ -1471,6 +1805,7 @@ def _phase_review(
     converge_fn: Callable[..., Any] | None,
     fix_mode: str,
     post_fix_validator_fn: Callable[[Path], list[str]] | None = None,
+    fix_callback: Callable[[list[dict[str, Any]], Path], None] | None = None,
 ) -> str:
     """Run a convergence review loop for the current review phase."""
     state.iteration += 1
@@ -1482,12 +1817,25 @@ def _phase_review(
 
     if converge_fn is not None:
         review_type = _PHASE_TO_REVIEW_TYPE.get(state.current_phase, "plan")
+        fix_phase = {
+            "PLAN_REVIEW": "PLAN_FIX",
+            "IMPL_REVIEW": "IMPL_FIX",
+            "VAL_REVIEW": "VAL_FIX",
+        }.get(state.current_phase)
+
         converge_kwargs: dict[str, Any] = {
             "change_id": state.change_id,
             "review_type": review_type,
             "artifacts_dir": change_dir,
             "worktree_path": worktree_path,
             "fix_mode": fix_mode,
+            "fix_callback": _make_phase_fix_callback(
+                state,
+                fix_phase=fix_phase,
+                fix_mode=fix_mode,
+                change_dir=change_dir,
+                user_callback=fix_callback,
+            ),
         }
         if post_fix_validator_fn is not None:
             converge_kwargs["post_fix_validator"] = post_fix_validator_fn
@@ -1513,7 +1861,9 @@ def _phase_review(
         if converged:
             state.iteration = 0
             return "converged"
-        return "not_converged"
+        # Inner converge() already ran fix_callback. Remaining
+        # non-convergence is max_iter/stalled, not an outer PLAN_FIX bounce.
+        return "max_iter"
 
     # No converge function — assume converged
     state.iteration = 0
@@ -1543,9 +1893,7 @@ def _phase_validate(
     # that record from `runner.py apply-outcome`; an in-process run_loop has no
     # other writer, so without this line the goal gate could never pass and DONE
     # would be unreachable for the in-process driver.
-    state.phase_history.append(
-        {"phase": "VALIDATE", "outcome": outcome, "at": _now_iso()}
-    )
+    state.phase_history.append({"phase": "VALIDATE", "outcome": outcome, "at": _now_iso()})
     return outcome
 
 
@@ -1581,10 +1929,13 @@ def _phase_submit_pr(
         "pr_url": _pr_url(state),
         "branch": branch,
         "change_id": state.change_id,
+        **verified_head_context(state.change_id),
     }
     merge_decision = gates.evaluate(Gate.MERGE, merge_context)
     gates.record(
-        state, merge_decision, phase="SUBMIT_PR",
+        state,
+        merge_decision,
+        phase="SUBMIT_PR",
         extra=(
             {"merge_authorized": True, "pr_url": merge_context["pr_url"]}
             if merge_decision.proceed
@@ -1593,24 +1944,112 @@ def _phase_submit_pr(
     )
     if not merge_decision.proceed:
         return gates.park(
-            state, merge_decision, phase="SUBMIT_PR", context=merge_context,
+            state,
+            merge_decision,
+            phase="SUBMIT_PR",
+            context=merge_context,
             edge={"outcome": outcome, "target": "DONE"},
         )
-    record_merge_authorization(state, merge_context["pr_url"])
+    record_merge_authorization(
+        state, merge_context["pr_url"], verified_head=verified_head_from_context(merge_context),
+    )
     return outcome
 
 
-def record_merge_authorization(state: LoopState, pr_url: str | None) -> None:
+VERIFIED_HEAD_BASES = ("origin/main", "main")
+
+
+def _load_merge_evidence() -> Any:
+    """Load merge-pull-requests' ``merge_evidence`` by file path.
+
+    Loaded by path rather than via ``sys.path`` so no module of that skill can
+    shadow one of autopilot's; ``merge_evidence`` appends its own directory to
+    import ``verdict_binding``.
+    """
+    import importlib.util
+
+    module_name = "_autopilot_merge_evidence"
+    if module_name in sys.modules:
+        return sys.modules[module_name]
+    path = _SCRIPTS_DIR.parent.parent / "merge-pull-requests" / "scripts" / "merge_evidence.py"
+    spec = importlib.util.spec_from_file_location(module_name, path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"cannot load {path}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    sys.modules[module_name] = module
+    return module
+
+
+def verified_head_context(
+    change_id: str | None,
+    repo_root: str | Path | None = None,
+    *,
+    bases: tuple[str, ...] = VERIFIED_HEAD_BASES,
+    head: str = "HEAD",
+) -> dict[str, Any]:
+    """The head Gate.MERGE authorizes: ``verified_head_sha/_patch_id/_base``.
+
+    The patch-id excludes this change's loop bookkeeping, so recording the
+    authorization does not change it (design D3/D4). On failure the context
+    carries ``verified_head_error`` instead, and the authorization is recorded
+    without evidence; the gate itself is unchanged.
+    """
+    try:
+        merge_evidence = _load_merge_evidence()
+    except Exception as exc:  # noqa: BLE001 - evidence is best-effort, gate is not
+        return {"verified_head_error": f"merge_evidence unavailable: {exc}"}
+    root = Path(repo_root) if repo_root is not None else Path.cwd()
+    errors = []
+    for base in bases:
+        try:
+            evidence = merge_evidence.head_evidence(root, base, head, change_id or "")
+        except merge_evidence.EvidenceUnavailable as exc:
+            errors.append(f"{base}: {exc}")
+            continue
+        return {
+            "verified_head_sha": evidence["head_sha"],
+            "verified_patch_id": evidence["patch_id"],
+            "verified_base": evidence["base"],
+            "verified_bound_at": evidence["bound_at"],
+        }
+    return {"verified_head_error": "; ".join(errors) or "no base ref"}
+
+
+def verified_head_from_context(context: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The ``verified_head`` evidence record a merge gate context carries, if any."""
+    context = context or {}
+    head_sha = context.get("verified_head_sha")
+    if not head_sha:
+        return None
+    return {
+        "head_sha": head_sha,
+        "patch_id": context.get("verified_patch_id"),
+        "base": context.get("verified_base"),
+        "bound_at": context.get("verified_bound_at") or _now_iso(),
+    }
+
+
+def record_merge_authorization(
+    state: LoopState,
+    pr_url: str | None,
+    verified_head: dict[str, Any] | None = None,
+) -> None:
     """Record that merge was authorized — the loop never merges (design D2).
 
     Written into ``goal_gate.evidence`` so the authorization travels with the
     DONE verdict; ``_check_done_evidence`` merges the goal gate's own evidence
-    on top rather than replacing it.
+    on top rather than replacing it. ``verified_head`` names the head SHA and
+    patch-id the human authorized; ``/cleanup-feature`` refuses to merge a
+    live head whose patch-id differs (``merge_pr.py --loop-state``).
     """
+    evidence: dict[str, Any] = {"merge_authorized": True, "pr_url": pr_url}
+    if verified_head:
+        evidence["verified_head"] = dict(verified_head)
     state.goal_gate = {
         "verdict": "pending",
         "reason": "merge authorized; DONE evidence not yet checked",
-        "evidence": {"merge_authorized": True, "pr_url": pr_url},
+        "evidence": evidence,
     }
 
 
@@ -1627,7 +2066,7 @@ def _pr_url(state: LoopState) -> str | None:
             continue
         note = entry.get("note")
         if isinstance(note, str) and "http" in note:
-            return note[note.index("http"):].split()[0]
+            return note[note.index("http") :].split()[0]
     return None
 
 
@@ -1656,7 +2095,10 @@ def _phase_escalate(
     if not decision.proceed:
         # Stay in ESCALATE — caller saves and breaks
         return gates.park(
-            state, decision, phase="ESCALATE", context=context,
+            state,
+            decision,
+            phase="ESCALATE",
+            context=context,
             edge={"outcome": "resolved", "target": state.previous_phase or ""},
         )
     return "resolved"
@@ -1721,7 +2163,8 @@ def _maybe_handoff(
     except ImportError:
         logger.warning(
             "handoff_builder not importable; skipping structured handoff at %s -> %s",
-            prev_phase, next_phase,
+            prev_phase,
+            next_phase,
         )
         return
     record = build_phase_record(state, prev_phase, next_phase)

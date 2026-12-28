@@ -18,10 +18,11 @@ from typing import Any
 
 import pytest
 
-_HOOK = (
-    Path(__file__).resolve().parents[2]
-    / "session-bootstrap" / "scripts" / "hooks" / "check_compact.py"
+_HOOKS_DIR = (
+    Path(__file__).resolve().parents[2] / "session-bootstrap" / "scripts" / "hooks"
 )
+_HOOK = _HOOKS_DIR / "check_compact.py"
+_PRECOMPACT_HOOK = _HOOKS_DIR / "precompact_handoff.py"
 
 
 def _run_hook(
@@ -30,17 +31,24 @@ def _run_hook(
     home: Path,
     cwd: Path,
     env_extra: dict[str, str] | None = None,
+    hook: Path = _HOOK,
 ) -> subprocess.CompletedProcess[str]:
     env = os.environ.copy()
     env["HOME"] = str(home)
+    # Identity comes from the payload unless a test opts into an env source;
+    # the developer's own session variables must not leak into the key.
+    env.pop("AGENT_ID", None)
+    env.pop("SESSION_ID", None)
+    env.pop("COORDINATION_API_URL", None)
     # Strip ANTHROPIC_API_KEY so the proxy path is exercised by default.
     env.pop("ANTHROPIC_API_KEY", None)
     env.pop("CLAUDE_COMPACT_THRESHOLD_PCT", None)
     env.pop("CLAUDE_CONTEXT_LIMIT", None)
+    env.pop("CLAUDE_COMPACT_SYNC_PCT", None)
     if env_extra:
         env.update(env_extra)
     return subprocess.run(
-        [sys.executable, str(_HOOK)],
+        [sys.executable, str(hook)],
         input=json.dumps(hook_input),
         capture_output=True,
         text=True,
@@ -50,14 +58,36 @@ def _run_hook(
     )
 
 
-def _write_transcript(path: Path, message_chars: int) -> None:
+def _write_transcript(
+    path: Path, message_chars: int, *, cwd: Path | None = None,
+    mention: str = "",
+) -> None:
     """Write a transcript JSONL whose total content length is approximately
     message_chars (split across one large user message). Token estimate via
-    proxy = chars // 4."""
+    proxy = chars // 4. ``cwd`` and ``mention`` scope the session: the row
+    records cwd as a working directory and the content names a change id."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    body = "x" * message_chars
-    row = {"message": {"role": "user", "content": body}}
+    body = (mention + " " if mention else "") + "x" * message_chars
+    row: dict[str, Any] = {"message": {"role": "user", "content": body}}
+    if cwd is not None:
+        row["cwd"] = str(cwd)
     path.write_text(json.dumps(row) + "\n")
+
+
+def _session_payload(
+    tmp_path: Path, cwds: list[Path], mentions: list[str],
+    session_id: str = "sess-1",
+) -> dict:
+    """A Stop-hook payload whose transcript records ``cwds`` as working
+    directories and mentions each change id in ``mentions``."""
+    transcript = tmp_path / f"{session_id}.jsonl"
+    rows = [
+        {"cwd": str(cwd), "message": {"role": "user", "content": " ".join(mentions)}}
+        for cwd in cwds
+    ]
+    transcript.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    return {"session_id": session_id, "transcript_path": str(transcript),
+            "cwd": str(cwds[0])}
 
 
 def _write_handoff(cwd: Path, change_id: str, phase: str, n: int = 1) -> Path:
@@ -147,27 +177,121 @@ def test_above_threshold_blocks(isolated: tuple[Path, Path]) -> None:
     assert "Context window" in decision["reason"]
 
 
-def test_phase_boundary_blocks_when_below_threshold(
-    isolated: tuple[Path, Path],
-) -> None:
-    home, cwd = isolated
-    transcript = cwd / "session.jsonl"
-    _write_transcript(transcript, 1000)  # well below threshold
+_SMALL_LIMIT = {"CLAUDE_CONTEXT_LIMIT": "1000", "CLAUDE_COMPACT_THRESHOLD_PCT": "90",
+                "CLAUDE_COMPACT_SYNC_PCT": "50"}
+
+
+def _applied_boundary(cwd: Path) -> None:
     _write_handoff(cwd, "test-change", "implementation")
     _write_loop_state(
         cwd, "test-change",
         "openspec/changes/test-change/handoffs/implementation-1.json",
     )
+
+
+def test_phase_boundary_near_the_limit_blocks_with_state_capture(
+    isolated: tuple[Path, Path],
+) -> None:
+    home, cwd = isolated
+    transcript = cwd / "session.jsonl"
+    # ~600 tokens of 1000: past the sync threshold, below the hard limit
+    _write_transcript(transcript, 2400, cwd=cwd, mention="/autopilot test-change")
+    _applied_boundary(cwd)
     result = _run_hook(
-        hook_input={"transcript_path": str(transcript)},
-        home=home,
-        cwd=cwd,
+        hook_input={"session_id": "sess-1", "cwd": str(cwd),
+                    "transcript_path": str(transcript)},
+        home=home, cwd=cwd, env_extra=_SMALL_LIMIT,
     )
-    assert result.returncode == 0
     decision = json.loads(result.stdout)
     assert decision["decision"] == "block"
-    assert "implementation" in decision["reason"]
-    assert "decomposition" in decision["reason"].lower()
+    assert "implementation handoff applied" in decision["reason"]
+    assert "capture state now" in decision["reason"].lower()
+    assert "/compact" in decision["reason"]
+
+
+def test_phase_boundary_far_from_the_limit_does_not_block(
+    isolated: tuple[Path, Path],
+) -> None:
+    home, cwd = isolated
+    transcript = cwd / "session.jsonl"
+    _write_transcript(transcript, 1000, cwd=cwd, mention="/autopilot test-change")
+    _applied_boundary(cwd)
+    result = _run_hook(
+        hook_input={"session_id": "sess-1", "cwd": str(cwd),
+                    "transcript_path": str(transcript)},
+        home=home, cwd=cwd, env_extra=_SMALL_LIMIT,
+    )
+    assert result.returncode == 0
+    assert result.stdout.strip() == ""
+
+
+def _turn(tool: str, tool_input: dict[str, Any]) -> list[dict[str, Any]]:
+    return [
+        {"message": {"role": "user", "content": "x" * 2400}},
+        {"message": {"role": "assistant", "content": [
+            {"type": "tool_use", "id": "t1", "name": tool, "input": tool_input}]}},
+        {"message": {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": "t1", "content": "ok"}]}},
+        {"message": {"role": "assistant", "content": [{"type": "text", "text": "done"}]}},
+    ]
+
+
+@pytest.mark.parametrize(
+    ("tool", "tool_input", "label"),
+    [
+        ("Bash", {"command": "git push -u origin feature"}, "git push"),
+        ("mcp__github__merge_pull_request", {"pullNumber": 1}, "pull request merge"),
+    ],
+)
+def test_a_turn_that_pushed_or_merged_is_a_sync_point(
+    isolated: tuple[Path, Path], tool: str, tool_input: dict[str, Any], label: str,
+) -> None:
+    home, cwd = isolated
+    transcript = cwd / "session.jsonl"
+    transcript.write_text("".join(json.dumps(r) + "\n" for r in _turn(tool, tool_input)))
+    result = _run_hook(
+        hook_input={"session_id": "sess-1", "cwd": str(cwd),
+                    "transcript_path": str(transcript)},
+        home=home, cwd=cwd, env_extra=_SMALL_LIMIT,
+    )
+    decision = json.loads(result.stdout)
+    assert decision["decision"] == "block"
+    assert f"({label})" in decision["reason"]
+
+
+def test_a_turn_without_a_sync_action_waits_for_the_hard_limit(
+    isolated: tuple[Path, Path],
+) -> None:
+    home, cwd = isolated
+    transcript = cwd / "session.jsonl"
+    rows = _turn("Bash", {"command": "git status"})
+    transcript.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    result = _run_hook(
+        hook_input={"session_id": "sess-1", "cwd": str(cwd),
+                    "transcript_path": str(transcript)},
+        home=home, cwd=cwd, env_extra=_SMALL_LIMIT,
+    )
+    assert result.stdout.strip() == ""
+
+
+def test_only_the_window_after_the_last_compaction_is_measured(
+    isolated: tuple[Path, Path],
+) -> None:
+    home, cwd = isolated
+    transcript = cwd / "session.jsonl"
+    rows = [
+        {"message": {"role": "user", "content": "x" * 40_000}},  # pre-compaction
+        {"type": "system", "subtype": "compact_boundary", "content": "Conversation compacted"},
+        {"message": {"role": "user", "content": "summary " + "y" * 400}, "isCompactSummary": True},
+    ]
+    transcript.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    result = _run_hook(
+        hook_input={"session_id": "sess-1", "cwd": str(cwd),
+                    "transcript_path": str(transcript)},
+        home=home, cwd=cwd,
+        env_extra={"CLAUDE_CONTEXT_LIMIT": "1000", "CLAUDE_COMPACT_THRESHOLD_PCT": "70"},
+    )
+    assert result.stdout.strip() == ""
 
 
 def test_old_phase_boundary_does_not_block(isolated: tuple[Path, Path]) -> None:
@@ -250,6 +374,96 @@ def test_threshold_trip_creates_flag(isolated: tuple[Path, Path]) -> None:
         },
     )
     assert (home / ".claude" / "compact-pending-flagger.flag").exists()
+
+
+def test_other_sessions_applied_handoff_does_not_block(
+    isolated: tuple[Path, Path],
+) -> None:
+    """Regression: an applied handoff for a change this session never touched
+    (another session's autopilot run) must not request /compact here."""
+    home, cwd = isolated
+    transcript = cwd / "session.jsonl"
+    _write_transcript(transcript, 1000, cwd=cwd, mention="/autopilot my-change")
+    _write_handoff(cwd, "their-change", "implementation")
+    _write_loop_state(
+        cwd, "their-change",
+        "openspec/changes/their-change/handoffs/implementation-1.json",
+    )
+    result = _run_hook(
+        hook_input={"session_id": "sess-1", "cwd": str(cwd),
+                    "transcript_path": str(transcript)},
+        home=home,
+        cwd=cwd,
+    )
+    assert result.returncode == 0
+    assert result.stdout == ""
+
+
+def test_flag_keyed_on_payload_session_id(isolated: tuple[Path, Path]) -> None:
+    """Regression: with AGENT_ID unset the flag used to be
+    compact-pending-unknown.flag, shared by every session on the machine."""
+    home, cwd = isolated
+    transcript = cwd / "session.jsonl"
+    _write_transcript(transcript, 4000)
+    result = _run_hook(
+        hook_input={"session_id": "abc-123", "transcript_path": str(transcript)},
+        home=home,
+        cwd=cwd,
+        env_extra={
+            "CLAUDE_CONTEXT_LIMIT": "1000",
+            "CLAUDE_COMPACT_THRESHOLD_PCT": "70",
+        },
+    )
+    decision = json.loads(result.stdout)
+    assert "session=abc-123" in decision["reason"]
+    assert "unknown" not in decision["reason"]
+    assert (home / ".claude" / "compact-pending-abc-123.flag").exists()
+    assert not (home / ".claude" / "compact-pending-unknown.flag").exists()
+
+
+def test_session_flag_does_not_suppress_other_session(
+    isolated: tuple[Path, Path],
+) -> None:
+    home, cwd = isolated
+    flag_a = home / ".claude" / "compact-pending-session-a.flag"
+    flag_a.parent.mkdir(parents=True, exist_ok=True)
+    flag_a.touch()
+    transcript = cwd / "session.jsonl"
+    _write_transcript(transcript, 4000)
+    result = _run_hook(
+        hook_input={"session_id": "session-b", "transcript_path": str(transcript)},
+        home=home,
+        cwd=cwd,
+        env_extra={
+            "CLAUDE_CONTEXT_LIMIT": "1000",
+            "CLAUDE_COMPACT_THRESHOLD_PCT": "70",
+        },
+    )
+    assert json.loads(result.stdout)["decision"] == "block"
+
+
+def test_precompact_clears_the_flag_stop_created(
+    isolated: tuple[Path, Path],
+) -> None:
+    """Stop and PreCompact must derive the same key from their payloads, so
+    compaction re-arms the hook for the next threshold crossing."""
+    home, cwd = isolated
+    transcript = cwd / "session.jsonl"
+    _write_transcript(transcript, 4000)
+    payload = {"session_id": "round-trip", "transcript_path": str(transcript)}
+    env = {"CLAUDE_CONTEXT_LIMIT": "1000", "CLAUDE_COMPACT_THRESHOLD_PCT": "70"}
+    flag = home / ".claude" / "compact-pending-round-trip.flag"
+
+    _run_hook(hook_input=payload, home=home, cwd=cwd, env_extra=env)
+    assert flag.exists()
+    precompact = _run_hook(
+        hook_input={**payload, "hook_event_name": "PreCompact"},
+        home=home, cwd=cwd, hook=_PRECOMPACT_HOOK,
+    )
+    assert precompact.returncode == 0
+    assert not flag.exists()
+    rearmed = _run_hook(hook_input=payload, home=home, cwd=cwd, env_extra=env)
+    assert json.loads(rearmed.stdout)["decision"] == "block"
 
 
 def test_malformed_transcript_does_not_crash(
@@ -364,13 +578,16 @@ def test_recent_phase_boundary_finds_in_cwd(
     # Stub git worktree list to return only this directory.
     monkeypatch.setattr(hook_module, "_all_worktree_roots",
                          lambda: [tmp_path])
-    assert hook_module._recent_phase_boundary() == "implementation"
+    payload = _session_payload(tmp_path, [tmp_path], ["test"])
+    assert hook_module._recent_phase_boundary(payload) == "implementation"
 
 
-def test_recent_phase_boundary_scans_all_worktrees(
+def test_recent_phase_boundary_scans_session_worktrees(
     hook_module: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A handoff written in a sibling worktree must be visible from cwd."""
+    """A handoff written in a sibling worktree the session has worked in must
+    be visible from cwd (e.g. autopilot applying an outcome in the feature
+    worktree while the session started in the main checkout)."""
     main_root = tmp_path / "main"
     sibling = tmp_path / "wt-pkg-a"
     main_root.mkdir()
@@ -388,7 +605,8 @@ def test_recent_phase_boundary_scans_all_worktrees(
     monkeypatch.chdir(main_root)  # pretend we're in the main checkout
     monkeypatch.setattr(hook_module, "_all_worktree_roots",
                          lambda: [main_root, sibling])
-    assert hook_module._recent_phase_boundary() == "validation"
+    payload = _session_payload(tmp_path, [main_root, sibling], ["test"])
+    assert hook_module._recent_phase_boundary(payload) == "validation"
 
 
 def test_sdk_cache_hits_when_transcript_unchanged(
@@ -447,3 +665,25 @@ def test_sdk_cache_invalidates_on_transcript_change(
     cache.write_text(json.dumps(cache_data))
     assert hook_module._measure_tokens(transcript) == 200
     assert call_count["n"] == 2
+
+
+def test_sdk_cache_is_not_reused_across_a_compaction(
+    hook_module: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Within the TTL a changed transcript may reuse the cached count, but not
+    once a compaction happened: the window that count measured is gone."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test")
+    transcript = tmp_path / "session.jsonl"
+    transcript.write_text(json.dumps({"message": {"role": "user", "content": "x" * 400}}) + "\n")
+    counts = iter([900_000, 5_000])
+    monkeypatch.setattr(hook_module, "_sdk_estimate", lambda _m, _model: next(counts))
+
+    assert hook_module._measure_tokens(transcript) == 900_000
+    with transcript.open("a") as f:
+        f.write(json.dumps({"type": "system", "subtype": "compact_boundary"}) + "\n")
+        f.write(json.dumps({"message": {"role": "user", "content": "summary"}}) + "\n")
+    stamp = transcript.stat().st_mtime + 5
+    os.utime(transcript, (stamp, stamp))  # changed, yet inside the 30s TTL
+
+    assert hook_module._measure_tokens(transcript) == 5_000

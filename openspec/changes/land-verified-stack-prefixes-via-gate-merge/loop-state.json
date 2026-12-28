@@ -1,0 +1,274 @@
+{
+  "schema_version": 6,
+  "change_id": "land-verified-stack-prefixes-via-gate-merge",
+  "current_phase": "SUBMIT_PR",
+  "iteration": 0,
+  "total_iterations": 11,
+  "max_phase_iterations": 3,
+  "findings_trend": [],
+  "blocking_findings": [],
+  "vendor_availability": {},
+  "packages_status": {},
+  "package_authors": {},
+  "implementation_strategy": {},
+  "memory_ids": [],
+  "handoff_ids": [
+    "inline-gatekeeper-1",
+    "inline-plan-1",
+    "inline-plan-iterate-1",
+    "inline-plan-review-skipped",
+    "inline-implement-sequential",
+    "inline-impl-iterate",
+    "inline-impl-review-skipped",
+    "inline-validate",
+    "pr-784"
+  ],
+  "phase_history": [
+    {
+      "at": "2026-12-10T10:35:17.468841+00:00",
+      "note": "Invalid outcome 'initialized' for phase 'INIT'",
+      "outcome": "transition_failed",
+      "phase": "INIT"
+    },
+    {
+      "at": "2026-12-10T10:35:44.360186+00:00",
+      "outcome": "proceed",
+      "phase": "GATEKEEPER"
+    },
+    {
+      "at": "2026-12-10T10:39:18.498097+00:00",
+      "outcome": "exists",
+      "phase": "PLAN"
+    },
+    {
+      "at": "2026-12-10T10:39:40.526702+00:00",
+      "outcome": "complete",
+      "phase": "PLAN_ITERATE"
+    },
+    {
+      "at": "2026-12-10T10:40:58.247640+00:00",
+      "outcome": "converged",
+      "phase": "PLAN_REVIEW"
+    },
+    {
+      "at": "2026-12-10T10:57:08.855741+00:00",
+      "outcome": "complete",
+      "phase": "IMPLEMENT"
+    },
+    {
+      "at": "2026-12-10T10:57:19.447659+00:00",
+      "outcome": "complete",
+      "phase": "IMPL_ITERATE"
+    },
+    {
+      "at": "2026-12-10T10:57:23.101729+00:00",
+      "outcome": "converged",
+      "phase": "IMPL_REVIEW"
+    },
+    {
+      "at": "2026-12-10T11:03:56.656760+00:00",
+      "outcome": "passed",
+      "phase": "VALIDATE"
+    },
+    {
+      "at": "2026-12-10T11:04:24.035083+00:00",
+      "outcome": "created",
+      "phase": "SUBMIT_PR"
+    }
+  ],
+  "last_handoff_id": "pr-784",
+  "started_at": "2026-12-10T10:33:51.907609+00:00",
+  "phase_started_at": "2026-12-10T11:03:56.874010+00:00",
+  "previous_phase": "INIT",
+  "escalation_reason": "logical transition failure: Invalid outcome 'initialized' for phase 'INIT'",
+  "val_review_enabled": false,
+  "cli_review_enabled": true,
+  "error": null,
+  "phase_archetype": null,
+  "force": false,
+  "gate_signals": {},
+  "gate_verdict": "proceed",
+  "gate_decisions": [
+    {
+      "approval_id": null,
+      "authorizing_disposition": "block",
+      "default_action": null,
+      "disposition": "block",
+      "gate": "escalate_resume",
+      "notified": null,
+      "outcome": "blocked",
+      "phase": "ESCALATE",
+      "posture_present": true,
+      "provenance": {
+        "posture_digest": "e8262346bb6004a61154ca0832650ed5ec4fa6a4d9b5cde30302333c0f067a24",
+        "source": "posture"
+      },
+      "reason": "gate 'escalate_resume' parked: trust posture disposition is block",
+      "recorded_at": "2026-12-10T10:35:28.412179+00:00",
+      "resolution": "posture_block",
+      "timeout_seconds": null
+    },
+    {
+      "approval_id": null,
+      "authorizing_disposition": "block",
+      "default_action": null,
+      "disposition": "block",
+      "gate": "escalate_resume",
+      "note": "Resume after host bookkeeping error (invalid INIT outcome); autopilot per-phase approvals covered by roadmap-altitude approval gate-decision:b5ce410e-403b-4049-811e-d43a00686305",
+      "notified": null,
+      "outcome": "proceed",
+      "phase": "ESCALATE",
+      "posture_present": true,
+      "provenance": {
+        "approval_ref": "gate-decision:b5ce410e-403b-4049-811e-d43a00686305",
+        "source": "human"
+      },
+      "reason": "gate 'escalate_resume' approved by the operator \u2014 Resume after host bookkeeping error (invalid INIT outcome); autopilot per-phase approvals covered by roadmap-altitude approval gate-decision:b5ce410e-403b-4049-811e-d43a00686305",
+      "recorded_at": "2026-12-10T10:35:39.073873+00:00",
+      "resolution": "console_approved",
+      "timeout_seconds": null
+    },
+    {
+      "approval_id": null,
+      "authorizing_disposition": "block",
+      "default_action": null,
+      "disposition": "block",
+      "gate": "proposal_approval",
+      "notified": null,
+      "outcome": "blocked",
+      "phase": "PLAN",
+      "posture_present": true,
+      "provenance": {
+        "posture_digest": "e8262346bb6004a61154ca0832650ed5ec4fa6a4d9b5cde30302333c0f067a24",
+        "source": "posture"
+      },
+      "reason": "gate 'proposal_approval' parked: trust posture disposition is block (unscoped fallback: auto requires a launch marker carrying a roadmap_approval_ref)",
+      "recorded_at": "2026-12-10T10:35:49.070805+00:00",
+      "resolution": "posture_block",
+      "scope": "unscoped",
+      "timeout_seconds": null
+    },
+    {
+      "approval_id": null,
+      "authorizing_disposition": "block",
+      "default_action": null,
+      "disposition": "block",
+      "gate": "proposal_approval",
+      "note": "Proposal approved under roadmap-altitude approval gate-decision:b5ce410e-403b-4049-811e-d43a00686305 (Gate 1/Gate 2 covered)",
+      "notified": null,
+      "outcome": "proceed",
+      "phase": "PLAN",
+      "posture_present": true,
+      "provenance": {
+        "approval_ref": "gate-decision:b5ce410e-403b-4049-811e-d43a00686305",
+        "source": "human"
+      },
+      "reason": "gate 'proposal_approval' approved by the operator \u2014 Proposal approved under roadmap-altitude approval gate-decision:b5ce410e-403b-4049-811e-d43a00686305 (Gate 1/Gate 2 covered)",
+      "recorded_at": "2026-12-10T10:39:14.943632+00:00",
+      "resolution": "console_approved",
+      "timeout_seconds": null
+    },
+    {
+      "approval_id": null,
+      "authorizing_disposition": "auto",
+      "default_action": null,
+      "disposition": "auto",
+      "gate": "pr_creation",
+      "notified": null,
+      "outcome": "proceed",
+      "phase": "SUBMIT_PR",
+      "posture_present": true,
+      "provenance": {
+        "posture_digest": "e8262346bb6004a61154ca0832650ed5ec4fa6a4d9b5cde30302333c0f067a24",
+        "source": "posture"
+      },
+      "reason": "gate 'pr_creation' auto-approved by trust posture",
+      "recorded_at": "2026-12-10T11:04:03.462833+00:00",
+      "resolution": "auto",
+      "timeout_seconds": null
+    },
+    {
+      "gate": "merge",
+      "outcome": "blocked",
+      "resolution": "posture_block",
+      "authorizing_disposition": "block",
+      "reason": "gate 'merge' parked: trust posture disposition is block",
+      "approval_id": null,
+      "default_action": null,
+      "posture_present": true,
+      "notified": null,
+      "timeout_seconds": null,
+      "provenance": {
+        "source": "posture",
+        "posture_digest": "e8262346bb6004a61154ca0832650ed5ec4fa6a4d9b5cde30302333c0f067a24"
+      },
+      "disposition": "block",
+      "phase": "SUBMIT_PR",
+      "recorded_at": "2026-12-10T11:04:27.326065+00:00"
+    }
+  ],
+  "pending_gate": {
+    "schema_version": 1,
+    "change_id": "land-verified-stack-prefixes-via-gate-merge",
+    "gate": "merge",
+    "phase": "SUBMIT_PR",
+    "requested_at": "2026-12-10T11:04:27.327154+00:00",
+    "prompt": "Authorize merging this pull request? (autopilot records the authorization only; /cleanup-feature merges)",
+    "context": {
+      "pr_url": "https://github.com/jankneumann/agentic-coding-tools/pull/784",
+      "verified_head_sha": "1584e63ca58264946f2e8dbe461e10194e88d845",
+      "verified_patch_id": "c5ea23507e80df4925f0aa86425f8c62bf43273a",
+      "verified_base": "origin/main",
+      "verified_bound_at": "2026-12-10T11:04:24.226084+00:00"
+    },
+    "posture": {
+      "disposition": "block",
+      "posture_present": true,
+      "posture_digest": "e8262346bb6004a61154ca0832650ed5ec4fa6a4d9b5cde30302333c0f067a24"
+    }
+  },
+  "goal_gate": null,
+  "park": null,
+  "degradations": [
+    {
+      "code": "review_skipped",
+      "detail": "fewer than 2 dispatchable review lanes (claude_code only)",
+      "phase": "PLAN_REVIEW"
+    },
+    {
+      "code": "review_skipped",
+      "detail": "fewer than 2 dispatchable review lanes (claude_code only)",
+      "phase": "IMPL_REVIEW"
+    },
+    {
+      "code": "phase_fallback_inline",
+      "detail": "no dispatch adapter (Agent tool) in sub-agent session; phase run inline by implementer",
+      "phase": "GATEKEEPER"
+    },
+    {
+      "code": "phase_fallback_inline",
+      "detail": "no dispatch adapter (Agent tool) in sub-agent session; phase run inline by implementer",
+      "phase": "PLAN_ITERATE"
+    },
+    {
+      "code": "phase_fallback_inline",
+      "detail": "no dispatch adapter (Agent tool) in sub-agent session; phase run inline by implementer",
+      "phase": "IMPLEMENT"
+    },
+    {
+      "code": "phase_fallback_inline",
+      "detail": "no dispatch adapter (Agent tool) in sub-agent session; phase run inline by implementer",
+      "phase": "IMPL_ITERATE"
+    },
+    {
+      "code": "phase_fallback_inline",
+      "detail": "no dispatch adapter (Agent tool) in sub-agent session; phase run inline by implementer",
+      "phase": "VALIDATE"
+    },
+    {
+      "code": "audit_sink_failed",
+      "detail": "coordinator audit sink unreachable (db unreachable) when recording gate decisions",
+      "phase": "ESCALATE"
+    }
+  ]
+}

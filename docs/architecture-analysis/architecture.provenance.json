@@ -4,80 +4,80 @@
       "carried_over": false,
       "path": "docs/architecture-analysis/architecture.diagnostics.json",
       "required": false,
-      "sha256": "e4c87d3f5d7d18d8c4b94612e712269f34c0c681f4bebaf51df3d118b4cec6c1",
-      "size_bytes": 1032679,
+      "sha256": "bcda8e9f11ac070d65e6fc4361a9302dc0a36417b770953ebeb5427f06b60ce5",
+      "size_bytes": 1278066,
       "tier": "committed"
     },
     {
       "carried_over": false,
       "path": "docs/architecture-analysis/architecture.graph.json",
       "required": true,
-      "sha256": "0580849fa845c135f8ba6bfebdacb6dfa0ccb033175ee8fb2b8b7647ea1c6f24",
-      "size_bytes": 892269,
+      "sha256": "f57ec806c6bf09bb6fea93958e66d03c61a27f35a1d96d7c2da2748c6162dfcf",
+      "size_bytes": 1096047,
       "tier": "committed"
     },
     {
       "carried_over": false,
       "path": "docs/architecture-analysis/architecture.report.md",
       "required": false,
-      "sha256": "52fe9ecc9f80c3d146f5aabb5033c592db3e4c085de8c9360ee6212730807338",
-      "size_bytes": 55189,
+      "sha256": "86611dff8a73aa5f1438da151c18e036d2f49da611dcef1a15a9bdb19d5886a4",
+      "size_bytes": 64507,
       "tier": "committed"
     },
     {
       "carried_over": false,
       "path": "docs/architecture-analysis/architecture.summary.json",
       "required": true,
-      "sha256": "9d9ac2023f24fc94c842c9b2d121d4e1809b8127f5d5fae9cc5e8524a45b6ff2",
-      "size_bytes": 23414,
+      "sha256": "d69ce2f6d166d1b173b9e222ac6c01f9718840af6c91050740026ec45651a360",
+      "size_bytes": 27713,
       "tier": "committed"
     },
     {
       "carried_over": false,
       "path": "docs/architecture-analysis/comment_insights.json",
       "required": false,
-      "sha256": "018f39b9c647772ba947a1330a7723e9e21273dfc56f1086a86ed50acf467a11",
-      "size_bytes": 20415,
+      "sha256": "5f81736fe2d5f5e7a86c683e2b7726cf86ac5fba9bd06670332cb0da524f7c7a",
+      "size_bytes": 22546,
       "tier": "committed"
     },
     {
       "carried_over": false,
       "path": "docs/architecture-analysis/parallel_zones.json",
       "required": false,
-      "sha256": "2e9ea01f160256020cdead29b3fee98572f074147133aab706548db6a8b25854",
-      "size_bytes": 521073,
+      "sha256": "e32388b6a7e09dbc27a01f5cebe409f80a88b04aa0051097ca1cfb2f03802af8",
+      "size_bytes": 665047,
       "tier": "local-cache"
     },
     {
       "carried_over": false,
       "path": "docs/architecture-analysis/pattern_insights.json",
       "required": false,
-      "sha256": "075eea7404b62ea6ed112dab5ac85a69255ba7cada8442ba074a4aa6c641df93",
-      "size_bytes": 4160,
+      "sha256": "24db4461dd451053537924218a33a977105a223e223ed0313d17c015a6175854",
+      "size_bytes": 4379,
       "tier": "committed"
     },
     {
       "carried_over": false,
       "path": "docs/architecture-analysis/postgres_analysis.json",
       "required": false,
-      "sha256": "21756311449dffaf4fdef8da3c8cd557af9d5fa06796bf9c24578ec22eef7924",
-      "size_bytes": 85785,
+      "sha256": "3846f59dd292b3451c5a74cd3c7e9028ad9c9f630287157ca67c132e8ce34c57",
+      "size_bytes": 118046,
       "tier": "committed"
     },
     {
       "carried_over": false,
       "path": "docs/architecture-analysis/python_analysis.json",
       "required": false,
-      "sha256": "416e1addd63d3fd4e76ebb05adbf85704f72d778ab35406c2c354fa614eb3e29",
-      "size_bytes": 995174,
+      "sha256": "dd7585425ea55fe7d24287bcd4de87ff4b6428360580fd77d7fc6779574a4941",
+      "size_bytes": 1213885,
       "tier": "local-cache"
     },
     {
       "carried_over": false,
       "path": "docs/architecture-analysis/treesitter_enrichment.json",
       "required": false,
-      "sha256": "5013930373393084de04d10a59e50a60f01b2cd45a0d8f7b8c559903deb2403f",
-      "size_bytes": 1253621,
+      "sha256": "15960f83c1742c0ea687e43dfa5590df09e783d6f45e0ee6d1f8a30f4d1ea3b9",
+      "size_bytes": 1467951,
       "tier": "local-cache"
     },
     {
@@ -100,15 +100,15 @@
       "carried_over": false,
       "path": "docs/architecture-analysis/views/backend_components.mmd",
       "required": false,
-      "sha256": "c363644c3db4c0d16a14a3ee1123211d7e1bc6cdf534c00fdd900ed1039243e3",
-      "size_bytes": 13602,
+      "sha256": "9f6787a6c0f6c25f935c28b6cbc5fa475be7fb2bb12e97a1ef59d25f784c5213",
+      "size_bytes": 16738,
       "tier": "committed"
     },
     {
       "carried_over": false,
       "path": "docs/architecture-analysis/views/containers.mmd",
       "required": false,
-      "sha256": "e8cbbaf1503f077c4bdd8a6af0ac9486985870ad741f7e46681774de2df270db",
+      "sha256": "fa44d9b1a9eeca194aed06bba179082f7c259f34059e7d31b201b85cfd5d0a5d",
       "size_bytes": 86,
       "tier": "committed"
     },
@@ -116,8 +116,8 @@
       "carried_over": false,
       "path": "docs/architecture-analysis/views/db_erd.mmd",
       "required": false,
-      "sha256": "cf9071ea964e7a383619117d96e770e04422794a14a71c6b170e81ed8b0b955d",
-      "size_bytes": 8502,
+      "sha256": "8343d22d6fe8e980b0636ffb58700dc4fb7e1f18752897c797445bd1027838de",
+      "size_bytes": 11563,
       "tier": "committed"
     },
     {
@@ -129,9 +129,9 @@
       "tier": "committed"
     }
   ],
-  "generated_at": "2026-09-02T10:23:05+00:00",
+  "generated_at": "2026-11-28T17:30:05+00:00",
   "input_enumeration": "git",
-  "input_fingerprint": "323d77113b51611922c0c300b16aa12e91b95a500fa75588c2accbc03b057143",
+  "input_fingerprint": "9c2ec3bde7932a5133cf50dec5e94b39aacc699478d6cf9558417ec4849ee1d1",
   "input_roots": [
     "agent-coordinator/database/migrations",
     "agent-coordinator/src",
@@ -166,7 +166,7 @@
   },
   "repository_id": "agentic-coding-tools",
   "schema_version": 2,
-  "source_revision": "51f1dad3216f8435df6d5deb9e754826a3bf297a",
+  "source_revision": "3fb6ce67322aaab4a6f5c273833c7570bcc3863f",
   "validation": {
     "error_count": 0,
     "status": "passed",

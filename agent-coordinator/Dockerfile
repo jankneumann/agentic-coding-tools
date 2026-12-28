@@ -36,6 +36,12 @@ COPY packages/gen-eval/ /packages/gen-eval/
 # The coordinator declares code-search-pkg as a non-editable sibling path
 # dependency. Copy it into the builder so uv installs its wheel into .venv.
 COPY packages/code-search/ /packages/code-search/
+# Shared seam for calibrated System One (TypeSafe Jev) decisions — another
+# non-editable sibling path dependency, same reason as gen-eval/code-search.
+COPY packages/system-one-decisions/ /packages/system-one-decisions/
+# The typed OpenBao package is another non-editable sibling dependency.
+# uv installs its wheel into .venv, which the runtime stage copies below.
+COPY packages/openbao-credentials/ /packages/openbao-credentials/
 
 WORKDIR /app
 
@@ -76,6 +82,10 @@ COPY agent-coordinator/src/ /app/src/
 # Keep it outside coordinator internals so consumer skill installs can use the
 # same implementation without depending on /app/src.
 COPY skills/shared/github_classifier.py /app/skills/shared/github_classifier.py
+# Watchdog loads this probe through SKILLS_ROOT in the deployed runtime.
+COPY skills/parallel-infrastructure/scripts/vendor_health.py /app/skills/parallel-infrastructure/scripts/vendor_health.py
+# vendor_health.py loads this stdlib-only tiered probe by sibling path.
+COPY skills/parallel-infrastructure/scripts/vendor_probe.py /app/skills/parallel-infrastructure/scripts/vendor_probe.py
 COPY agent-coordinator/profiles/ /app/profiles/
 COPY agent-coordinator/cedar/ /app/cedar/
 # Evaluation module is imported by src/coordination_api.py for the
@@ -89,12 +99,18 @@ COPY agent-coordinator/evaluation/ /app/evaluation/
 COPY agent-coordinator/database/ /app/database/
 COPY agent-coordinator/agents.yaml /app/agents.yaml
 COPY agent-coordinator/teams.yaml /app/teams.yaml
+COPY agent-coordinator/routing.yaml /app/routing.yaml
 # archetypes.yaml is read at runtime by src/agents_config.py:load_archetypes_config
 # (`Path(__file__).parent.parent / "archetypes.yaml"`). It powers per-phase
 # archetype resolution at POST /archetypes/resolve_for_phase. Without this
 # COPY the endpoint returns 404 for every phase because phase_mapping never
 # loads. Same Dockerfile contract as agents.yaml/teams.yaml above.
 COPY agent-coordinator/archetypes.yaml /app/archetypes.yaml
+# archetypes.yaml (schema v5) lists principle ids; src/principle_pointers.py
+# resolves each to its bar from <coordinator root>/docs/principles, which is
+# /app/docs/principles here. Without this COPY every archetype that lists
+# principles fails to load.
+COPY docs/principles/ /app/docs/principles/
 
 # IMPL_REVIEW live-smoke Finding B: pre-create a writable workdir that
 # COORDINATOR_WORKDIR_ROOT points at. Without this, the kanban-viz
@@ -103,9 +119,17 @@ COPY agent-coordinator/archetypes.yaml /app/archetypes.yaml
 # doesn't exist with write permissions for the unprivileged user).
 RUN mkdir -p /app/workdir/docs/kanban-viz
 
-# Create non-root user and switch to it
-RUN groupadd --system appuser && \
-    useradd --system --gid appuser --no-create-home appuser && \
+# Create non-root user and switch to it.
+#
+# The uid/gid are PINNED. `useradd --system` picks the first free id below
+# 1000, which varies with the base image's existing accounts -- so the number
+# was unknowable from outside the build. The GX-10 deployment bind-mounts a
+# host directory for COORDINATOR_WORKDIR_ROOT and fails closed unless that
+# directory is owned by the uid that writes it, which needs a fixed number.
+# An unpinned uid also means a base-image change can silently orphan the
+# workdir: the container starts, then the first saved-view write fails.
+RUN groupadd --system --gid 10001 appuser && \
+    useradd --system --uid 10001 --gid 10001 --no-create-home appuser && \
     chown -R appuser:appuser /app
 USER appuser
 
@@ -113,6 +137,7 @@ USER appuser
 ENV DB_BACKEND=postgres \
     PYTHONPATH=/app \
     SKILLS_ROOT=/app/skills \
+    AGENTS_YAML=/app/agents.yaml \
     # Prepend the venv to PATH so `python` (and other installed entry points)
     # resolve to /app/.venv/ instead of the base image's /usr/local/bin/python.
     # Without this, ad-hoc invocations like `docker run --entrypoint python ...`

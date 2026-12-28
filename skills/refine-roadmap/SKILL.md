@@ -55,6 +55,22 @@ Each request has non-empty `rationale`, `actor`, `source`, and `operations` fiel
 
 New items default to `approved` on an approved, in-progress, or blocked roadmap and `candidate` while the roadmap is still planning. `change_id` is optional; when absent it is derived deterministically and collision-safe.
 
+To bring an **existing active change** under roadmap ownership instead of scaffolding a new one, set `adopt_existing: true` on the add operation and give the exact `change_id`:
+
+```yaml
+- op: add
+  adopt_existing: true
+  before: ri-09
+  item:
+    item_id: ri-10
+    title: Integrate the in-flight pilot
+    change_id: add-pilot-harness     # required: the active openspec/changes/<id>/
+    effort: L
+    acceptance_outcomes: [Pilot is dispatchable.]
+```
+
+Adoption is refused when the change does not exist, is archived, or is already owned by an item in any roadmap. The adopted directory is never rewritten, never scaffolded, and never removed on rollback. The preview lists it under `adopted_change_ids` (not `scaffold_change_ids`), and provenance records the operation as `adopt:<item-id>`.
+
 ### Edit
 
 ```yaml
@@ -85,7 +101,7 @@ Edits may change planning fields such as title, description, rationale, effort, 
       acceptance_outcomes: [Unsafe state is blocked.]
 ```
 
-The original item remains as `superseded` provenance. Replacement items inherit its upstream dependencies and learning references; downstream dependencies are rewired to the final chain item or every parallel item. Completed, in-progress, failed, skipped, or already superseded items cannot be split. An item named by `checkpoint.json` also cannot be split.
+The original item remains as `superseded` provenance. Replacement items inherit its upstream dependencies and learning references; downstream dependencies are rewired to the final chain item or every parallel item. Replacements take the original's priority unless they set one explicitly. Completed, in-progress, failed, skipped, or already superseded items cannot be split. An item named by `checkpoint.json` also cannot be split.
 
 ### Reorder
 
@@ -95,7 +111,7 @@ The original item remains as `superseded` provenance. Replacement items inherit 
   before: ri-06              # use before OR after
 ```
 
-Reordering moves one item, then renumbers item priorities to match the resulting order. The preview shows the resulting execution waves before any write.
+Reordering moves one item. When priorities are a strict `1..N` sequence in list order, they are renumbered to match the new order. Otherwise priority is a tier shared by several items, and only the moved item changes: it takes its anchor's (`before`/`after` target's) priority, and list order breaks the tie within that tier. The same rule governs split, so a structural edit never rewrites the priority tiers of unrelated items. The preview shows the resulting execution waves and every priority change before any write. Ties inside a tier are broken by list order in every dispatch path — sequential readiness, coordinated batches, and the cross-roadmap resolver (roadmap-orchestration "Roadmap List Order Breaks Priority Ties") — so a within-tier reorder takes effect everywhere and needs no caveat.
 
 ### Supersede
 
@@ -147,10 +163,12 @@ The preview is read-only. It reports:
 - newly introduced item and change IDs;
 - before/after execution waves;
 - dependency edges added and removed;
+- `priority_changes`: `[item_id, before, after]` for every pre-existing item whose priority moved;
+- `warnings`: non-fatal effects to show before approving, empty unless stated otherwise;
 - schema, item-id, change-id, dependency, DAG, and cross-roadmap errors;
 - collisions with active or archived OpenSpec change IDs.
 
-Stop on any error. Show the scheduling, DAG, ownership, and scaffold effects to the operator before apply. A request that already specifies the exact operations counts as approval when the preview introduces no additional effects or warnings; otherwise obtain explicit approval for the revised effects. Honor `--preview-only` by stopping here.
+Stop on any error. Show the scheduling, priority, DAG, ownership, and scaffold effects to the operator before apply. A request that already specifies the exact operations counts as approval when the preview introduces no additional effects or warnings; otherwise obtain explicit approval for the revised effects. Honor `--preview-only` by stopping here.
 
 ### 4. Apply the Previewed Bytes
 

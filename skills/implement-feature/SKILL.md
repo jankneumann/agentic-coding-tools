@@ -17,6 +17,10 @@ triggers:
 
 # Implement Feature
 
+## Durable state artifact authority
+
+Shared holder, writer, authority, fallback, and rehydration semantics live in `docs/guides/state-artifacts.md`. The procedures below retain this skill's phase-specific commands and gates.
+
 Implement an approved OpenSpec proposal. Automatically selects execution tier based on coordinator availability and existing artifacts. Ends when PR is created and awaiting review.
 
 ## Arguments
@@ -250,7 +254,7 @@ openspec status --change "<change-id>"
 ##### Archetype Resolution (Phase 2)
 
 Before dispatching implementation agents, resolve the archetype model. This enables
-complexity-based escalation from Sonnet to Opus for large work packages:
+complexity-based escalation from standard to frontier/premium tier for large work packages:
 
 ```python
 import sys
@@ -285,7 +289,7 @@ When tasks.md contains 3+ **independent tasks** (no shared files), implement con
 ```
 Task(
   subagent_type="general-purpose",
-  model=impl_model,  # archetype: implementer (sonnet, or opus if escalated)
+  model=impl_model,  # archetype: implementer (standard tier; frontier/premium on escalation)
   description="Implement task N: <brief>",
   prompt="You are implementing OpenSpec <change-id>, Task N.
 **Your Task**
@@ -335,7 +339,7 @@ For each package whose dependencies are satisfied, dispatch via Agent tool:
 ```
 Task(
   subagent_type="general-purpose",
-  model=impl_model,  # archetype: implementer (sonnet, or opus if escalated)
+  model=impl_model,  # archetype: implementer (standard tier; frontier/premium on escalation)
   description="Implement <package-id>",
   prompt="You are implementing work package <package-id> for OpenSpec <change-id>.
 
@@ -644,10 +648,20 @@ EOF
 ### 9. Push and Create PR [all tiers]
 
 ```bash
-# Push to the resolved feature branch (honors OPENSPEC_BRANCH_OVERRIDE)
-git push -u origin "$FEATURE_BRANCH"
+# Push to the resolved feature branch (honors OPENSPEC_BRANCH_OVERRIDE),
+# written literally and double-quoted, e.g. "openspec/<change-id>"
+git push -u origin "<feature-branch>"
 gh pr create --title "feat(<scope>): <title>" --body "..."
 ```
+
+**Push a literal ref.** Write the branch name resolved in step 2 into the command (print it in the
+same call that sets it: `echo "$FEATURE_BRANCH"`), never `"$FEATURE_BRANCH"`. Permission rules match the command
+text: `.claude/settings.json` pre-approves `git push -u origin openspec/<...>` for cloud workers
+but sends any push containing `$` to a prompt, because its destination is only known after
+expansion. Shell variables also do not survive between separate Bash tool calls, so the
+variable can expand to an empty string. Keep the double quotes: a branch name from
+`OPENSPEC_BRANCH_OVERRIDE` may contain `;` or `#`, which would otherwise end or comment out the
+command, and the quoted literal still matches the pre-approved `"openspec/*"` rule.
 
 If `CAN_HANDOFF=true`, write a completion handoff.
 

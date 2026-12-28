@@ -11,12 +11,13 @@ Design decisions: D1 (MergeBackend protocol)
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
 
-from merge_pr import _try_merge_queue, merge_pr
+from merge_pr import _try_merge_queue, merge_pr, merge_queue_required
 
 
 @dataclass
@@ -104,6 +105,12 @@ class CoordinatorTrainBackend:
         headers: dict[str, str] = {"Content-Type": "application/json"}
         if self._api_key:
             headers["X-API-Key"] = self._api_key
+        # Behind Cloudflare Access the edge refuses requests without the service token.
+        cf_id = os.environ.get("CF_ACCESS_CLIENT_ID", "").strip()
+        cf_secret = os.environ.get("CF_ACCESS_CLIENT_SECRET", "").strip()
+        if cf_id and cf_secret:
+            headers["CF-Access-Client-Id"] = cf_id
+            headers["CF-Access-Client-Secret"] = cf_secret
         return headers
 
     def merge(self, *, pr_number: int, strategy: str, **kwargs: Any) -> MergeResult:
@@ -220,27 +227,30 @@ def _get_coordinator_status() -> dict:
 
 
 def _has_github_merge_queue() -> bool:
+    """True when the repository's default branch requires a merge queue.
+
+    Reading ``allow_merge_commit`` only proves the repository is reachable, so
+    ask the branch's effective rules instead.
+    """
     try:
         result = subprocess.run(
-            [
-                "gh", "api", "repos/:owner/:repo",
-                "--jq", ".allow_merge_commit",
-            ],
+            ["gh", "api", "repos/:owner/:repo", "--jq", ".default_branch"],
             capture_output=True,
             text=True,
             check=False,
             timeout=10,
         )
-        return result.returncode == 0
     except (subprocess.TimeoutExpired, OSError):
         return False
+    if result.returncode != 0:
+        return False
+    return merge_queue_required(result.stdout.strip())
 
 
 def detect_merge_backend() -> MergeBackend:
     status = _get_coordinator_status()
 
     if status.get("COORDINATOR_AVAILABLE") and status.get("CAN_QUEUE_WORK"):
-        import os
         api_url = status.get(
             "coordinator_url",
             os.environ.get("COORDINATION_API_URL", "http://localhost:8081"),

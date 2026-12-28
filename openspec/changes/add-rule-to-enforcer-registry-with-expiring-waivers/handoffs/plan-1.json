@@ -1,0 +1,72 @@
+{
+  "schema_version": 1,
+  "written_at": "2026-12-10T10:43:46.031208+00:00",
+  "coordinator_error": {
+    "error_type": "rpc_failed",
+    "message": "trust_resolution_failed: 500: Trust level unresolvable for registry-declared agent 'claude-remote' (type 'claude_code'): profile lookup failed: [Errno -2] Name or service not known. The agent_profiles projection of agents.yaml is broken; restart the coordinator to re-run profile sync. (HTTP 200)",
+    "http_status": null
+  },
+  "payload": {
+    "agent_name": "claude_code",
+    "session_id": "session_017qfSLYuSiyd2b5URwLucoq",
+    "summary": "Refined the plan-roadmap scaffold for ri-05 into a full artifact set. Discovery questions, Gate 1 and Gate 2 answered with the recommended options under the operator's roadmap-altitude approval (gate-decision:b5ce410e-403b-4049-811e-d43a00686305).",
+    "completed_work": [
+      "proposal, design (D1-D8), spec enforcement-registry, tasks, contracts README, work-packages; openspec validate --strict and validate_work_packages pass",
+      "Hand-verified failing commits for all six seed rules"
+    ],
+    "in_progress": [],
+    "decisions": [
+      {
+        "title": "Approach 1: repo-level registry plus one CLI module under scripts/",
+        "rationale": "Selected at Gate 1 (gate-decision:b5ce410e-403b-4049-811e-d43a00686305). No new skill; not shipped to consumers; one module for ri-06/ri-07 to import.",
+        "capability": "enforcement-registry",
+        "supersedes": null
+      },
+      {
+        "title": "Closed row key set with a documented escalation block",
+        "rationale": "Unknown keys fail the guard, so the registry cannot grow a correction store; escalation is a pure predicate over a caller-supplied count.",
+        "capability": "enforcement-registry",
+        "supersedes": null
+      },
+      {
+        "title": "prove_enforcer exports the commit with git archive and requires pytest exit 1",
+        "rationale": "No worktree; a collection error (exit 2) or nothing collected (exit 5) is not detection.",
+        "capability": "enforcement-registry",
+        "supersedes": null
+      },
+      {
+        "title": "Inline line-level waivers; openspec-path-stability guard is the first consumer",
+        "rationale": "Waivers sit next to the line they excuse so review sees them; invalid waivers never suppress.",
+        "capability": "enforcement-registry",
+        "supersedes": null
+      },
+      {
+        "title": "Land the skill-loader-frontmatter guard from the unmerged fix/cite-requirements-frontmatter branch",
+        "rationale": "The roadmap requires proving it; it is not on main. Its failing commit is ba4891b (this branch's base).",
+        "capability": "enforcement-registry",
+        "supersedes": null
+      },
+      {
+        "title": "Discovery answers: capability name enforcement-registry; Gate 2 approved",
+        "rationale": "Recommended options chosen per gate-decision:b5ce410e-403b-4049-811e-d43a00686305; no operator questions asked.",
+        "capability": null,
+        "supersedes": null
+      }
+    ],
+    "next_steps": [
+      "PLAN_ITERATE",
+      "PLAN_REVIEW (single vendor)",
+      "IMPLEMENT"
+    ],
+    "relevant_files": [
+      {
+        "path": "openspec/changes/add-rule-to-enforcer-registry-with-expiring-waivers/design.md",
+        "description": "Decisions D1-D8"
+      },
+      {
+        "path": "openspec/changes/add-rule-to-enforcer-registry-with-expiring-waivers/specs/enforcement-registry/spec.md",
+        "description": "Requirements"
+      }
+    ]
+  }
+}
