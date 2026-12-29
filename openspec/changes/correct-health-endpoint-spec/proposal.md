@@ -21,9 +21,12 @@ No test covers either endpoint with an unreachable database.
 
 - **Spec:** modify "Health Check with Database Connectivity". `/health` returns
   200 and reports the database in its body; `/ready` returns 503 when the
-  database is unreachable.
+  database is unreachable. Only the `db` field names the database: `/ready` also
+  returns 503 when agent identities are not usable.
+- **API contract:** `health.yaml` still promised the 503 on `/health`. It is
+  written by hand, so archiving this change would not have corrected it.
 - **Tests:** pin both endpoints for a reachable, a refused and an unresponsive
-  database.
+  database, including the two-second limit.
 - **No runtime change.**
 
 ## Approaches Considered
@@ -45,6 +48,7 @@ No test covers either endpoint with an unreachable database.
 ## Impact
 
 - Affected specs: `agent-coordinator`
+- Affected contract: `openspec/contracts/agent-coordinator/openapi/health.yaml`
 - Affected code: `agent-coordinator/tests/test_coordination_api.py` only
 
 ## Out of Scope
@@ -54,3 +58,6 @@ No test covers either endpoint with an unreachable database.
   them and specifying the current deployment needs its own change.
 - The two-second limit covers connecting, not the query that follows. A database
   that accepts a connection and then stalls can hold `/health` and `/ready` open.
+- The compose healthchecks give `/health` two seconds, the same as the connect
+  limit. A database that never answers can therefore still fail the liveness check.
+  Raising that timeout changes a deployment, so it needs its own change.

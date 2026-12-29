@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import threading
+import time
 from datetime import UTC, datetime
 from typing import Any
 from unittest.mock import AsyncMock
@@ -180,6 +181,41 @@ def test_only_ready_fails_without_the_database(
     assert response.status_code == status_code
     assert response.json()["status"] == "degraded"
     assert response.json()["db"] == "unreachable"
+
+
+@pytest.mark.parametrize("path", ["/health", "/ready"])
+def test_the_database_gets_two_seconds_to_connect(
+    postgres_client: TestClient, monkeypatch: pytest.MonkeyPatch, path: str
+) -> None:
+    waited: list[float] = []
+
+    async def connect(**_kwargs: Any) -> None:
+        started = time.monotonic()
+        try:
+            await asyncio.sleep(10)
+        finally:
+            waited.append(time.monotonic() - started)
+
+    monkeypatch.setattr("asyncpg.connect", connect)
+    assert postgres_client.get(path).json()["db"] == "unreachable"
+    [seconds] = waited
+    assert 1.9 <= seconds < 4
+
+
+def test_ready_can_fail_with_a_reachable_database(
+    postgres_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The 503 alone does not say that the database is down; `db` does."""
+    from src import coordination_api
+    from src.config import get_config
+
+    monkeypatch.setattr("asyncpg.connect", AsyncMock())
+    monkeypatch.setattr(coordination_api, "_identity_runtime", None)
+    monkeypatch.setattr(type(get_config().openbao), "is_enabled", lambda _self: True)
+    response = postgres_client.get("/ready")
+    assert response.status_code == 503
+    assert response.json()["db"] == "connected"
+    assert response.json()["identity"] == "degraded"
 
 
 def test_resolve_identity_blocks_spoofed_agent_id() -> None:
