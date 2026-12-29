@@ -4,7 +4,7 @@ The bottleneck in software engineering is no longer model intelligence — it's 
 
 Three roles do the work: **Orchestrators** plan and define correctness, **Workers** implement against clean context, **Validators** verify adversarially. Features run with **scope-isolated parallelism** (one agent, one worktree, one branch) to avoid stepping on each other; reads, research, and reviews always run in parallel. State survives long pauses through **structured handoffs** at milestone boundaries.
 
-The skills here are **harness-agnostic**: they install into Claude Code (`.claude/skills/`), Codex (`.agents/skills/`), and any other harness that can discover Markdown-based skill definitions. The same `SKILL.md` file drives the same workflow regardless of which assistant invokes it. Repo-level guidance is similarly cross-harness: [`AGENTS.md`](AGENTS.md) is a symlink to [`CLAUDE.md`](CLAUDE.md), so Codex (which looks for `AGENTS.md`) and Claude Code (which looks for `CLAUDE.md`) read the same canonical contract.
+The skills here are **harness-agnostic**: they install into Claude Code (`.claude/skills/`), Codex (`.agents/skills/`), and any other harness that can discover Markdown-based skill definitions. The same `SKILL.md` file drives the same workflow regardless of which assistant invokes it. [`AGENTS.md`](AGENTS.md) holds the shared rules. [`CLAUDE.md`](CLAUDE.md) imports them and adds Claude Code specifics.
 
 ## Three Roles
 
@@ -45,18 +45,18 @@ The coordinator pairs with **worktree isolation** (`.git-worktrees/<change-id>/<
 
 ### Skills Framework
 
-Structured feature development workflow distributed as **harness-agnostic skills**. Each skill is a `SKILL.md` file with YAML frontmatter (`name`, `description`, `triggers`, `user_invocable`, `related`) and Markdown body. `skills/install.sh` rsyncs the canonical sources at `skills/` into harness-specific runtime directories (`.claude/skills/`, `.agents/skills/` for Codex, plus per-vendor variants), and syncs skill-owned OpenSpec schemas/templates from `skills/<skill>/install_assets/openspec/` into the target repo. The same skill drives the same workflow whether invoked via Claude Code's `/skill-name`, Codex's slash palette, or another harness's tooling.
+Each skill has a `SKILL.md` with a name and description for discovery. The [catalogue](docs/skills-catalogue.md) separates direct commands from helpers that work behind the scenes. The installer copies portable skills and their OpenSpec schemas and templates. Register optional [MCP servers](docs/cross-repo-setup.md#mcp-server-access) separately.
 
 - [Workflow Guide](docs/skills-workflow.md) — Stage-by-stage explanation and design principles
 - [Skills Catalogue](docs/skills-catalogue.md) — Discoverable index of every skill grouped by purpose
-- [Project Guidelines](CLAUDE.md) — Workflow tables, conventions, worktree contract, git conventions
+- [Project Guidelines](AGENTS.md) — Worktree, review and contribution rules
 - [Specification](openspec/specs/skill-workflow/spec.md) — formal requirements
 
 ## Getting Started
 
 **Agent Coordinator**: Follow the [Quick Start](agent-coordinator/README.md) to start PostgreSQL (ParadeDB via Docker Compose, or Supabase), install dependencies, and configure your harness's MCP integration.
 
-**Skills Framework**: Run `bash skills/install.sh --mode rsync --deps none --python-tools none` to sync skills and skill-owned OpenSpec schemas/templates into the harness directories present in your repo. Add `--openspec-cli none` to skip the OpenSpec CLI preflight, or leave it unset to follow `--deps`. Each skill is then invocable via your harness's slash-command palette. Start with [`/plan-feature`](skills/plan-feature/SKILL.md) to create a proposal for your next feature, or [`/explore-feature`](skills/explore-feature/SKILL.md) if you don't yet know what to build.
+**Skills Framework**: Run `bash skills/install.sh --mode rsync --deps none --python-tools none` to sync skills and skill-owned OpenSpec schemas/templates for Claude Code and Codex. Add `--openspec-cli none` to skip the OpenSpec CLI preflight, or leave it unset to follow `--deps`. Verify both mirrors with `bash skills/install.sh --check`. Start with [`/plan-feature`](skills/plan-feature/SKILL.md) to create a proposal for your next feature, or [`/explore-feature`](skills/explore-feature/SKILL.md) if you don't yet know what to build.
 
 **Cross-repo usage**: To use these skills from a different repository, see [`docs/cross-repo-setup.md`](docs/cross-repo-setup.md).
 
@@ -65,7 +65,7 @@ Structured feature development workflow distributed as **harness-agnostic skills
 ```
 agentic-coding-tools/
 ├── agent-coordinator/       # Multi-agent coordination system (MCP server, locking, work queue)
-├── skills/                  # Canonical skill sources (≈55 skills, harness-agnostic)
+├── skills/                  # Canonical skill sources and shared helpers
 │   ├── plan-feature/        #   Feature workflow: plan → implement → validate → cleanup
 │   ├── autopilot/           #   Multi-vendor convergence orchestrators
 │   ├── parallel-review-*/   #   Vendor-diverse adversarial review
@@ -73,10 +73,10 @@ agentic-coding-tools/
 │   ├── references/          #   Shared checklists cited by multiple skills
 │   └── tests/               #   Skill tests (excluded from install.sh rsync)
 ├── openspec/                # Specifications and proposals
-│   ├── specs/               #   21 formal specifications
+│   ├── specs/               #   Capability specifications
 │   └── changes/             #   Active and archived proposals
-├── docs/                    # Documentation (see CLAUDE.md § Documentation for the index)
-├── evaluation/              # Benchmarking harness for coordination effectiveness
+├── docs/                    # Documentation (see docs/guides/documentation.md)
+├── packages/                # Shared libraries and behavioral evaluation tools
 ├── formal/                  # Formal models and verification artifacts
 ├── scripts/                 # Cross-cutting helper scripts
 ├── .agents/skills/          # Codex runtime copy (regenerated by skills/install.sh)
@@ -103,7 +103,7 @@ All features are formally specified using [OpenSpec](https://github.com/fission-
 | [merge-pull-requests](openspec/specs/merge-pull-requests/spec.md) | PR triage, review, and merge from multiple sources |
 | [roadmap-orchestration](openspec/specs/roadmap-orchestration/spec.md) | Multi-feature decomposition and autopilot execution |
 
-See [`docs/skills-catalogue.md`](docs/skills-catalogue.md) for the complete skill inventory and [`CLAUDE.md`](CLAUDE.md) for the canonical workflow tables.
+See [`docs/skills-catalogue.md`](docs/skills-catalogue.md) for the complete skill inventory and [the workflow guide](docs/guides/workflow.md) for the command sequence.
 
 ## Workflow
 
@@ -123,7 +123,7 @@ The canonical single-feature flow with all optional refinement and review gates:
 
 Each skill auto-selects an execution tier (**coordinated** / **local-parallel** / **sequential**) based on coordinator availability and feature complexity. For long-running multi-feature work, `/plan-roadmap` + `/autopilot-roadmap` automate the loop with learning feedback between iterations.
 
-For deeper detail see [`CLAUDE.md`](CLAUDE.md), [`docs/skills-workflow.md`](docs/skills-workflow.md), and [`docs/parallel-agentic-development.md`](docs/parallel-agentic-development.md).
+For deeper detail see [`AGENTS.md`](AGENTS.md), [`docs/skills-workflow.md`](docs/skills-workflow.md), and [`docs/parallel-agentic-development.md`](docs/parallel-agentic-development.md).
 
 ## License
 

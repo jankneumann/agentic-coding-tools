@@ -23,6 +23,13 @@
 - **Execution-environment detection**: `skills/shared/environment_profile.py` exposes `detect() -> EnvironmentProfile` with `isolation_provided: bool`. When true (cloud harness, Codespaces, K8s pod), every `worktree.py` write command (`setup|teardown|pin|unpin|heartbeat|gc`) and `merge_worktrees.py` short-circuit to a silent success. Read-only commands (`list|status|resolve-branch`) are unchanged. Detection precedence: `AGENT_EXECUTION_ENV` (cloud|local) → coordinator `GET /agents/<id>` → `/.dockerenv`/`KUBERNETES_SERVICE_HOST`/`CODESPACES` heuristic → default false. Set `WORKTREE_DEBUG=1` to see the decision layer. Full operator guide: [docs/cloud-vs-local-execution.md](../cloud-vs-local-execution.md). `OPENSPEC_BRANCH_OVERRIDE` remains orthogonal — it controls branch naming, not whether worktrees are created.
 - **Mutation guard**: Mutating skills SHOULD call `skills/.venv/bin/python skills/shared/checkout_policy.py require-mutation` after `worktree.py setup` and before their first write. The guard allows isolated harnesses, managed local worktrees, and explicit sync-point operations; it rejects local shared-checkout mutation.
 
+### Before publishing
+
+Check `git status --short --branch` in the managed worktree. The initial upstream
+can be `origin/main` even on a feature branch. Set the work branch’s own upstream
+on the [first push](session-completion.md). Leave other sessions’ registry
+entries and the shared checkout alone.
+
 ## Ephemeral Validation Worktrees
 
 `/validate-feature <change-id> --ephemeral` creates a detached, uniquely named
