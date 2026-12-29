@@ -171,3 +171,31 @@ def test_tool_input_nested_secret_not_exported(monkeypatch) -> None:
     assert tool_children, "expected a tool observation to be created"
     exported_input = tool_children[0]["input"]
     assert exported_input["headers"]["Authorization"] == "Bearer REDACTED"
+
+
+def test_wrapper_checks_opt_in_before_credentials(tmp_path: Path) -> None:
+    import subprocess
+
+    scripts = tmp_path / "langfuse/scripts"
+    scripts.mkdir(parents=True)
+    wrapper = scripts / "run_stop_hook.sh"
+    source = Path(__file__).resolve().parents[2] / "langfuse/scripts"
+    wrapper.write_bytes((source / wrapper.name).read_bytes())
+    (scripts / "langfuse_hook.py").touch()
+    helper = tmp_path / "bao-vault/scripts/langfuse_env.sh"
+    helper.parent.mkdir(parents=True)
+    helper.write_text("#!/bin/sh\ntouch looked-up\n")
+    helper.chmod(0o700)
+    uv = tmp_path / "uv"
+    uv.write_text("#!/bin/sh\ntouch traced\n")
+    uv.chmod(0o700)
+    env = {
+        "PATH": f"{tmp_path}:/usr/bin:/bin",
+        "LANGFUSE_PUBLIC_KEY": "example",
+        "LANGFUSE_SECRET_KEY": "example",
+    }
+    for opt_in in ({}, {"LANGFUSE_ENABLED": "false"}, {"LANGFUSE_ENABLED": "true"}):
+        subprocess.run(["bash", str(wrapper)], cwd=tmp_path, env=env | opt_in, check=True)
+        enabled = opt_in.get("LANGFUSE_ENABLED") == "true"
+        assert (tmp_path / "looked-up").exists() is enabled
+        assert (tmp_path / "traced").exists() is enabled

@@ -2,18 +2,18 @@
 # mcp-profile.sh — Switch Claude Code MCP servers between local and cloud profiles.
 #
 # Manages user-scope (~/.claude.json) MCP registrations for:
-#   - coordination: Agent coordinator (local DB vs Railway HTTP)
+#   - coordination: Agent coordinator (local DB vs remote HTTP)
 #   - newsletter-aggregator: ACA MCP server (local stdio vs Railway SSE)
 #
 # Usage:
 #   scripts/mcp-profile.sh status               # Show current profile for each server
-#   scripts/mcp-profile.sh switch local          # Switch all servers to local
-#   scripts/mcp-profile.sh switch cloud          # Switch all servers to cloud
+#   scripts/mcp-profile.sh switch local all      # Switch both servers to local
+#   scripts/mcp-profile.sh switch cloud all      # Switch both servers to cloud
 #   scripts/mcp-profile.sh switch local coord    # Switch only coordination
 #   scripts/mcp-profile.sh switch cloud aca      # Switch only newsletter-aggregator
 #
 # Configuration:
-#   Profiles are defined in scripts/mcp-profiles.json (edit to match your setup).
+#   Profiles are defined below. Select a server explicitly to avoid registering unrelated tools.
 #   Secrets (API keys, URLs) are resolved from environment variables at switch time.
 #
 # After switching, restart Claude Code for changes to take effect.
@@ -21,7 +21,6 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
-PROFILES_FILE="$SCRIPT_DIR/mcp-profiles.json"
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -44,13 +43,13 @@ Usage: scripts/mcp-profile.sh <command> [args]
 
 Commands:
   status                          Show current profile for each server
-  switch <local|cloud> [server]   Switch servers to a profile
+  switch <local|cloud> <coord|aca|all>   Switch servers to a profile
   list                            List available profiles and servers
 
 Servers:
   coord, coordination             Agent coordinator
   aca, newsletter-aggregator      Newsletter aggregator MCP
-  (omit to switch all servers)
+  all                             Both servers
 
 Environment variables (used by cloud profiles):
   COORDINATION_API_URL            Coordinator HTTP URL (default: https://coord.rotkohl.ai)
@@ -60,8 +59,8 @@ Environment variables (used by cloud profiles):
 
 Examples:
   scripts/mcp-profile.sh status
-  scripts/mcp-profile.sh switch local
-  scripts/mcp-profile.sh switch cloud
+  scripts/mcp-profile.sh switch local all
+  scripts/mcp-profile.sh switch cloud all
   scripts/mcp-profile.sh switch cloud coord
   scripts/mcp-profile.sh switch local aca
 EOF
@@ -166,7 +165,7 @@ resolve_server() {
     case "${1:-}" in
         coord|coordination)       echo "coordination" ;;
         aca|newsletter-aggregator) echo "newsletter-aggregator" ;;
-        "") echo "all" ;;
+        all) echo "all" ;;
         *)
             err "Unknown server: $1"
             echo ""
@@ -260,6 +259,9 @@ switch_server() {
     local config
     config=$($func) || return 1
 
+    # Reject malformed JSON before removing an existing registration.
+    printf '%s' "$config" | python3 -c 'import json, sys; json.load(sys.stdin)' || return 1
+
     # Remove existing registration (suppress errors if not registered)
     claude mcp remove --scope user "$server" 2>/dev/null || true
 
@@ -272,8 +274,8 @@ cmd_switch() {
     local profile="${1:-}"
     local server_arg="${2:-}"
 
-    if [[ -z "$profile" ]]; then
-        err "Usage: mcp-profile.sh switch <local|cloud> [server]"
+    if [[ $# -ne 2 || -z "$server_arg" ]]; then
+        err "Usage: mcp-profile.sh switch <local|cloud> <coord|aca|all>"
         exit 1
     fi
 
@@ -283,12 +285,16 @@ cmd_switch() {
     fi
 
     local target
-    target=$(resolve_server "$server_arg") || exit 1
+    target=$(resolve_server "$server_arg") || { usage >&2; exit 1; }
 
     echo ""
     echo -e "${BOLD}Switching to ${CYAN}$profile${NC}${BOLD} profile${NC}"
     echo "────────────────────────────────────────"
 
+    if [[ "$target" == "all" && "$profile" == "cloud" && -z "${ACA_MCP_URL:-}" ]]; then
+        err "Set ACA_MCP_URL for both servers or select coord alone."
+        return 1
+    fi
     if [[ "$target" == "all" || "$target" == "coordination" ]]; then
         switch_server "coordination" "$profile"
     fi
@@ -316,7 +322,7 @@ cmd_list() {
     echo ""
     echo -e "${BOLD}Profiles:${NC}"
     echo "  local    stdio transport, local DB/venv"
-    echo "  cloud    HTTP/SSE transport, Railway endpoints"
+    echo "  cloud    Coordinator HTTP proxy or newsletter SSE endpoint"
     echo ""
     echo -e "${BOLD}Coordination:${NC}"
     echo "  local  → stdio via run_mcp.py, POSTGRES_DSN for direct DB"

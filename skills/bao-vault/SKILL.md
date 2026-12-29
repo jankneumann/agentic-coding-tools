@@ -1,9 +1,10 @@
 ---
 name: bao-vault
-description: "OpenBao/Vault credential seeding and management scripts"
+description: Provide OpenBao and Vault helpers for seeding and resolving credentials for other skills.
 category: Infrastructure
 tags: [bao, vault, credentials, infrastructure]
 user_invocable: false
+user-invocable: false
 ---
 
 # Bao Vault Infrastructure Skill
@@ -46,5 +47,5 @@ Falls back silently when `BAO_ADDR` is unset or the keys are already populated, 
 **Authentication**: uses `BAO_TOKEN` if set, otherwise logs in through the isolated coordinator-internal AppRole using `BAO_INTERNAL_ROLE_ID` and `BAO_INTERNAL_SECRET_ID`. The legacy `BAO_ROLE_ID` and `BAO_SECRET_ID` inputs are ignored by this helper. Stage the retained Langfuse values at `secret/coordinator` and grant the internal role access to that path before enabling Bao mode.
 
 **Consumed by**:
-- `<skill-base-dir>/../langfuse/scripts/install-mcp.sh` — computes the literal Basic-auth token written into Codex / Gemini user-global config files.
+- Langfuse MCP clients read `LANGFUSE_SECRET_KEY` from the launching environment. The installer only registers its name.
 - `<skill-base-dir>/../langfuse/scripts/run_stop_hook.sh` — populates the env for the Claude Code Stop-hook tracer.

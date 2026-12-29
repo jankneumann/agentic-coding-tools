@@ -8,6 +8,11 @@
 # blocks a session.
 set -euo pipefail
 
+# MCP credentials alone do not authorize transcript uploads.
+if [[ "${LANGFUSE_ENABLED:-}" != true ]]; then
+    exit 0
+fi
+
 SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 SKILLS_ROOT="$(dirname "$(dirname "$SCRIPT_DIR")")"
 BAO_HELPER="$SKILLS_ROOT/bao-vault/scripts/langfuse_env.sh"
@@ -24,8 +29,6 @@ fi
 if [ -z "${LANGFUSE_PUBLIC_KEY:-}" ] || [ -z "${LANGFUSE_SECRET_KEY:-}" ]; then
     exit 0
 fi
-
-export LANGFUSE_ENABLED=true
 
 if command -v uv >/dev/null 2>&1; then
     exec uv run --quiet --with 'langfuse>=4.14,<5.0' python "$HOOK_PY"

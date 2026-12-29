@@ -1,10 +1,10 @@
 # Langfuse MCP Server — Setup
 
-The Langfuse MCP server exposes prompt-management as native MCP tools, so the agent can fetch / create / version / label prompts via single tool calls instead of shelling out to the CLI.
+Use the server for native access to project data. The table covers common prompt operations. Check the live tool list for other capabilities.
 
 Documentation: https://langfuse.com/docs/api-and-data-platform/features/mcp-server
 
-## Tools exposed
+## Prompt tools
 
 | Tool | Mode | Purpose |
 |---|---|---|
@@ -26,149 +26,66 @@ Documentation: https://langfuse.com/docs/api-and-data-platform/features/mcp-serv
 
 ## Authentication
 
-Uses HTTP Basic auth with project-scoped API keys (`LANGFUSE_PUBLIC_KEY` + `LANGFUSE_SECRET_KEY`), base64-encoded as `pk-lf-...:sk-lf-...`.
-
-**Never commit the resolved base64 token to a project-scoped file.** For `.mcp.json` (Claude Code), use `${VAR}` interpolation so the token is read from the environment at runtime. User-global config files for Codex and Gemini do hold a literal token — see [Cross-agent registration](#cross-agent-registration) below.
-
-### Resolving credentials from OpenBao
-
-The recommended source of `LANGFUSE_*` values is OpenBao (matches the rest of this repo's secret-management pattern — see `docs/openbao-secret-management.md`). The bao-vault skill ships a one-line bridge:
+The [Langfuse MCP guide](https://langfuse.com/docs/api-and-data-platform/features/mcp-server)
+uses a project secret as a bearer token. Export `LANGFUSE_SECRET_KEY` through
+your secret manager **before starting the client**. Match the key to the region
+and use a project key with the minimum permissions needed. For OpenBao, run
 
 ```bash
-eval "$("<skill-base-dir>/../bao-vault/scripts/langfuse_env.sh")"
+eval "$(bash "<skill-base-dir>/../bao-vault/scripts/langfuse_env.sh")"
+test -n "$LANGFUSE_SECRET_KEY"
 ```
 
-This reads `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` / `LANGFUSE_HOST` from your OpenBao KV path (defaults: `secret/coordinator`), computes `LANGFUSE_BASIC_AUTH` from the public+secret pair, and emits four `export` lines into the current shell. It is safe to run unconditionally — when `BAO_ADDR` is unset or the keys are already in the environment, it falls back silently.
-
-### Computing the token by hand
-
-If OpenBao is not configured, do it manually:
-
-```bash
-export LANGFUSE_PUBLIC_KEY=pk-lf-...
-export LANGFUSE_SECRET_KEY=sk-lf-...
-export LANGFUSE_BASIC_AUTH=$(printf '%s:%s' "$LANGFUSE_PUBLIC_KEY" "$LANGFUSE_SECRET_KEY" | base64)
-```
+The helper can also provide the public key, host and legacy Basic token.
+MCP setup itself needs no credentials. Avoid shell tracing and never print
+key values. If a self-hosted version requires Basic auth, keep its compatible
+registration until the server supports bearer tokens.
 
 ## Cross-agent registration
 
-`bash "<skill-base-dir>/scripts/install-mcp.sh"` registers the server with **all three agents in one shot** (Claude Code, Codex, Gemini). Pass `--claude-only`, `--no-codex`, or `--no-gemini` to skip any.
-
-| Agent | File | Scope | Auth header value |
-|---|---|---|---|
-| Claude Code | `<repo>/.mcp.json` | Project (committed) | `Basic ${LANGFUSE_BASIC_AUTH}` (env var ref — interpolated at server start) |
-| Codex CLI | `~/.codex/config.toml` | **User-global** (Codex has no project-scope MCP file) | `Basic <literal-token>` (Codex's TOML reader does not interpolate env vars in headers) |
-| Gemini CLI | `~/.gemini/settings.json` | **User-global** | `Basic <literal-token>` (same reason) |
-
-The literal token written into Codex/Gemini configs is `base64(LANGFUSE_PUBLIC_KEY:LANGFUSE_SECRET_KEY)` — i.e. exactly what Claude Code computes at runtime. It is sensitive but not _more_ sensitive than the keys themselves: rotate the keys in the Langfuse UI to invalidate.
-
-The `install-mcp.sh` script is idempotent and reversible per-target — re-running updates only the `langfuse` entry, leaves other MCP servers alone, and `git restore .mcp.json` (or hand-deleting the section in user-global files) cleanly uninstalls.
-
-## Registration scopes
-
-Choose where to register based on how broadly the team uses Langfuse:
-
-| Scope | File | Use when |
-|---|---|---|
-| **Project** (recommended for repos that ship Langfuse-instrumented code) | `<repo>/.mcp.json` | Want every contributor to share the same registration. Commit it. |
-| **User** | `~/.claude.json` → `mcpServers` | "Use Langfuse everywhere" without per-repo config. Not version-controlled. |
-| **Local override** | `<repo>/.claude/settings.local.json` | Per-developer overrides, secrets, or experimental setup. Gitignored. |
-
-## Project-scoped registration for Claude Code (`.mcp.json`)
-
-`bash "<skill-base-dir>/scripts/install-mcp.sh" --claude-only` produces this. Read/write by default — pass `--lock-read-only` to additionally insert deny rules for the three write tools.
-
-```json
-{
-  "mcpServers": {
-    "langfuse": {
-      "type": "http",
-      "url": "https://cloud.langfuse.com/api/public/mcp",
-      "headers": {
-        "Authorization": "Basic ${LANGFUSE_BASIC_AUTH}"
-      }
-    }
-  }
-}
-```
-
-Notes:
-- `${LANGFUSE_BASIC_AUTH}` is interpolated at runtime; the literal string stays in the file. Do **not** run `claude mcp add` — it has been observed to expand `${VAR}` placeholders and write resolved tokens back to the file (see anthropics/claude-code#18692).
-- Swap the `url` for your region or self-hosted host.
-
-## Codex registration (`~/.codex/config.toml`)
-
-`install-mcp.sh` writes:
-
-```toml
-[mcp_servers.langfuse]
-url = "https://cloud.langfuse.com/api/public/mcp"
-
-[mcp_servers.langfuse.headers]
-Authorization = "Basic <literal-base64-token>"
-```
-
-User-global; Codex CLI loads it on every invocation. Re-running `install-mcp.sh` strips and replaces the `[mcp_servers.langfuse]` (and `.headers`) sections in place — adjacent sections are preserved.
-
-## Gemini registration (`~/.gemini/settings.json`)
-
-`install-mcp.sh` writes/merges:
-
-```json
-{
-  "mcpServers": {
-    "langfuse": {
-      "httpUrl": "https://cloud.langfuse.com/api/public/mcp",
-      "headers": {
-        "Authorization": "Basic <literal-base64-token>"
-      }
-    }
-  }
-}
-```
-
-User-global. Re-running updates only the `langfuse` key; other MCP servers in `mcpServers` are preserved.
-
-### Optional: lock to read-only via deny rules
-
-By default, the install script does not modify `.claude/settings.json` — both reads and writes are allowed. If you want a hard guard against mutations (useful for shared projects where prompt versioning is gated through a release process), pass `--lock-read-only`:
+Run from the target repository. Choose the command for the intended scope.
 
 ```bash
-bash "<skill-base-dir>/scripts/install-mcp.sh" --lock-read-only
+# Claude Code project only, EU by default
+bash "<skill-base-dir>/scripts/install-mcp.sh"
+
+# Claude project plus both user-wide clients, US region
+bash "<skill-base-dir>/scripts/install-mcp.sh" --host us --codex --grok
 ```
 
-This adds the three write tools to the `permissions.deny` list:
+| Client | Registration | Credential source |
+|---|---|---|
+| [Claude Code](https://code.claude.com/docs/en/mcp) | Project `.mcp.json` | `Bearer ${LANGFUSE_SECRET_KEY}` expanded on launch |
+| [Codex](https://developers.openai.com/codex/mcp/) | `--codex` runs `codex mcp add` | `bearer_token_env_var = "LANGFUSE_SECRET_KEY"` |
+| [Grok](https://github.com/xai-org/grok-build/blob/main/crates/codegen/xai-grok-pager/docs/user-guide/07-mcp-servers.md) | `--grok` runs `grok mcp add --scope user` | `Bearer ${LANGFUSE_SECRET_KEY}` expanded on launch |
 
-```json
-{
-  "permissions": {
-    "deny": [
-      "mcp__langfuse__createTextPrompt",
-      "mcp__langfuse__createChatPrompt",
-      "mcp__langfuse__updatePromptLabels"
-    ]
-  }
-}
-```
+Only request user-wide targets when the CLI is installed and that host is
+appropriate across projects. The installer replaces the selected `langfuse`
+entries. Review any custom tool restrictions first and reapply them as needed.
+A client error can leave earlier targets updated. Correct it and rerun the same
+command. Existing registrations in unselected clients remain unchanged.
 
-With `"defaultMode": "bypassPermissions"`, allowlists are advisory; only the deny list is enforced. The `ask` list is an alternative — it prompts the user before each invocation instead of denying outright.
+**Migration.** Previously the default wrote Basic credentials to both user
+configs. Select each previously configured client explicitly to replace those
+entries, or remove its unused `langfuse` entry. Check for older Gemini entries
+separately. Rotate any key that was exposed. Keep the legacy selectors separate
+from positive flags. `--claude-only` skips both user clients, `--no-codex`
+selects Grok, and `--no-grok` selects Codex. Combining both skip flags selects
+only Claude Code.
 
-## Self-hosted Langfuse
+Use `--repo-root DIR` to override the target directory. Choose `--host eu`,
+`us`, `jp`, `hipaa`, or `--host self-hosted --url <full-MCP-URL>`. Verify the
+destination before launching a client with credentials.
 
-Replace `url` with your host's `/api/public/mcp` endpoint. Auth and tools are identical.
+## Permission limits and verification
 
-## Verifying registration
+`--lock-read-only` requires an existing `.claude/settings.json`. It denies the
+three prompt writes listed above for Claude Code. Other tools and clients
+remain unaffected. For read-only access across tools, enforce the boundary
+with project key permissions.
 
-After updating `.mcp.json`, restart Claude Code and try a read-only call:
-
-```
-mcp__langfuse__listPrompts({})
-```
-
-Successful response → registered. "Tool not found" → check `.mcp.json` JSON validity, restart Claude Code, and confirm `LANGFUSE_BASIC_AUTH` is exported in the shell where you launched the CLI.
-
-## Known issues to avoid
-
-- **`claude mcp add` may expand env vars and write resolved secrets** — see anthropics/claude-code#18692. Hand-edit `.mcp.json` (or use `scripts/install-mcp.sh`) to keep `${VAR}` placeholders intact.
-- **Headers without env interpolation will commit secrets** — always reference `${LANGFUSE_BASIC_AUTH}`, never paste the base64 string.
-- **Different auth per region** — auth header is identical across regions, but the project keys themselves are region-scoped. Use the keys from the same region as the `url`.
+Restart the selected clients and call `listPrompts`. For a missing tool,
+check the registration scope and restart. For an authentication error, check
+the region, client environment and key permissions. Remove only the
+`langfuse` entry to undo registration. [Session tracing](stop-hook.md) has
+its own installer and opt-in.

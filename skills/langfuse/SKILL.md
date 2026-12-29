@@ -1,13 +1,6 @@
 ---
 name: langfuse
-description: >
-  One front door for Langfuse — combines the Langfuse Agent Skill (best
-  practices + docs), the Langfuse CLI (full API surface via npx), and the
-  Langfuse MCP server (native prompt-management tool calls). Use when
-  instrumenting an app, querying or modifying Langfuse data (traces, prompts,
-  datasets, scores, sessions, evals), looking up Langfuse documentation, or
-  configuring Langfuse for a new repo. Routes between Skill knowledge / CLI /
-  MCP based on intent.
+description: Instrument apps, inspect traces, manage prompts, datasets and scores, or set up Langfuse. Choose the CLI, MCP or SDK guide by task.
 allowed-tools: Bash(npx langfuse-cli:*), Bash(npx:*), Bash(curl:*), Bash(bash:*), mcp__langfuse__*
 ---
 
@@ -23,7 +16,7 @@ Langfuse is reachable three ways. They are complementary, not redundant — pick
 |---|---|---|
 | **Skill knowledge** (this file + `references/`) | Best-practice playbooks, docs index, instrumentation patterns | "How do I…?" / "What's the right way to…?" — anything that needs conditioning before action |
 | **Langfuse CLI** (`npx langfuse-cli`) | Wraps the full Langfuse REST API. Every endpoint reachable from the terminal. | Querying or mutating arbitrary resources (traces, datasets, scores, sessions, metrics, evals); batch ops; CI scripting |
-| **Langfuse MCP server** (`mcp__langfuse__*` tools) | Native MCP tools for prompt management — `getPrompt`, `listPrompts`, `createTextPrompt`, `createChatPrompt`, `updatePromptLabels` | Fetch / create / version / label a prompt during a conversation. One tool call instead of a Bash → npx → JSON-parse round-trip. |
+| **Langfuse MCP server** (`mcp__langfuse__*` tools) | Examples of native MCP tools for prompt management — `getPrompt`, `listPrompts`, `createTextPrompt`, `createChatPrompt`, `updatePromptLabels` | Fetch / create / version / label a prompt during a conversation. One tool call instead of a Bash → npx → JSON-parse round-trip. |
 
 **Default routing:**
 - Reading or mutating **a prompt** → MCP first (cheaper). Fall back to CLI only if MCP isn't registered or the operation isn't covered.
@@ -43,23 +36,19 @@ Apply these to every Langfuse task:
 
 Before any Langfuse operation, verify the surface you intend to use:
 
-### Credentials (required for CLI and MCP)
+### Credentials
+
+Use a project key for the selected region. Check presence without printing values.
+For the MCP configuration shipped here, only the secret key is required.
 
 ```bash
-echo "${LANGFUSE_PUBLIC_KEY:?missing}"   # pk-lf-...
-echo "${LANGFUSE_SECRET_KEY:?missing}"   # sk-lf-...
-echo "${LANGFUSE_HOST:?missing}"         # https://cloud.langfuse.com (EU), https://us.cloud.langfuse.com (US), or self-hosted URL
+test -n "$LANGFUSE_SECRET_KEY" || echo "Missing Langfuse project secret"
 ```
 
-If unset, ask the user for their project keys (Langfuse UI → Settings → API Keys) and the host they're using. Never hardcode keys in committed files — use `${VAR}` interpolation.
-
-In repos that use OpenBao (this one does — see `docs/openbao-secret-management.md`), one line populates all four `LANGFUSE_*` env vars (including the computed `LANGFUSE_BASIC_AUTH`):
-
-```bash
-eval "$("<skill-base-dir>/../bao-vault/scripts/langfuse_env.sh")"
-```
-
-Safe to run unconditionally — falls back silently when OpenBao is unavailable.
+For CLI and SDK workflows, also configure `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_HOST`.
+Load credentials from a secret manager in the launching shell. With OpenBao, use
+`eval "$(bash "<skill-base-dir>/../bao-vault/scripts/langfuse_env.sh")"`.
+Keep credentials out of chat, logs and committed files.
 
 ### CLI reachable
 
@@ -77,7 +66,8 @@ Verify by attempting a read-only call:
 mcp__langfuse__listPrompts({})
 ```
 
-If it errors with "tool not found" or "MCP server not configured", the server isn't registered. See [references/mcp-setup.md](references/mcp-setup.md) for full coverage, or run `bash "<skill-base-dir>/scripts/install-mcp.sh"` for an idempotent setup that targets Claude Code (`.mcp.json`), Codex (`~/.codex/config.toml`), and Gemini (`~/.gemini/settings.json`) in one shot.
+If the tool is unavailable, check [MCP setup](references/mcp-setup.md).
+The installer updates Claude Code’s project entry by default. Add `--codex` or `--grok` only for requested user-wide registrations.
 
 ## Resource model
 
@@ -155,7 +145,7 @@ Multi-step Langfuse workflows chain naturally:
 - **Ship a new prompt** → MCP `createTextPrompt` → reference it in code → CLI `traces list` to verify it ran → CLI `scores create` to grade it.
 - **Migrate a hardcoded prompt** → CLI to inventory traces using the literal string → MCP `createTextPrompt` for the externalized version → refactor code to call `get_prompt()` → CLI `traces list` to confirm the new prompt name appears.
 - **Debug a regression** → CLI `traces list --limit 50 --json` filtered by name → CLI `traces get` for the suspect trace → CLI `observations-v2s list` for the failing span → MCP `getPrompt` to inspect the prompt version that ran.
-- **Onboard a new repo to Langfuse** → `eval "$("<skill-base-dir>/../bao-vault/scripts/langfuse_env.sh")"` (or export `LANGFUSE_*` directly) → `bash "<skill-base-dir>/scripts/install-mcp.sh"` (registers MCP with all three agents) → `python3 "<skill-base-dir>/scripts/install_stop_hook.py"` (Claude Code session traces) → instrument app code (see references/instrumentation.md).
+- **Onboard a new repo** → choose a region and [register MCP](references/mcp-setup.md) if needed. [Session tracing](references/stop-hook.md) is a separate opt-in that can transmit session data.
 
 When composing, return one unified response covering all steps. Don't ask the user to invoke each step separately.
 

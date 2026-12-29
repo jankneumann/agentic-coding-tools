@@ -160,17 +160,15 @@ CODEX_MCP_ENV_FLAGS := $(COMMON_MCP_ENV_FLAGS) \
 
 .PHONY: claude-mcp-setup
 claude-mcp-setup: ## Register coordination MCP server with Claude Code
-	claude mcp add-json --scope user coordination \
-		'{"type":"stdio","command":"$(CURDIR)/.venv/bin/python","args":["-m","src.coordination_mcp"],"cwd":"$(CURDIR)","env":{"DB_BACKEND":"postgres","POSTGRES_DSN":"$(POSTGRES_DSN)","AGENT_ID":"$(CLAUDE_AGENT_ID)","AGENT_TYPE":"$(CLAUDE_AGENT_TYPE)"}}'
+	@claude mcp add-json --scope user coordination \
+		'{"type":"stdio","command":"$(CURDIR)/.venv/bin/python","args":["$(CURDIR)/run_mcp.py"],"env":{"DB_BACKEND":"postgres","POSTGRES_DSN":"$(POSTGRES_DSN)","AGENT_ID":"$(CLAUDE_AGENT_ID)","AGENT_TYPE":"$(CLAUDE_AGENT_TYPE)"}}'
 	@echo "Coordination MCP server registered. Restart Claude Code to activate."
-	@echo "  DSN: $(POSTGRES_DSN)"
 
 .PHONY: codex-mcp-setup
 codex-mcp-setup: ## Register coordination MCP server with Codex CLI
-	codex mcp add $(CODEX_MCP_ENV_FLAGS) \
-		coordination -- $(CURDIR)/.venv/bin/python -m src.coordination_mcp
+	@codex mcp add $(CODEX_MCP_ENV_FLAGS) \
+		coordination -- "$(CURDIR)/.venv/bin/python" "$(CURDIR)/run_mcp.py"
 	@echo "Coordination MCP server registered. Restart Codex to activate."
-	@echo "  DSN: $(POSTGRES_DSN)"
 
 .PHONY: mcp-setup
 mcp-setup: claude-mcp-setup codex-mcp-setup ## Register coordination MCP server with all CLI agents
