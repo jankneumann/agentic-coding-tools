@@ -1,6 +1,6 @@
 ---
 name: changelog-version
-description: Generate changelog entries and suggest semantic version bumps from git history
+description: Draft changelog entries and recommend a semantic version bump from commit history.
 category: Git Workflow
 tags: [changelog, versioning, semver, release]
 triggers:

@@ -1,9 +1,10 @@
 ---
 name: worktree
-description: "Worktree lifecycle management scripts — setup, teardown, heartbeat, pin, GC, merge"
+description: Manage isolated Git worktrees for mutating skills, including setup, heartbeat, pinning, cleanup and merging.
 category: Infrastructure
 tags: [worktree, git, infrastructure, merge]
 user_invocable: false
+user-invocable: false
 ---
 
 # Worktree Infrastructure Skill

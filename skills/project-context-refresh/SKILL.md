@@ -1,8 +1,10 @@
 ---
 name: project-context-refresh
-description: "Deterministic generate/check producers for documentation, API contracts, decisions, and OpenSpec projections over the ri-06 ProducerResult contract"
+description: Generate or check documentation, API contracts, decisions and OpenSpec projections for project context refreshes.
 category: Infrastructure
 tags: [project-context, refresh, producers, deterministic, shared-library]
+user_invocable: false
+user-invocable: false
 ---
 
 # Project Context Refresh

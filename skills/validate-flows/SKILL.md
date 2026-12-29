@@ -1,9 +1,10 @@
 ---
 name: validate-flows
-description: "Architecture flow validation for cross-layer interactions"
+description: Check that cross-layer interactions follow the expected architecture flows.
 category: Infrastructure
 tags: [validation, flows, architecture, infrastructure]
 user_invocable: false
+user-invocable: false
 ---
 
 # Validate Flows Infrastructure Skill

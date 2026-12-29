@@ -1,6 +1,6 @@
 ---
 name: session-log
-description: "Structured decision records for session logs and merge logs at phase boundaries"
+description: Record workflow decisions and handoffs in per-change session logs or merge logs at phase boundaries.
 category: Infrastructure
 tags: [logging, session, merge-log, decision-record, infrastructure]
 triggers:

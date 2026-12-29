@@ -1,10 +1,6 @@
 ---
 name: simplify
-description: >
-  Review changed code for reuse, quality, and efficiency, then apply low-risk
-  simplifications that preserve behavior exactly. Requires a coverage gate and
-  characterization tests when the surface is unpinned; dual-run verification
-  proves the suite stays green without changing test expectations.
+description: Simplify changed code while preserving behavior. Check coverage or add characterization tests before editing and verify equivalence.
 category: Engineering Methodology
 tags: [refactor, simplification, code-quality, review, characterization, isomorphic]
 triggers:

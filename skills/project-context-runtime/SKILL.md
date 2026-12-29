@@ -1,8 +1,10 @@
 ---
 name: project-context-runtime
-description: "Durable, versioned identity, producer-result, and manifest records for project-context refresh callers"
+description: Supply versioned identities, producer results and manifest records to project context refresh callers.
 category: Infrastructure
 tags: [project-context, refresh, runtime, shared-library]
+user_invocable: false
+user-invocable: false
 ---
 
 # Project Context Runtime

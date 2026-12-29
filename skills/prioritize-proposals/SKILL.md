@@ -1,6 +1,6 @@
 ---
 name: prioritize-proposals
-description: Analyze active OpenSpec proposals and produce a prioritized "what to do next" report
+description: Rank active OpenSpec proposals and recommend which change to tackle next.
 category: Git Workflow
 tags: [openspec, prioritization, triage, planning]
 triggers:

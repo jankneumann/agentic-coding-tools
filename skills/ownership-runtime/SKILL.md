@@ -1,8 +1,10 @@
 ---
 name: ownership-runtime
-description: "Git-native ownership map resolver, check and CODEOWNERS projection: who owns a capability, roadmap item or path"
+description: Resolve owners for capabilities, roadmap items and paths from Git and validate or project the map to CODEOWNERS.
 category: Infrastructure
 tags: [ownership, multiplayer, runtime, shared-library, codeowners]
+user_invocable: false
+user-invocable: false
 ---
 
 # Ownership Runtime

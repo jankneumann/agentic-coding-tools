@@ -1,6 +1,6 @@
 ---
 name: fix-scrub
-description: Remediate findings from bug-scrub report — auto-fixes, agent-assisted fixes, and quality verification
+description: Fix selected bug-scrub findings with automated or agent-assisted changes and verify the results.
 category: Git Workflow
 tags: [quality, remediation, auto-fix, code-markers, deferred-issues]
 triggers:

@@ -1,6 +1,6 @@
 ---
 name: session-bootstrap
-description: "Cloud environment bootstrap (setup script + verify hook) and coordinator lifecycle hooks"
+description: Set up a cloud session, verify its environment on resume and wire coordinator lifecycle hooks.
 category: Infrastructure
 tags: [bootstrap, cloud, setup, hooks, coordinator, session]
 ---

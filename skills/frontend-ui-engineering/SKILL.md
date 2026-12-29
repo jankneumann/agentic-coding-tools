@@ -1,13 +1,6 @@
 ---
 name: frontend-ui-engineering
-description: |
-  Builds production-quality, accessible, performant user interfaces. Applies
-  to React/TypeScript frontends — verify stack before invoking; teams using
-  other stacks should treat the principles (state-management ladder,
-  AI-aesthetic avoidance, WCAG 2.1 AA) as transferable but the code patterns
-  as React-specific. Use when building or modifying user-facing components,
-  managing UI state, implementing layouts, or when output needs to look
-  hand-built rather than AI-generated.
+description: Design, build or review accessible, responsive React and TypeScript interfaces. Confirm the frontend stack before applying these patterns.
 category: Frontend
 tags: [frontend, ui, react, typescript, accessibility, wcag, design-system, state-management]
 triggers:

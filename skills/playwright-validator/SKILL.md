@@ -1,6 +1,6 @@
 ---
 name: playwright-validator
-description: Drive a deployed frontend via Playwright using OpenSpec WHEN/THEN scenarios; emit behavioral_failure findings.
+description: Run Playwright against a deployed frontend using OpenSpec WHEN/THEN scenarios and report behavioral failures.
 category: Validation
 tags: [validation, playwright, frontend, behavioral, gen-eval, openspec]
 triggers:

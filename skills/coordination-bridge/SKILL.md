@@ -1,9 +1,10 @@
 ---
 name: coordination-bridge
-description: "HTTP fallback bridge for coordinator when MCP transport is unavailable"
+description: Provide coordinator detection and an HTTP fallback when MCP tools are unavailable.
 category: Infrastructure
 tags: [coordination, bridge, http, infrastructure]
 user_invocable: false
+user-invocable: false
 ---
 
 # Coordination Bridge Infrastructure Skill

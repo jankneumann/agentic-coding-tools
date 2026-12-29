@@ -1,9 +1,10 @@
 ---
 name: evidence-ledger
-description: "Schema and validator for the per-incident evidence ledger: immutable provenance-stamped facts, variable/control signals, and hypotheses that cite facts by id"
+description: Validate incident evidence, immutable facts, variable and control comparisons, and the facts cited by each hypothesis.
 category: Infrastructure
 tags: [debugging, evidence, schema, validation, infrastructure]
 user_invocable: false
+user-invocable: false
 ---
 
 # Evidence Ledger

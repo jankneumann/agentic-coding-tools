@@ -1,14 +1,6 @@
 ---
 name: documentation-and-adrs
-description: |
-  Write durable documentation that captures *why* a system is the way it is. Use when making a
-  significant architectural decision, adding or changing a public API, shipping user-facing
-  behavior, onboarding new humans or agents, or any time you find yourself explaining the same
-  thing twice. Covers the ADR template (Status / Context / Decision / Consequences), ADR
-  lifecycle (PROPOSED → ACCEPTED → SUPERSEDED → DEPRECATED), sequential numbering, the
-  "comment intent not mechanics" rule, and a README skeleton (quick-start / commands /
-  architecture). Localized to this repo's `docs/decisions/` capability-timeline format and
-  OpenSpec workflow.
+description: Write maintainable READMEs, API guides and architecture decision records. Use the repository’s capability timelines for durable decisions.
 category: Documentation
 tags:
   - documentation

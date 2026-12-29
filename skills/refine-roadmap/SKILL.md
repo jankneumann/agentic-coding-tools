@@ -1,6 +1,6 @@
 ---
 name: refine-roadmap
-description: "Safely preview and evolve an existing active roadmap item-by-item without overwriting execution state. Use for adding, editing, splitting, reordering, or superseding roadmap items; use plan-roadmap to create a roadmap."
+description: Preview and apply edits, splits or dependency changes to an active roadmap while preserving its execution state.
 category: Planning
 tags: [roadmap, refinement, planning, dag, openspec]
 triggers:

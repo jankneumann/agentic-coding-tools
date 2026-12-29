@@ -1,6 +1,6 @@
 ---
 name: supervise
-description: "Single conversational entry point for the supervisor role — intake a request, or run the recurring discovery-to-approval cycle"
+description: Track a request, run a discovery and approval cycle, or dispatch an approved roadmap from the supervisor workflow.
 category: Automation
 tags: [supervisor, orchestration, roadmap, discovery, cycle]
 triggers:

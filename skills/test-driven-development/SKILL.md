@@ -1,12 +1,6 @@
 ---
 name: test-driven-development
-description: |
-  Drives development with tests — write a failing test before the code that makes it pass.
-  Use when implementing any logic, fixing any bug, or changing any behavior. Use when you
-  need to prove that code works, when a bug report arrives ("the Prove-It Pattern"), or
-  when you're about to modify existing functionality. Trigger phrases: "write a test
-  first", "TDD", "red green refactor", "reproduce the bug with a test", "Prove-It
-  Pattern".
+description: Drive a feature, bug fix or refactor with a failing test first, then implement the smallest passing change and refactor.
 category: Testing
 tags: [testing, methodology, tdd, red-green-refactor, prove-it, regression, pytest, jest]
 triggers:

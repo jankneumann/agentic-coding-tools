@@ -58,6 +58,12 @@ def test_tail_block_present_exempts_infra_skill():
     assert_tail_block_present(FIXTURES / "exempt_infra_skill")
 
 
+def test_external_reference_urls_are_not_local_paths(tmp_path):
+    skill = tmp_path / "SKILL.md"
+    skill.write_text("---\nname: example\n---\n[Guide](https://example.org/references/guide.md)\n")
+    assert_references_resolve(skill)
+
+
 def test_references_resolve_on_good_skill():
     """Good skill cites no references; assertion passes vacuously."""
     assert_references_resolve(FIXTURES / "good_skill")

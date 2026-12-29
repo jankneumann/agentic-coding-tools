@@ -1,6 +1,6 @@
 ---
 name: explore-feature
-description: Identify high-value next features using architecture artifacts, code signals, and active OpenSpec context
+description: Shortlist possible next features using architecture reports, code signals and open OpenSpec changes.
 category: Git Workflow
 tags: [openspec, discovery, architecture, prioritization, parallel]
 triggers:

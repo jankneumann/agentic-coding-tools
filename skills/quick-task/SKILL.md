@@ -1,6 +1,6 @@
 ---
 name: quick-task
-description: Delegate small ad-hoc tasks to any configured vendor without OpenSpec ceremony
+description: Delegate a small standalone task to a configured vendor without creating an OpenSpec change.
 category: Development
 tags: [vendor, dispatch, quick, micro-task]
 triggers:

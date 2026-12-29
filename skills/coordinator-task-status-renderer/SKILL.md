@@ -1,9 +1,10 @@
 ---
 name: coordinator-task-status-renderer
-description: "Render and seed coordinator-owned task status block in OpenSpec tasks.md"
+description: Seed and update the coordinator-owned task status block in OpenSpec tasks.md from hooks or planning.
 category: OpenSpec
 tags: [openspec, coordinator, tasks, hook]
 user_invocable: false
+user-invocable: false
 triggers:
   - "render task status"
   - "seed tasks from md"

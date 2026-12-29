@@ -1,6 +1,6 @@
 ---
 name: agent-metrics
-description: Generate throughput and quality reports from coordinator audit data and episodic memory
+description: Report agent throughput and quality from coordinator audit events and episodic memory.
 category: Git Workflow
 tags: [metrics, throughput, dashboard, audit, analysis]
 triggers:

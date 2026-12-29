@@ -1,6 +1,6 @@
 ---
 name: bug-scrub
-description: Comprehensive project health diagnostic — collects signals from CI tools, reports, deferred work, code markers, and open GitHub issues
+description: Diagnose repository health from CI, reports, deferred work, code markers and open GitHub issues. Produce findings for fix-scrub.
 category: Git Workflow
 tags: [quality, diagnostics, health-check, deferred-issues, code-markers]
 triggers:

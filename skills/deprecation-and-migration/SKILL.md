@@ -1,12 +1,6 @@
 ---
 name: deprecation-and-migration
-description: |
-  Manage the lifecycle of removing systems, APIs, features, and dependencies. Use when sunsetting
-  a capability, replacing one implementation with another, consolidating duplicates, killing
-  zombie code, or planning the eventual deprecation of something new at design time. Covers the
-  Churn Rule (owners fund migration cost), the strangler / adapter / feature-flag patterns, the
-  five-question decision matrix, advisory-vs-compulsory deprecation, and how to drive it through
-  an OpenSpec change.
+description: Plan a phased migration or removal of an API, feature, dependency or system, including compatibility, rollout and rollback.
 category: Lifecycle
 tags:
   - deprecation

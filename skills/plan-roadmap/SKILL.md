@@ -1,6 +1,6 @@
 ---
 name: plan-roadmap
-description: "Decompose a proposal into prioritized OpenSpec change candidates with a dependency DAG. Scaffolds a proposal first if none exists."
+description: Decompose a proposal into prioritized OpenSpec changes with a dependency graph. Scaffold a proposal if needed.
 category: Planning
 tags: [roadmap, decomposition, planning]
 triggers:

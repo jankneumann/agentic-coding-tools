@@ -1,6 +1,6 @@
 ---
 name: review-artifacts
-description: Open the artifacts relevant to a review (OpenSpec proposal, branch changes, or explicit paths) in VS Code, in a curated read-order, in the right worktree.
+description: Open a proposal, branch diff or selected review files in VS Code in the intended review order.
 category: Workflow
 tags: [review, vscode, openspec, worktree, manual-review]
 user_invocable: true

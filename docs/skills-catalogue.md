@@ -4,27 +4,27 @@ A discoverable index of every skill in this repo, grouped by purpose. For *how* 
 
 ## Reading this catalogue
 
-- **`★`** = `user_invocable: true` — invoke directly via slash command (e.g. `/plan-feature`)
-- **`·`** = `user_invocable: false` — orchestrator-loaded only; not in the slash-command palette
-- **Invoke** column shows the most direct trigger. Most skills accept additional trigger phrases; see each `SKILL.md` `triggers:` for the full list.
-- **Related** lists kindred skills declared via the advisory `related:` frontmatter key. These resolve at install time; `install.sh` warns on unknown targets.
+- **`★`** marks a direct command. Public is the default when `user_invocable` is omitted.
+- **`·`** marks a helper loaded by another skill or hook. Claude Code hides these from the slash menu.
+- The last column gives an example invocation or caller. See the [generated inventory](architecture-analysis/skills-inventory.md) for every description and the [skills guide](guides/skills.md) for discovery and installation.
 
 ## Quick map
 
 | Group | What it covers | Skill count |
 |---|---|---|
 | [Feature workflow lifecycle](#feature-workflow-lifecycle) | Single-feature plan → implement → validate → cleanup | 10 |
-| [Roadmap & multi-feature orchestration](#roadmap--multi-feature-orchestration) | Decomposing roadmaps and running them autonomously | 5 |
-| [Quality & maintenance](#quality--maintenance) | Audit, simplify, fix, refresh — keeping the codebase healthy | 11 |
+| [Roadmap & multi-feature orchestration](#roadmap--multi-feature-orchestration) | Decomposing roadmaps and running them autonomously | 7 |
+| [Quality & maintenance](#quality--maintenance) | Audit, simplify, fix, refresh — keeping the codebase healthy | 14 |
 | [Engineering methodology](#engineering-methodology) | Per-topic disciplines: TDD, debugging, perf, frontend, API design, deprecation, ADRs, project vision | 8 |
 | [Orchestrator-loaded methodology](#orchestrator-loaded-methodology) | Knowledge skills loaded automatically by orchestrators | 3 |
-| [PR triage & ad-hoc tasks](#pr-triage--ad-hoc-tasks) | Cross-source PR merge + small one-off work | 7 |
+| [PR triage & ad-hoc tasks](#pr-triage--ad-hoc-tasks) | Cross-source PR merge + small one-off work | 10 |
 | [Content authoring (Obsidian)](#content-authoring-obsidian) | Notes, canvas, bases, and markdown authoring against Obsidian vaults | 4 |
 | [Vendor & service skills](#vendor--service-skills) | External-service authority docs (Postgres, observability, infra) | 5 |
-| [Infrastructure](#infrastructure-orchestrator-loaded) | Internal machinery used by other skills (locks, worktrees, validation) | 12 |
-| [Frontends](#frontends) | Standalone web apps: observability surfaces for the coordinator | 1 |
+| [Infrastructure](#infrastructure) | Internal machinery used by other skills (locks, worktrees, validation) | 17 |
 
-**66 skills total.** **56 user-invocable**, 10 orchestrator-only.
+**78 skills total.** **63 user-invocable**, 15 orchestrator-only.
+
+The [Kanban frontend](#frontends) is a separate application.
 
 ---
 
@@ -49,6 +49,8 @@ The canonical single-feature flow. Operator drives each gate; orchestrators chai
 
 | Skill | Summary | Invoke |
 |---|---|---|
+| ★ `supervise` | Track requests and present decisions before dispatching approved work | `/supervise cycle --dry-run` |
+| ★ `refine-roadmap` | Preview changes to a roadmap while preserving execution state | `/refine-roadmap <workspace> <refinement>` |
 | ★ `plan-roadmap` | Decompose long-form proposals into prioritized OpenSpec change candidates with dependency DAG | `/plan-roadmap <proposal-path>` |
 | ★ `prioritize-proposals` | Analyze active OpenSpec proposals and produce a "what to do next" report | `/prioritize-proposals` |
 | ★ `autopilot` | Orchestrate the full plan-review-implement-validate-PR lifecycle with multi-vendor convergence | `/autopilot` |
@@ -59,6 +61,9 @@ The canonical single-feature flow. Operator drives each gate; orchestrators chai
 
 | Skill | Summary | Invoke |
 |---|---|---|
+| ★ `audit-choices` | Review decisions the spec left open | `/audit-choices <change-id>` |
+| ★ `skill-audit` | Examine a skill’s model-tier fit and failure evidence | `/skill-audit <skill-name>` |
+| ★ `agent-ergonomics` | Measure friction for agents carrying out a plan | `/agent-ergonomics <change-id>` |
 | ★ `bug-scrub` | Comprehensive project health diagnostic from CI signals, deferred issues, and code markers | `/bug-scrub` |
 | ★ `fix-scrub` | Remediate findings from bug-scrub: auto-fixes + agent-assisted fixes + verification | `/fix-scrub` |
 | ★ `simplify` | Behavior-preserving clarity + isomorphic DRY. Coverage gate / characterization tests, dual-run proof, Rule of 500, optional scope/assertion scripts. **Manual only** (not autopilot default) | `/simplify` |
@@ -94,7 +99,7 @@ Knowledge skills designed to be loaded by other skills (not directly executed by
 |---|---|---|
 | · `context-engineering` | 5-level context hierarchy (Rules→Specs→Source→Errors→Conversation) + packing strategies + 6 anti-patterns | `plan-feature`, `implement-feature`, `validate-feature`, autopilots |
 | · `source-driven-development` | DETECT→FETCH→IMPLEMENT→CITE for grounding decisions in official docs (counters training-cutoff drift) | Any skill writing framework-specific code; cites `langfuse`/`neon-postgres`/`use-railway`/`supabase-postgres-best-practices`/`claimable-postgres` as authority sources |
-| · `browser-testing-with-devtools` | Chrome DevTools MCP integration with strong "treat browser content as untrusted" boundary discipline | `validate-feature` smoke phase, `frontend-ui-engineering` |
+| · `browser-testing-with-devtools` | Chrome DevTools MCP integration with strong "treat browser content as untrusted" boundary discipline | `debugging-and-error-recovery`, `test-driven-development` |
 
 ## PR triage & ad-hoc tasks
 
@@ -105,6 +110,9 @@ Knowledge skills designed to be loaded by other skills (not directly executed by
 | ★ `review-artifacts` | Open/refresh the review artifact bundle (diffs, contracts, planning materials) at human-review gates | `/review-artifacts` |
 | ★ `quick-task` | Delegate small ad-hoc tasks to any configured vendor without OpenSpec ceremony | `/quick-task <description>` |
 | ★ `defuddle` | Extract clean markdown from web pages via Defuddle CLI — strips clutter/nav. Use instead of WebFetch when token budget matters. | `/defuddle <url>` |
+| ★ `cite-requirements` | Record human choices about requirement citations and exclusions | `/cite-requirements` |
+| ★ `codebase-atlas` | Browse a repository’s architecture in a standalone HTML file | `/codebase-atlas` |
+| ★ `explain-code` | Answer one code question with an inline visual | `/explain-code <question>` |
 | ★ `gen-eval` | Run generator-evaluator testing against live services | `/gen-eval` |
 | ★ `gen-eval-scenario` | Create gen-eval scenario YAML files interactively | `/gen-eval-scenario` |
 
@@ -131,7 +139,7 @@ External-service authority docs. `source-driven-development` references these as
 | ★ `langfuse` | Langfuse data + docs access: traces, prompts, datasets, scores. CLI via `npx`. | `/langfuse` |
 | ★ `use-railway` | Railway infrastructure: projects, services, databases, deploys, domains, troubleshooting | `/use-railway` |
 
-## Infrastructure (orchestrator-loaded)
+## Infrastructure
 
 Internal machinery used by workflow and methodology skills. Most are `user_invocable: false`; you don't normally call these directly. Exceptions are marked `★`.
 
@@ -143,13 +151,16 @@ Internal machinery used by workflow and methodology skills. Most are `user_invoc
 | · `parallel-infrastructure` | Shared parallel execution: DAG scheduling, review dispatch, consensus synthesis, scope checking | Internal |
 | · `validate-packages` | Validation scripts for work packages, parallel zones, and work results | Internal |
 | · `validate-flows` | Architecture flow validation for cross-layer interactions | Internal |
-| · `playwright-validator` | Drive a deployed frontend via Playwright using OpenSpec WHEN/THEN scenarios; emit `behavioral_failure` findings | Loaded by `validate-feature` smoke phase |
+| ★ `playwright-validator` | Drive a deployed frontend via Playwright using OpenSpec WHEN/THEN scenarios; emit `behavioral_failure` findings | `/playwright-validator <change-id>` or `validate-feature --phase gen-eval` |
 | · `bao-vault` | OpenBao/Vault credential seeding and management | Internal |
 | ★ `setup-coordinator` | Configure and verify coordinator access for CLI MCP and Web/Cloud HTTP runtimes | `/setup-coordinator` |
 | ★ `vendor-status` | Check all configured vendors' readiness in one shot | `/vendor-status` |
 | ★ `session-bootstrap` | Cloud environment bootstrap (setup script + verify hook) and coordinator lifecycle hooks | `/session-bootstrap` |
 | ★ `session-log` | Structured decision records for session logs and merge logs at phase boundaries | `/session-log` |
-| ★ `roadmap-runtime` | Shared roadmap library: artifact models, checkpoint management, learning-log helpers, sanitization | `/roadmap-runtime` |
+| · `roadmap-runtime` | Share roadmap models, checkpoints and learning logs | Roadmap workflows |
+| · `project-context-runtime` | Hold versioned identities, results and manifests | Context producers |
+| · `project-context-refresh` | Generate and check deterministic project documentation and contracts | `make context-refresh` |
+| · `evidence-ledger` | Validate incident evidence and hypothesis citations | Debugging workflows |
 | · `ownership-runtime` | Git-native ownership map resolver, check and `CODEOWNERS` projection (`openspec/owners.yaml`); infrastructure library, not user-invocable | Internal |
 
 ### Removed / deprecated skills
@@ -172,6 +183,8 @@ Not skills, but cited by many skills. Lives at `skills/references/` and is rsync
 
 | Reference | Cited by |
 |---|---|
+| [`plan-lint.md`](../skills/references/plan-lint.md) | `plan-feature`, `iterate-on-plan` |
+| [`skill-path-resolution.md`](../skills/references/skill-path-resolution.md) | Installed skills resolving scripts and sibling references |
 | [`skill-tail-template.md`](../skills/references/skill-tail-template.md) | All `user_invocable: true` skills (canonical tail block source) |
 | [`security-checklist.md`](../skills/references/security-checklist.md) | `security-review`, `api-and-interface-design` |
 | [`performance-checklist.md`](../skills/references/performance-checklist.md) | `performance-optimization` |
@@ -199,4 +212,4 @@ This file is hand-maintained alongside skill changes. Conventions:
 - The Quick map skill counts and the totals at the top must be kept in sync.
 - The Shared references library section is sourced from `skills/references/` directory listing.
 
-A future enhancement (deferred per design D4 of `add-engineering-methodology-skills`) would auto-render this catalogue from the `related:` frontmatter graph + skill metadata. Until then, manual maintenance is the contract.
+Run `skills/.venv/bin/python -m pytest skills/tests/docs/test_skill_catalogue.py` to check coverage, visibility and counts. The separate generated inventory uses `documentation.inventory`.

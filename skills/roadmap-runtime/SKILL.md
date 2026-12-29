@@ -1,8 +1,10 @@
 ---
 name: roadmap-runtime
-description: "Shared roadmap artifact validation, checkpointing, learning-log helpers, and context assembly"
+description: Share roadmap validation, checkpoint, learning log and context helpers across planning, refinement and execution.
 category: Infrastructure
 tags: [roadmap, runtime, shared-library]
+user_invocable: false
+user-invocable: false
 ---
 
 # Roadmap Runtime

@@ -1,6 +1,6 @@
 ---
 name: validate-feature
-description: Deploy locally, run security scans and behavioral tests, check CI/CD, and verify OpenSpec spec compliance
+description: Verify an OpenSpec change with spec and evidence checks, local deployment, behavioral tests, security scans and CI results.
 category: Git Workflow
 tags: [openspec, validation, deployment, e2e, playwright, evidence]
 triggers:

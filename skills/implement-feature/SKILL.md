@@ -1,6 +1,6 @@
 ---
 name: implement-feature
-description: "Implement approved OpenSpec proposal with tiered execution (coordinated / local-parallel / sequential)"
+description: Implement an approved OpenSpec plan using coordinated, local parallel or sequential work packages, then validate and open a PR.
 category: Git Workflow
 tags: [openspec, implementation, pr, parallel, dag, work-packages]
 triggers:

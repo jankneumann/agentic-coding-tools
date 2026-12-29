@@ -1,6 +1,6 @@
 ---
 name: merge-pull-requests
-description: Triage, review, and merge open pull requests from multiple sources (OpenSpec, Jules, Codex, Dependabot, manual)
+description: Triage, review and merge open pull requests from agents, people, dependency bots and automation using repository merge rules.
 category: Git Workflow
 tags: [pr, merge, triage, jules, codex, openspec, review, dependabot]
 triggers:

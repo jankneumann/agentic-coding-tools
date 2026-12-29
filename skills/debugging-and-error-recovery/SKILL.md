@@ -1,11 +1,6 @@
 ---
 name: debugging-and-error-recovery
-description: |
-  Guides systematic root-cause debugging with the Stop-the-Line rule and a reproduce →
-  localize → reduce → fix → guard → verify triage checklist. Use when tests fail, builds
-  break, behavior doesn't match expectations, or you encounter any unexpected error.
-  Trigger phrases: "test is failing", "build is broken", "I'm seeing an error", "find the
-  root cause", "git bisect", "regression", "stop the line".
+description: Reproduce and isolate a failure, preserve evidence, test a root cause and verify the fix with a regression test.
 category: Methodology
 tags: [debugging, methodology, triage, root-cause, regression, bisect, pdb, pytest, jest]
 triggers:

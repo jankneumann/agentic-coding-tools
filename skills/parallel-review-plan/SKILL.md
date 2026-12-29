@@ -1,6 +1,6 @@
 ---
 name: parallel-review-plan
-description: Independent plan review producing structured findings per review-findings.schema.json
+description: Review a proposed plan independently across vendors and return structured findings using review-findings.schema.json.
 category: Git Workflow
 tags: [openspec, review, plan, parallel, quality]
 triggers:

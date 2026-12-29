@@ -1,6 +1,6 @@
 ---
 name: cleanup-feature
-description: Merge approved PR, migrate open tasks, archive OpenSpec proposal, and cleanup branches
+description: Validate and merge an approved PR, migrate remaining tasks, archive the OpenSpec change and clean up its branches.
 category: Git Workflow
 tags: [openspec, archive, cleanup, merge, merge-queue]
 triggers:

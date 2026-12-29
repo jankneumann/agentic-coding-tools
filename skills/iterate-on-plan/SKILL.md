@@ -1,6 +1,6 @@
 ---
 name: iterate-on-plan
-description: Iteratively refine an OpenSpec proposal by identifying and fixing completeness, clarity, feasibility, scope, consistency, testability, parallelizability, and assumptions issues
+description: Refine an OpenSpec plan before approval. Check scope, feasibility, testability, dependencies and readiness for parallel work.
 category: Git Workflow
 tags: [openspec, refinement, iteration, planning, quality]
 triggers:

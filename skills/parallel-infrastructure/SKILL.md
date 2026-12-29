@@ -1,9 +1,10 @@
 ---
 name: parallel-infrastructure
-description: "Shared parallel execution infrastructure: DAG scheduling, review dispatch, consensus synthesis, scope checking"
+description: Schedule dependency graphs, dispatch reviewers, combine their findings and check work package scope for parallel workflows.
 category: Infrastructure
 tags: [parallel, infrastructure, dag, review, consensus]
 user_invocable: false
+user-invocable: false
 ---
 
 # Parallel Infrastructure

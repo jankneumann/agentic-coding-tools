@@ -1,6 +1,6 @@
 ---
 name: security-review
-description: Run reusable cross-project security review with profile detection, OWASP Dependency-Check, ZAP container scanning, and risk-gated reporting
+description: Review a project for security risks using preventive checks or OWASP Dependency-Check and ZAP scans. Report findings by risk.
 category: Git Workflow
 tags: [security, owasp, dependency-check, zap, dast, sca, risk-gate]
 triggers:

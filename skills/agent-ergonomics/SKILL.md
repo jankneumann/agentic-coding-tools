@@ -1,6 +1,6 @@
 ---
 name: agent-ergonomics
-description: Refine a system design or plan to be maximally agent-intuitive, agent-ergonomic, and agent-accretive — grounded in simulated agent journeys and real friction evidence, measured in tool calls and tokens, with falsifiable acceptance probes
+description: Review a plan or system for agent usability. Simulate tasks, measure tool calls and context cost, and propose verifiable improvements.
 category: Architecture
 tags: [ergonomics, agent-experience, design-review, legibility, refinement]
 triggers:

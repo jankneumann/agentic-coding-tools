@@ -1,6 +1,6 @@
 ---
 name: improve-harness
-description: Analyze capability-gap failure patterns from episodic memory and generate improvement reports with OpenSpec proposal stubs
+description: Find recurring agent capability gaps in episodic memory and propose harness improvements as OpenSpec changes.
 category: Git Workflow
 tags: [harness, self-improvement, capability-gaps, episodic-memory, analysis]
 triggers:

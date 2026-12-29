@@ -1,16 +1,6 @@
 ---
 name: source-driven-development
-description: |
-  Grounds every framework-specific implementation decision in official documentation.
-  Loaded by orchestrator skills (plan-feature, implement-feature, parallel-review-*)
-  when a worker is about to write code that depends on a specific library or framework
-  version. Encodes the DETECT -> FETCH -> IMPLEMENT -> CITE flow, the 4-tier source
-  hierarchy (official docs > official blog/changelog > MDN/web standards > caniuse),
-  stack-detection from dependency files (package.json, pyproject.toml, requirements.txt,
-  go.mod, Cargo.toml, Gemfile), and the mandatory full-URL citation rule. Defers to the
-  vendor-specific authority skills (langfuse, neon-postgres, use-railway,
-  supabase-postgres-best-practices, claimable-postgres) when the code touches their
-  domain.
+description: Verify framework and vendor behavior against official documentation before implementing or citing version-specific guidance.
 category: Methodology
 tags: [methodology, documentation, citation, framework, versions, authority]
 triggers:
@@ -20,6 +10,7 @@ triggers:
   - "cite sources"
   - "framework-specific code"
 user_invocable: false
+user-invocable: false
 related:
   - langfuse
   - neon-postgres

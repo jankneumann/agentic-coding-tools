@@ -1,6 +1,6 @@
 ---
 name: iterate-on-implementation
-description: Iteratively refine a feature implementation by identifying and fixing bugs, edge cases, and improvements
+description: Refine an existing implementation before merge by finding and fixing defects, edge cases and gaps in the plan.
 category: Git Workflow
 tags: [openspec, refinement, iteration, quality]
 triggers:
