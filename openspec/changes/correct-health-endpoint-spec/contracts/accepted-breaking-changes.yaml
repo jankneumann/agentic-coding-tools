@@ -1,0 +1,10 @@
+# Breaking changes this change makes to promoted contracts, acknowledged for the
+# contract breaking-change gate (scripts/contract_gate/check_breaking.py).
+accepted:
+  - document: openspec/contracts/agent-coordinator/openapi/health.yaml
+    operation: GET /health
+    rule_id: response-property-enum-value-added
+    rationale: >-
+      Contract-only correction, for both `status` (degraded) and `db`
+      (unreachable). The app has returned these values with HTTP 200 since
+      2026-04-04 (1a6b5c6f); the old contract promised a 503 it never sent.

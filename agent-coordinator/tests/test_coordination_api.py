@@ -199,7 +199,24 @@ def test_the_database_gets_two_seconds_to_connect(
     monkeypatch.setattr("asyncpg.connect", connect)
     assert postgres_client.get(path).json()["db"] == "unreachable"
     [seconds] = waited
-    assert 1.9 <= seconds < 4
+    assert 1.9 <= seconds < 2.9
+
+
+@pytest.mark.parametrize("path", ["/health", "/ready"])
+def test_without_a_dsn_the_database_is_not_checked(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, path: str
+) -> None:
+    """`db: connected` is then a default and says nothing about a database."""
+    from src.config import reset_config
+
+    monkeypatch.setenv("DB_BACKEND", "postgres")
+    monkeypatch.setenv("POSTGRES_DSN", "")
+    monkeypatch.delenv("BAO_ADDR", raising=False)
+    reset_config()
+    connect = AsyncMock()
+    monkeypatch.setattr("asyncpg.connect", connect)
+    assert client.get(path).json()["db"] == "connected"
+    connect.assert_not_awaited()
 
 
 def test_ready_can_fail_with_a_reachable_database(

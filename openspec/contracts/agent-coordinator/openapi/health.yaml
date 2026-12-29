@@ -23,7 +23,8 @@ paths:
         "Health Check with Database Connectivity": reports the database in the
         body and returns 200 whether or not it is reachable. Reachable ->
         {"status": "ok", "db": "connected"}; not connected within 2 seconds ->
-        {"status": "degraded", "db": "unreachable"}.
+        {"status": "degraded", "db": "unreachable"}. With no Postgres DSN
+        configured there is no check and db is "connected".
       x-traceability:
         requirements:
           - agent-coordinator.http-api-interface

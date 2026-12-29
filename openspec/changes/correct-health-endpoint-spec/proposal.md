@@ -24,7 +24,9 @@ No test covers either endpoint with an unreachable database.
   database is unreachable. Only the `db` field names the database: `/ready` also
   returns 503 when agent identities are not usable.
 - **API contract:** `health.yaml` still promised the 503 on `/health`. It is
-  written by hand, so archiving this change would not have corrected it.
+  written by hand, so archiving this change would not have corrected it. The new
+  enum values count as breaking and are acknowledged in
+  `contracts/accepted-breaking-changes.yaml`.
 - **Tests:** pin both endpoints for a reachable, a refused and an unresponsive
   database, including the two-second limit.
 - **No runtime change.**
@@ -53,6 +55,9 @@ No test covers either endpoint with an unreachable database.
 
 ## Out of Scope
 
+- The local and GX-10 compose healthchecks give `/health` two seconds, the same as
+  the connect limit. A database that never answers can still time them out and mark
+  the container unhealthy. Raising that timeout is a deployment change.
 - The Railway requirements in `agent-coordinator` and `setup-coordinator` are
   obsolete: the coordinator runs on the GX-10 behind a Cloudflare Tunnel. Retiring
   them and specifying the current deployment needs its own change.
