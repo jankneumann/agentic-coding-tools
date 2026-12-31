@@ -80,11 +80,110 @@ A roadmap workspace path containing:
 ### 1. Load or Resume from Checkpoint
 
 ```python
-from orchestrator import execute_roadmap
-result = execute_roadmap(workspace=Path(workspace_path), repo_root=Path(repo_root))
+from coordination_bridge import try_select_model_for_task
+from orchestrator import PHASE_ARCHETYPE, PHASE_DISPATCH_MODE, execute_roadmap
+
+
+def resolve_route(item, phase, context):
+    excluded = context.get("routing_exclusions", {}).get("agent_ids", [])
+    roadmap_policy = {"excluded_agent_ids": excluded}
+    if awaited := context.get("routing_awaited_agent_id"):
+        roadmap_policy["allowed_agent_ids"] = [awaited]
+    return try_select_model_for_task(
+        {
+            "archetype": PHASE_ARCHETYPE[phase],
+            "phase": phase,
+            "task_type": item.capability or "coding",
+        },
+        routing_profile={
+            "scope": "bounded-write",
+            "interactivity": "interactive",
+            "secret_need": "none",
+            "parallelism": 1,
+            "repo_shape": "unknown",
+            "roadmap_policy": roadmap_policy,
+            "required_dispatch_mode": PHASE_DISPATCH_MODE[phase],
+        },
+        static_provider=configured_static_provider,
+        static_model=configured_static_model,
+        repo_root=Path(repo_root),
+    )
+
+
+def dispatch_routed(item_id, phase, context):
+    # Submits the phase under context["routing"]["dispatch_work_id"] and waits
+    # for the coordinator's terminal record of that work ID.
+    record = run_routed_work(item_id, phase, context)
+    optional = ("replan", "capacity_reset_at", "capacity_retry_after_seconds")
+    return {
+        **{name: record[name] for name in optional if name in record},
+        "outcome": record["outcome"],
+        "routing_proof": {
+            "routing_decision_id": record["routing_decision_id"],
+            "dispatch_work_id": record["dispatch_work_id"],
+            "observed_agent_id": record["observed_agent_id"],
+            "ledger_status": record["ledger_status"],
+        },
+    }
+
+
+result = execute_roadmap(
+    workspace=Path(workspace_path),
+    repo_root=Path(repo_root),
+    dispatch_fn=dispatch_routed,
+    routing_resolver=resolve_route,
+    routing_reconciler=query_routing_ledger,
+    resume_escalation=approved_resume,
+)
 ```
 
+In this host example, `configured_static_provider` and `configured_static_model`
+come from declared repository configuration, and `approved_resume` is true only after
+an operator explicitly acknowledges the checkpointed escalation. Do not infer approval
+from process restart or silently clear a durable pause. `run_routed_work` and
+`query_routing_ledger` are the host's coordinator adapters: the first submits and waits,
+the second only reads the record of a work ID that was already submitted and returns the
+same mapping as `dispatch_routed`.
+
+Pass on the optional fields when the record has them. Without `capacity_reset_at` or
+`capacity_retry_after_seconds`, a WAIT pause never ends by itself and needs an operator;
+without `replan`, a failed item loses its replan request.
+
+A routed run always needs `dispatch_fn`. The built-in default reports success without
+proof, so the item fails with `routing_proof_mismatch`. `ledger_status` must agree with
+`outcome`:
+
+| `outcome` | `ledger_status` |
+|---|---|
+| `success` | `completed` |
+| `vendor_limit:<vendor>:<reason>` | `vendor_limit` |
+| `failed:<reason>` | `failed` |
+
 If `checkpoint.json` exists, the orchestrator resumes from the saved position, skipping already-completed items. Otherwise, it creates a fresh checkpoint targeting the first ready item.
+
+The host must inject a bridge-backed `routing_resolver` for an executing run. The
+resolver returns the dg-04 response unchanged; the orchestrator validates its dg-05
+assignment, derives the versioned dispatch context, and checkpoints the prepared
+attempt before calling `dispatch_fn`. `None`, an exception, or malformed assignment
+fails closed. A static provider/model may be bound by the host only when it comes from
+declared configuration; do not synthesize a fallback lane in the state machine.
+
+For a routed run, `dispatch_fn` is a trusted coordinator-ledger adapter, not a raw
+worker callback. Routed SWITCH is permitted only when no cost ceiling requires
+unavailable cost evidence; otherwise the policy decision fails closed. After a WAIT
+pause, `routing_awaited_agent_id` names the lane the policy is holding; a decision for
+any other lane parks until the policy changes to SWITCH. The adapter may
+return terminal `routing_proof` only after observing the
+correlated VendorResultEnvelope or ledger record. Echoing fields from dispatch context
+without that authoritative observation is invalid host integration.
+
+On resume, the host must also supply a `routing_reconciler` that reads the
+coordinator ledger for any checkpointed `prepared` attempt. An unavailable or
+mismatched result parks with a durable escalation before a new submission. The
+default global guard allows 1000 dispatches and three unchanged durable-progress
+fingerprints; hosts may lower these positive caps for bounded runs. A resumed run
+that acknowledges an iteration or no-progress escalation must also supply a larger
+applicable cap or it will correctly park again before dispatch.
 
 ### 2. Select Next Ready Item
 
@@ -110,7 +209,12 @@ result = execute_roadmap(
 )
 ```
 
-The `dispatch_fn` receives `(item_id, phase, context)` and returns an outcome string. The SKILL.md layer implements this by invoking `/implement-feature`, `/validate-feature`, etc.
+The `dispatch_fn` receives `(item_id, phase, context)`. For routed execution it
+returns an outcome mapping with `routing_proof`: the decision ID, dispatch work ID,
+observed agent ID, and terminal ledger status read from the ledger record. Bare outcome strings
+remain supported only for legacy calls that did not supply `routing_resolver`. The
+SKILL.md layer implements dispatch by invoking `/implement-feature`,
+`/validate-feature`, etc.
 
 #### Opt-in delegated lifecycle
 
@@ -138,7 +242,13 @@ On item failure:
 
 ### 6. Apply Vendor Policy on Limits
 
-When a vendor hits rate limits or budget constraints:
+In a routed run (a `routing_resolver` is supplied), WAIT holds the limited lane until
+its reset window ends, and SWITCH asks the resolver for another lane within
+`max_switch_attempts_per_item`. A spent budget, or any configured cost ceiling (no
+routed cost estimate exists to compare with it), parks the run until an operator changes
+the policy and acknowledges the escalation.
+
+Without a resolver, when a vendor hits rate limits or budget constraints:
 - The policy engine (`policy.py`) evaluates the roadmap's `policy` configuration
 - Supports `wait_if_budget_exceeded` (wait for limit reset) and `switch_if_time_saved` (try alternate vendor)
 - Cascading failover with `max_switch_attempts_per_item` guard
@@ -162,9 +272,13 @@ The `execute_roadmap()` function returns a summary dict:
     "skipped_count": 0,
     "superseded_count": 0,
     "replan_required_count": 0,
-    "status": "completed" | "blocked_all" | "partial" | "replan_requested",
+    "status": "completed" | "blocked_all" | "partial" | "replan_requested" | "paused",
     "policy_decisions": [...],
     "gate_decisions": [...],
+    # present only when the run is paused; "expected_resume_at" only when the wait
+    # ends by itself, otherwise execution_safety.escalation in checkpoint.json
+    # says what an operator must acknowledge
+    "pause_state": {"paused": True, "reason": ..., "paused_at": ...},
     # present only when status == "replan_requested"
     "replan_request": {"path": ..., "failed_item_id": ..., "replan_required_items": [...]},
 }

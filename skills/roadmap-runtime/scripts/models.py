@@ -964,6 +964,8 @@ class Checkpoint:
     serial_indeterminate_items: list[str] = field(default_factory=list)
     dispatch_attempts: list[dict[str, Any]] = field(default_factory=list)
     gate_decisions: list[dict[str, Any]] = field(default_factory=list)
+    routing_attempts: list[dict[str, Any]] = field(default_factory=list)
+    execution_safety: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         d: dict[str, Any] = {
@@ -999,6 +1001,10 @@ class Checkpoint:
             for attempt in self.dispatch_attempts:
                 validate_delegated_dispatch_attempt(attempt)
             d["dispatch_attempts"] = json.loads(json.dumps(self.dispatch_attempts))
+        if self.routing_attempts:
+            d["routing_attempts"] = json.loads(json.dumps(self.routing_attempts))
+        if self.execution_safety:
+            d["execution_safety"] = json.loads(json.dumps(self.execution_safety))
         return d
 
     @classmethod
@@ -1006,6 +1012,14 @@ class Checkpoint:
         data = migrate_legacy_checkpoint_data(data)
         dispatch_attempts = data.get("dispatch_attempts", [])
         serial_indeterminate_items = data.get("serial_indeterminate_items", [])
+        routing_attempts = data.get("routing_attempts", [])
+        execution_safety = data.get("execution_safety", {})
+        if not isinstance(routing_attempts, list) or any(
+            not isinstance(attempt, dict) for attempt in routing_attempts
+        ):
+            raise ValueError("routing attempts must be a list of objects")
+        if not isinstance(execution_safety, dict):
+            raise ValueError("execution safety must be an object")
         if (
             not isinstance(serial_indeterminate_items, list)
             or len(serial_indeterminate_items) != len(set(serial_indeterminate_items))
@@ -1034,6 +1048,8 @@ class Checkpoint:
                 )
                 for f in data.get("failed_items", [])
             ],
+            routing_attempts=json.loads(json.dumps(routing_attempts)),
+            execution_safety=json.loads(json.dumps(execution_safety)),
             vendor_state=data.get("vendor_state", {}),
             pause_state=data.get("pause_state", {}),
             serial_indeterminate_items=list(serial_indeterminate_items),
