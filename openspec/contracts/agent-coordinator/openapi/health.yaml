@@ -19,35 +19,28 @@ paths:
       operationId: getHealth
       summary: Liveness and database connectivity check
       description: >-
-        Spec 189-190: returns 200 with status and version, no authentication.
-        Spec 872: MUST include a database connectivity check reporting both API
-        and database status. Spec 875-876: db responsive -> 200
-        {"status": "ok", "db": "connected"}. Spec 879-880: db unresponsive
-        within 2 seconds -> 503 {"status": "degraded", "db": "unreachable"}.
+        Returns 200 with status and version, no authentication. Requirement
+        "Health Check with Database Connectivity": reports the database in the
+        body and returns 200 whether or not it is reachable. Reachable ->
+        {"status": "ok", "db": "connected"}; not connected within 2 seconds ->
+        {"status": "degraded", "db": "unreachable"}. With no Postgres DSN
+        configured there is no check and db is "connected".
       x-traceability:
         requirements:
           - agent-coordinator.http-api-interface
           - agent-coordinator.health-check-with-database-connectivity
       responses:
         "200":
-          description: Healthy (spec 876)
+          description: The API answers; the body says whether the database does
           content:
             application/json:
               schema:
                 type: object
+                required: [status, db, version]
                 properties:
-                  status: {type: string, enum: [ok]}
-                  db: {type: string, enum: [connected]}
+                  status: {type: string, enum: [ok, degraded]}
+                  db: {type: string, enum: [connected, unreachable]}
                   version: {type: string}
-        "503":
-          description: Database unreachable within 2 seconds (spec 879-880)
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  status: {type: string, enum: [degraded]}
-                  db: {type: string, enum: [unreachable]}
   /live:
     get:
       operationId: getLive
@@ -67,10 +60,44 @@ paths:
       summary: Container readiness probe
       description: >-
         Spec 2021 (HTTP-16): verifies required dependencies and returns
-        success only when they are reachable.
+        success only when they are reachable. Both the database and agent
+        identities can cause the 503; the body says which.
       x-traceability:
         requirements:
           - agent-coordinator.complete-http-api-coverage
+          - agent-coordinator.health-check-with-database-connectivity
       responses:
-        "200": {description: Required dependencies reachable (spec 2021)}
-        "503": {description: A required dependency is unavailable (spec 2021)}
+        "200":
+          description: Required dependencies usable (spec 2021)
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Readiness"
+                  - type: object
+                    properties:
+                      db: {type: string, enum: [connected]}
+        "503":
+          description: A required dependency is unavailable (spec 2021)
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Readiness"
+                  - type: object
+                    properties:
+                      status: {type: string, enum: [degraded]}
+components:
+  schemas:
+    Readiness:
+      type: object
+      description: >-
+        status is ok only when db is connected and identity is not degraded. A
+        200 can carry identity degraded while the last loaded identities are
+        still usable; status is then degraded too.
+      required: [status, db, identity, version]
+      properties:
+        status: {type: string, enum: [ok, degraded]}
+        db: {type: string, enum: [connected, unreachable]}
+        identity: {type: string, enum: [disabled, ready, degraded]}
+        version: {type: string}

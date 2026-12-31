@@ -131,6 +131,112 @@ def test_bao_snapshot_is_only_allowlist_and_ready_uses_same_state(
     assert degraded.json()["identity"] == "degraded"
 
 
+async def _refused(**_kwargs: Any) -> None:
+    raise ConnectionRefusedError
+
+
+async def _unresponsive(**_kwargs: Any) -> None:
+    await asyncio.sleep(60)
+
+
+@pytest.fixture()
+def postgres_client(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> TestClient:
+    """`client` with a DSN set; without one the database check is skipped."""
+    from src.config import reset_config
+
+    monkeypatch.setenv("DB_BACKEND", "postgres")
+    monkeypatch.setenv("POSTGRES_DSN", "postgresql://user:pass@db.test:5432/coordinator")
+    monkeypatch.delenv("BAO_ADDR", raising=False)
+    reset_config()
+    return client
+
+
+def test_health_and_ready_report_a_reachable_database(
+    postgres_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    connect = AsyncMock()
+    monkeypatch.setattr("asyncpg.connect", connect)
+    for path in ("/health", "/ready"):
+        response = postgres_client.get(path)
+        assert response.status_code == 200, path
+        assert response.json()["status"] == "ok", path
+        assert response.json()["db"] == "connected", path
+    assert connect.await_count == 2
+
+
+@pytest.mark.parametrize("connect", [_refused, _unresponsive])
+@pytest.mark.parametrize(("path", "status_code"), [("/health", 200), ("/ready", 503)])
+def test_only_ready_fails_without_the_database(
+    postgres_client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    connect: Any,
+    path: str,
+    status_code: int,
+) -> None:
+    """/health stays 200 so a database fault cannot fail a liveness check. A
+    monitor that reads only its status code misses a dead database."""
+    monkeypatch.setattr("asyncpg.connect", connect)
+    response = postgres_client.get(path)
+    assert response.status_code == status_code
+    assert response.json()["status"] == "degraded"
+    assert response.json()["db"] == "unreachable"
+
+
+@pytest.mark.parametrize("path", ["/health", "/ready"])
+def test_the_database_gets_two_seconds_to_connect(
+    postgres_client: TestClient, monkeypatch: pytest.MonkeyPatch, path: str
+) -> None:
+    """Reads the limit instead of timing it, so a busy machine cannot fail this.
+    The unresponsive case above shows that the limit takes effect."""
+    limits: list[float | None] = []
+    wait_for = asyncio.wait_for
+
+    async def expire_at_once(awaitable: Any, timeout: float | None) -> Any:
+        limits.append(timeout)
+        return await wait_for(awaitable, 0.01)
+
+    monkeypatch.setattr(asyncio, "wait_for", expire_at_once)
+    monkeypatch.setattr("asyncpg.connect", _unresponsive)
+    assert postgres_client.get(path).json()["db"] == "unreachable"
+    assert limits == [2.0]
+
+
+@pytest.mark.parametrize("path", ["/health", "/ready"])
+def test_without_a_dsn_the_database_is_not_checked(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, path: str
+) -> None:
+    """`db: connected` is then a default and says nothing about a database."""
+    from src.config import reset_config
+
+    monkeypatch.setenv("DB_BACKEND", "postgres")
+    monkeypatch.setenv("POSTGRES_DSN", "")
+    monkeypatch.delenv("BAO_ADDR", raising=False)
+    reset_config()
+    connect = AsyncMock()
+    monkeypatch.setattr("asyncpg.connect", connect)
+    assert client.get(path).json()["db"] == "connected"
+    connect.assert_not_awaited()
+
+
+def test_ready_can_fail_with_a_reachable_database(
+    postgres_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The 503 alone does not say that the database is down; `db` does."""
+    from src import coordination_api
+    from src.config import get_config
+
+    connect = AsyncMock()
+    monkeypatch.setattr("asyncpg.connect", connect)
+    monkeypatch.setattr(coordination_api, "_identity_runtime", None)
+    monkeypatch.setattr(type(get_config().openbao), "is_enabled", lambda _self: True)
+    response = postgres_client.get("/ready")
+    connect.assert_awaited_once()
+    assert response.status_code == 503
+    assert response.json()["status"] == "degraded"
+    assert response.json()["db"] == "connected"
+    assert response.json()["identity"] == "degraded"
+
+
 def test_resolve_identity_blocks_spoofed_agent_id() -> None:
     principal: dict[str, Any] = {"agent_id": "bound-agent", "agent_type": "codex"}
     with pytest.raises(HTTPException) as exc_info:
