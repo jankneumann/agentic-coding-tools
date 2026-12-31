@@ -16,36 +16,70 @@ named reason.
 
 | Field | Meaning |
 |---|---|
-| `head_sha` | The PR head the reviewers saw (40-char hex): `vendor_review.py` reads it immediately before dispatch and reports it as `reviewed_head_sha`. |
-| `patch_id` | `git patch-id --stable` of the reviewed diff, or `null` when it could not be computed. |
+| `head_sha` | The PR head the reviewers saw (40-char hex): the head of the revision pinned before dispatch. |
+| `merge_base_sha` | The merge-base the reviewed diff was taken from. Absent in legacy bindings, which are never `rebased`. |
+| `patch_id` | `git patch-id --stable` of exactly `merge_base_sha..head_sha`, or `null` for an empty diff. |
 | `reviewers` | One entry per *successful* lane: `vendor`, `family`, `model`, `agent_id`. Failed lanes vouch for nothing and are not recorded. |
-| `author` | `{login, vendor, session_id}` of the latest commit carrying an agent trailer. |
-| `authors` | Every commit's agent identity as `{vendor, session_id}`, de-duplicated in commit order. Optional in older bindings; when absent, `author` alone is checked. |
+| `author` | `{login, vendor, session_id}`: the first identity of the latest commit carrying an agent trailer. |
+| `authors` | Every agent identity on every commit as `{vendor, session_id}` (each `*-Session:` trailer and each agent `Co-Authored-By`), de-duplicated in commit order. Optional in older bindings; when absent, `author` alone is checked. |
 | `same_family` | `true` when a reviewer shares the author's model family, `false` when none does, `null` when unknown. |
 | `bound_at` | UTC timestamp. |
 
+## Pinned revision
+
+Every reader of "the PR" works from one `PinnedRevision(head_sha,
+merge_base_sha, patch_id)`, produced by `verdict_binding.pin_revision(pr,
+head_sha, base_ref=..., exclude=...)`. It resolves the PR by SHA, never by
+sampling `gh pr diff` at its own moment:
+
+1. `git fetch origin +refs/pull/<pr>/head:refs/merge-pr/pin/<pr>
+   +refs/heads/<base>:refs/remotes/origin/<base>`. The PR head lands in the
+   private `refs/merge-pr/pin/*` namespace, never a local branch, and nothing
+   is checked out, committed or pushed.
+2. `git cat-file -e <head_sha>^{commit}`: the requested head must be present.
+3. `git merge-base origin/<base> <head_sha>`.
+4. `git diff <merge_base> <head_sha>`, minus `exclude` paths, hashed with
+   `git patch-id --stable`. An empty diff gives `patch_id: null`.
+
+Any failure (or a malformed head) returns `None`, and every caller fails
+closed. Gate.MERGE evidence (`merge_evidence.head_evidence`) uses the same
+diff-and-strip routine with the change's bookkeeping paths excluded, so the two
+hash identical bytes. `merge_pr.py` deletes `refs/merge-pr/pin/<pr>` after a
+merge or close.
+
 ## Currency
 
-`verdict_currency(binding, live_head_sha, live_patch_id)` classifies a stored
-verdict against the live PR at execution time:
+`verdict_currency(binding, live_head_sha, live_revision)` classifies a stored
+verdict against the live PR at execution time, where `live_revision` is the
+pinned revision of `live_head_sha` (or `None`):
 
 | Currency | Condition | Effect |
 |---|---|---|
 | `current` | Stored `head_sha` equals the live head. | Reused; `vendor_review.py` is not re-run. |
-| `rebased` | Head moved, but both patch-ids are known and equal (a rebase that changed no content). | Reused; `vendor_review.py` is not re-run. |
-| `stale` | Head moved and the patch-ids differ, or either patch-id is unknown. | Recorded as `superseded_verdict: "stale verdict: reviewed <old>, live <new>"`; a fresh review is dispatched and bound. |
+| `rebased` | Head moved, the binding records `merge_base_sha`, `live_revision` describes the live head, and both patch-ids are non-null and equal. | Reused; `vendor_review.py` is not re-run. |
+| `stale` | Head moved and the patch-ids differ or are unknown, or `live_revision` is `None` or describes another head. | Recorded as `superseded_verdict: "stale verdict: reviewed <old>, live <new>"`; a fresh review is dispatched and bound. |
+| `stale` (legacy) | Head moved and the binding has no `merge_base_sha`. | Legacy records are never `rebased`, even with an equal patch-id. |
 | `stale` (unbound) | No binding, or a binding with no `head_sha`. | Treated as stale; the verdict is never reused. |
-| `stale` (uncomputable) | The live patch-id could not be computed and the head moved. | Treated as stale; currency fails closed. |
+
+## Execution order
 
 A live head SHA that is missing, empty, or not 40 lowercase hex characters
 leaves the node pending (`live_state_gate`, reason `live head sha unavailable`)
-rather than guessing; this applies on every path, including the cheap path and
-a waived merge.
+before any branch refresh, and again after one: a refresh re-reads the live
+head and every later step uses the refreshed head. This applies on every path,
+including the cheap path and a waived merge.
 
-`vendor_review.py` also reads the PR head immediately before and after vendor
-dispatch. If the two reads differ (or either fails), it returns
-`head_moved: true` and no consensus; execution stores the review without a
-binding and leaves the node pending with reason `head moved during review`. The merge itself is pinned with `gh pr merge
+On the fresh-review path the revision is pinned **before** dispatch. If it
+cannot be pinned the node stays pending (`pinned revision unavailable for head
+<sha>`) and nothing is dispatched. The vendors are told to read `git diff
+<merge_base> <head>` of that revision, the PR size comes from the same pair,
+and the binding records that revision, so a push during the review cannot
+change what the verdict is said to describe.
+
+`vendor_review.py` still reads the PR head after vendor dispatch. If it differs
+from the pinned head (or the read fails), it returns `head_moved: true` and no
+consensus; execution stores the review without a binding and leaves the node
+pending with reason `head moved during review`. The merge itself is pinned with `gh pr merge
 --match-head-commit <live head>`, so a push that lands between the review
 check and the merge is refused (`head mismatch`) and the node stays pending.
 
@@ -125,7 +159,11 @@ exclusion of the author's vendor and the same-vendor, unknown-session rule.
 
 ## Author identity is advisory
 
-The author's vendor and session come from commit trailers
-(`<Vendor>-Session: <url>`, or `Co-Authored-By: Claude` with no session). A
+The author's vendors and sessions come from commit trailers: every
+`<Vendor>-Session: <url>` on a commit, plus agent `Co-Authored-By` lines
+recognised by name (Claude, Codex/OpenAI, Grok/xAI, Gemini, Antigravity, and
+`Pi` only as the whole name) or by an `@anthropic.com`, `@openai.com` or
+`@x.ai` email. A co-author adds a session-less identity unless the commit also
+carries that vendor's session trailer; a human co-author adds nothing. A
 trailer is text anyone can write, so this is provenance, not authentication.
 A PR with no agent trailer is treated as human-authored.

@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import subprocess
 import sys
 import tempfile
 from datetime import datetime, timezone
@@ -80,16 +81,58 @@ REVIEW_ORIGINS = frozenset({"openspec", "codex", "other"})
 # PR size computation
 # ---------------------------------------------------------------------------
 
-def compute_pr_size(pr_number: int) -> dict:
+def _git_stdout(*args: str) -> str:
+    return subprocess.run(
+        ["git", *args], check=True, capture_output=True, text=True,
+    ).stdout
+
+
+def _pinned_pr_size(pr_number: int, revision: Any) -> dict:
+    """Size and file list of exactly ``merge_base..head`` of a pinned revision."""
+    pair = (revision.merge_base_sha, revision.head_sha)
+    files: list[str] = []
+    additions = deletions = 0
+    try:
+        files = [f for f in _git_stdout("diff", "--name-only", *pair).splitlines() if f.strip()]
+        for line in _git_stdout("diff", "--numstat", *pair).splitlines():
+            added, deleted, *_ = line.split("\t")
+            additions += int(added) if added.isdigit() else 0
+            deletions += int(deleted) if deleted.isdigit() else 0
+    except (subprocess.CalledProcessError, OSError, ValueError) as e:
+        print(f"Warning: Could not size pinned diff for PR #{pr_number}: {e}", file=sys.stderr)
+    title = body = ""
+    try:
+        meta = json.loads(run_gh(["pr", "view", str(pr_number), "--json", "title,body"]))
+        title = meta.get("title") or ""
+        body = meta.get("body") or ""
+    except (RuntimeError, json.JSONDecodeError, AttributeError) as e:
+        print(f"Warning: Could not fetch PR metadata for #{pr_number}: {e}", file=sys.stderr)
+    return {
+        "additions": additions,
+        "deletions": deletions,
+        "changed_lines": additions + deletions,
+        "changed_files": len(files),
+        "files": files,
+        "title": title,
+        "body": body,
+    }
+
+
+def compute_pr_size(pr_number: int, revision: Any = None) -> dict:
     """Compute changed lines and file count from PR diff.
 
     Also fetches title/body — cheap metadata, not the diff itself — used by
-    the judged eligibility check below as its state.
+    the judged eligibility check below as its state. With a pinned
+    ``revision`` the file list and line counts come from
+    ``git diff --name-only`` / ``--numstat`` over its ``merge_base..head``,
+    the same pair the vendors are told to review.
 
     Returns:
         {"additions": int, "deletions": int, "changed_lines": int,
          "changed_files": int, "files": [str], "title": str, "body": str}
     """
+    if revision is not None:
+        return _pinned_pr_size(pr_number, revision)
     try:
         raw = run_gh([
             "pr", "diff", str(pr_number), "--name-only",
@@ -581,6 +624,7 @@ def dispatch_vendor_reviews(
     timeout_seconds: int = DEFAULT_TIMEOUT,
     dry_run: bool = False,
     author_vendors: Iterable[str | None] = (),
+    revision: Any = None,
 ) -> dict:
     """Dispatch reviews to available vendors and synthesize consensus.
 
@@ -593,6 +637,12 @@ def dispatch_vendor_reviews(
     were asked to review. If the head moved (or either read failed),
     ``head_moved`` is true and the review is discarded: its findings may
     describe a commit that is no longer the PR head.
+
+    With a pinned ``revision`` (``verdict_binding.PinnedRevision``) the
+    vendors are told to read ``git diff <merge_base> <head>`` and
+    ``reviewed_head_sha`` is the pinned head; the post-dispatch head read
+    still discards the review when the PR moved off it. Without one the
+    prompt is unchanged.
 
     Returns:
         {"dispatched": bool, "vendors": [...], "consensus": {...} | None,
@@ -665,9 +715,16 @@ def dispatch_vendor_reviews(
         }
 
     # Build prompt and dispatch
-    prompt = build_review_prompt(pr_number, pr_size)
+    if revision is not None:
+        prompt = build_review_prompt(
+            pr_number, pr_size,
+            diff_command=f"git diff {revision.merge_base_sha} {revision.head_sha}",
+        )
+        reviewed_head_sha = revision.head_sha
+    else:
+        prompt = build_review_prompt(pr_number, pr_size)
+        reviewed_head_sha = _read_head_sha(pr_number)
     cwd = Path.cwd()
-    reviewed_head_sha = _read_head_sha(pr_number)
 
     # Vendor CLIs run against the shared working tree with full ambient
     # authority and have been observed checking out FETCH_HEAD, silently

@@ -26,8 +26,15 @@ from merge_evidence import (  # noqa: E402
     strip_paths,
 )
 
+from verdict_binding import PinnedRevision  # noqa: E402
+
 CHANGE = "demo-change"
 CHANGE_DIR = f"openspec/changes/{CHANGE}"
+
+
+def _rev(evidence: dict) -> PinnedRevision:
+    """The live revision an evidence record's own head pins to."""
+    return PinnedRevision(evidence["head_sha"], evidence["merge_base_sha"], evidence["patch_id"])
 
 
 def _git(repo: Path, *args: str) -> str:
@@ -75,7 +82,7 @@ def test_committing_only_bookkeeping_keeps_the_patch_id(repo: Path) -> None:
 
     assert after["head_sha"] != before["head_sha"]
     assert after["patch_id"] == before["patch_id"] is not None
-    assert check_evidence(before, after["head_sha"], after["patch_id"])["currency"] == "rebased"
+    assert check_evidence(before, after["head_sha"], _rev(after))["currency"] == "rebased"
 
 
 def test_a_code_edit_or_other_change_file_moves_the_patch_id(repo: Path) -> None:
@@ -86,7 +93,7 @@ def test_a_code_edit_or_other_change_file_moves_the_patch_id(repo: Path) -> None
     tasks = head_evidence(repo, "main", "HEAD", CHANGE)
 
     assert len({before["patch_id"], code["patch_id"], tasks["patch_id"]}) == 3
-    verdict = check_evidence(before, code["head_sha"], code["patch_id"])
+    verdict = check_evidence(before, code["head_sha"], _rev(code))
     assert verdict["status"] == "mismatch"
     assert verdict["reason"] == (
         f"verified head mismatch: authorized {before['head_sha'][:7]} "
@@ -127,13 +134,29 @@ def test_strip_paths_keeps_other_changes_with_similar_names() -> None:
     assert "+y" not in stripped
 
 
-def test_unbound_or_unknown_live_patch_id_is_a_mismatch() -> None:
+def test_unbound_or_unpinnable_live_revision_is_a_mismatch() -> None:
     assert check_evidence(None, "a" * 40, None)["status"] == "mismatch"
-    stored = {"head_sha": "a" * 40, "patch_id": "p" * 40}
+    stored = {"head_sha": "a" * 40, "merge_base_sha": "9" * 40, "patch_id": "p" * 40}
     assert check_evidence(stored, "a" * 40, None)["currency"] == "current"
     verdict = check_evidence(stored, "b" * 40, None)
     assert verdict["status"] == "mismatch"
     assert verdict["reason"].endswith("(patch-id unknown)")
+
+
+# Scenario ID: merge-pull-requests.legacy-record-never-rebased
+def test_legacy_evidence_matches_an_unchanged_head_only() -> None:
+    legacy = {"head_sha": "a" * 40, "patch_id": "p" * 40, "base": "main"}
+    live = PinnedRevision("b" * 40, "9" * 40, "p" * 40)
+    assert check_evidence(legacy, "a" * 40, None)["status"] == "match"
+    verdict = check_evidence(legacy, "b" * 40, live)
+    assert verdict["status"] == "mismatch"
+    assert verdict["currency"] == "stale"
+
+
+def test_a_revision_for_another_head_is_a_mismatch() -> None:
+    stored = {"head_sha": "a" * 40, "merge_base_sha": "9" * 40, "patch_id": "p" * 40}
+    other = PinnedRevision("c" * 40, "9" * 40, "p" * 40)
+    assert check_evidence(stored, "b" * 40, other)["status"] == "mismatch"
 
 
 def test_renaming_code_into_bookkeeping_moves_the_patch_id(repo: Path) -> None:
@@ -154,7 +177,7 @@ def test_renaming_code_into_bookkeeping_moves_the_patch_id(repo: Path) -> None:
 
     assert after["patch_id"] != before["patch_id"]
     assert live == after["patch_id"]
-    assert check_evidence(before, after["head_sha"], live)["status"] == "mismatch"
+    assert check_evidence(before, after["head_sha"], _rev(after))["status"] == "mismatch"
 
 
 def test_strip_paths_drops_a_rename_only_when_both_sides_are_bookkeeping() -> None:
@@ -170,3 +193,35 @@ def test_strip_paths_drops_a_rename_only_when_both_sides_are_bookkeeping() -> No
     stripped = strip_paths(diff, bookkeeping_paths(CHANGE))
     assert "r1.json" not in stripped
     assert "rename from app.py" in stripped
+
+
+# Scenario ID: merge-pull-requests.pinned-revision-names-its-head
+def test_head_evidence_records_the_merge_base_and_the_pinned_patch_id(
+    repo: Path, tmp_path: Path,
+) -> None:
+    from verdict_binding import pin_revision
+
+    evidence = head_evidence(repo, "main", "HEAD", CHANGE)
+    merge_base = _git(repo, "merge-base", "main", "HEAD").strip()
+    assert evidence["merge_base_sha"] == merge_base
+
+    # The same SHA pair pinned through a remote hashes the identical bytes.
+    origin = tmp_path / "origin.git"
+    subprocess.run(["git", "clone", "-q", "--bare", str(repo), str(origin)], check=True)
+    _git(origin, "update-ref", "refs/pull/7/head", evidence["head_sha"])
+    local = tmp_path / "local"
+    subprocess.run(["git", "clone", "-q", str(origin), str(local)], check=True)
+    revision = pin_revision(
+        7, evidence["head_sha"], base_ref="main",
+        exclude=bookkeeping_paths(CHANGE), repo=local,
+    )
+    assert revision is not None
+    assert revision.merge_base_sha == evidence["merge_base_sha"]
+    assert revision.patch_id == evidence["patch_id"]
+
+
+def test_head_evidence_keys_only_grow_for_the_autopilot_caller(repo: Path) -> None:
+    # skills/autopilot/scripts/autopilot.py reads these keys; they may only be added to.
+    evidence = head_evidence(repo, "main", "HEAD", CHANGE)
+    assert {"head_sha", "patch_id", "base", "bound_at", "excluded"} <= set(evidence)
+    assert "merge_base_sha" in evidence

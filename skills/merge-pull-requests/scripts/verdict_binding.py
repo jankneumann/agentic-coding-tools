@@ -6,8 +6,8 @@ authored the PR, so that execution can later decide whether the verdict still
 describes the live PR (``verdict_currency``) and whether it was independent of
 the author (``independence_violation``).
 
-Everything here is pure apart from the two ``git patch-id`` helpers. Nothing
-calls ``gh``: callers pass ``gh`` output in.
+Everything here is pure apart from the git helpers (``pin_revision`` and the
+``git patch-id`` wrapper). Nothing calls ``gh``: callers pass ``gh`` output in.
 
 Author identity is derived from commit trailers. That is advisory provenance,
 not authentication: a trailer is text anyone can write.
@@ -18,7 +18,8 @@ from __future__ import annotations
 import re
 import subprocess
 import sys
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal
@@ -57,10 +58,37 @@ _SESSION_TRAILER_VENDOR: dict[str, str] = {
 }
 
 _SESSION_TRAILER = re.compile(r"^\s*([A-Za-z][A-Za-z0-9_]*)-Session:\s*(\S+)\s*$", re.IGNORECASE)
-_CLAUDE_COAUTHOR = re.compile(r"^\s*Co-Authored-By:\s*Claude\b", re.IGNORECASE)
+_COAUTHOR = re.compile(r"^\s*Co-Authored-By:\s*(?P<name>[^<]*?)\s*(?:<(?P<email>[^>]*)>)?\s*$",
+                       re.IGNORECASE)
+
+#: ``(vendor, name pattern, email domain)`` for agent co-authors. A name
+#: matches case-insensitively at a word start; ``pi`` matches only as the whole
+#: name, so ``Pierre`` or ``Pi Patel`` stay human. A co-author matching nothing
+#: here is a human and contributes no identity.
+_COAUTHOR_VENDORS: tuple[tuple[str, re.Pattern[str], str | None], ...] = (
+    ("claude_code", re.compile(r"\bClaude", re.IGNORECASE), "anthropic.com"),
+    ("codex", re.compile(r"\b(?:Codex|OpenAI)", re.IGNORECASE), "openai.com"),
+    ("grok", re.compile(r"\b(?:Grok|xAI)", re.IGNORECASE), "x.ai"),
+    ("gemini", re.compile(r"\bGemini", re.IGNORECASE), None),
+    ("antigravity", re.compile(r"\bAntigravity", re.IGNORECASE), None),
+    ("pi", re.compile(r"^Pi$", re.IGNORECASE), None),
+)
 _SHA = re.compile(r"^[0-9a-f]{40}$")
+_DIFF_HEADER = re.compile(r"^diff --git a/(.+?) b/(.+)$")
+
+#: Private namespace that keeps fetched PR heads reachable without a branch.
+PIN_REF_PREFIX = "refs/merge-pr/pin/"
 
 _AUTHOR_KEYS = ("login", "vendor", "session_id")
+
+
+@dataclass(frozen=True)
+class PinnedRevision:
+    """One PR head, the merge-base it was diffed against, and that diff's patch-id."""
+
+    head_sha: str
+    merge_base_sha: str
+    patch_id: str | None
 
 
 def family_of(*, vendor: str | None, model: str | None) -> str | None:
@@ -125,16 +153,20 @@ def _same_family(reviewers: list[dict[str, Any]], author: dict[str, Any]) -> boo
 def bind(
     review: Mapping[str, Any],
     *,
-    head_sha: str | None,
-    patch_id: str | None,
+    revision: PinnedRevision,
     author: Mapping[str, Any] | None,
     now: str | None = None,
 ) -> dict[str, Any]:
     """Return a copy of ``review`` carrying a ``binding`` block.
 
-    Only reviewers whose dispatch succeeded are recorded: a failed lane saw
-    nothing and vouches for nothing. The input is not modified.
+    ``revision`` is the pinned revision the reviewers were shown; the binding
+    takes its head, merge-base and patch-id together, so it can never pair one
+    head with another head's patch-id. Only reviewers whose dispatch succeeded
+    are recorded: a failed lane saw nothing and vouches for nothing. The input
+    is not modified.
     """
+    if not isinstance(revision, PinnedRevision):
+        raise TypeError(f"bind() needs a PinnedRevision, got {type(revision).__name__}")
     reviewers: list[dict[str, Any]] = []
     for entry in review.get("vendors") or []:
         if not isinstance(entry, Mapping) or not entry.get("success"):
@@ -150,8 +182,9 @@ def bind(
     normalized_author = _normalize_author(author)
     bound = dict(review)
     bound["binding"] = {
-        "head_sha": head_sha,
-        "patch_id": patch_id,
+        "head_sha": revision.head_sha,
+        "merge_base_sha": revision.merge_base_sha,
+        "patch_id": revision.patch_id,
         "reviewers": reviewers,
         "author": normalized_author,
         "authors": author_identities(author),
@@ -161,16 +194,42 @@ def bind(
     return bound
 
 
+def bind_unreviewed(
+    review: Mapping[str, Any],
+    *,
+    head_sha: str | None,
+    now: str | None = None,
+) -> dict[str, Any]:
+    """Record the head a policy-waived (never reviewed) result was taken at.
+
+    No revision is pinned, so the record has no merge-base: it is a legacy
+    shape that can only ever be ``current`` or ``stale``, never ``rebased``,
+    and it names no reviewer, so it never passes ``validate_binding``.
+    """
+    bound = dict(review)
+    bound["binding"] = {
+        "head_sha": head_sha,
+        "patch_id": None,
+        "reviewers": [],
+        "author": _normalize_author(None),
+        "authors": [],
+        "same_family": None,
+        "bound_at": now or _now(),
+    }
+    return bound
+
+
 def verdict_currency(
     binding: Any,
     live_head_sha: str | None,
-    live_patch_id: str | None,
+    live_revision: PinnedRevision | None,
 ) -> Currency:
     """Classify a stored binding against the live PR.
 
-    ``current`` when the head is unchanged, ``rebased`` when the head moved but
-    both patch-ids are known and equal, ``stale`` otherwise (including when the
-    verdict was never bound).
+    ``current`` when the head is unchanged. ``rebased`` only when the binding
+    records a merge-base (legacy records never rebase), ``live_revision``
+    describes exactly ``live_head_sha``, and both patch-ids are known and
+    equal. ``stale`` otherwise, including when the verdict was never bound.
     """
     if not isinstance(binding, Mapping):
         return "stale"
@@ -179,8 +238,12 @@ def verdict_currency(
         return "stale"
     if live_head_sha and stored_head == live_head_sha:
         return "current"
+    if not binding.get("merge_base_sha"):
+        return "stale"
+    if not isinstance(live_revision, PinnedRevision) or live_revision.head_sha != live_head_sha:
+        return "stale"
     stored_patch = binding.get("patch_id")
-    if stored_patch and live_patch_id and stored_patch == live_patch_id:
+    if stored_patch and live_revision.patch_id and stored_patch == live_revision.patch_id:
         return "rebased"
     return "stale"
 
@@ -248,28 +311,50 @@ def _session_from_url(value: str) -> str | None:
     return segments[-1] if segments else None
 
 
-def _identity_from_commit(commit: Mapping[str, Any]) -> tuple[str, str | None] | None:
-    coauthored_by_claude = False
+def _coauthor_vendor(name: str, email: str | None) -> str | None:
+    domain = email.rsplit("@", 1)[-1].lower() if email and "@" in email else None
+    for vendor, pattern, vendor_domain in _COAUTHOR_VENDORS:
+        if pattern.search(name.strip()) or (vendor_domain and domain == vendor_domain):
+            return vendor
+    return None
+
+
+def _identities_from_commit(commit: Mapping[str, Any]) -> list[tuple[str, str | None]]:
+    """Every agent identity on one commit: session trailers, then co-authors.
+
+    A co-author yields ``(vendor, None)`` only when no session trailer of the
+    same vendor is on the commit.
+    """
+    sessions: list[tuple[str, str | None]] = []
+    coauthors: list[str] = []
     for line in _message_lines(commit):
         match = _SESSION_TRAILER.match(line)
         if match:
             vendor = _SESSION_TRAILER_VENDOR.get(match.group(1).lower())
             if vendor:
-                return vendor, _session_from_url(match.group(2))
-        if _CLAUDE_COAUTHOR.match(line):
-            coauthored_by_claude = True
-    if coauthored_by_claude:
-        return "claude_code", None
-    return None
+                sessions.append((vendor, _session_from_url(match.group(2))))
+            continue
+        coauthor = _COAUTHOR.match(line)
+        if coauthor:
+            vendor = _coauthor_vendor(coauthor.group("name") or "", coauthor.group("email"))
+            if vendor:
+                coauthors.append(vendor)
+    session_vendors = {vendor for vendor, _ in sessions}
+    identities = list(sessions)
+    for vendor in coauthors:
+        if vendor not in session_vendors and (vendor, None) not in identities:
+            identities.append((vendor, None))
+    return identities
 
 
 def derive_author(pr_view: Mapping[str, Any]) -> dict[str, Any]:
     """Derive the PR author from ``gh pr view --json author,commits``.
 
     Returns ``{login, vendor, session_id, authors}``. ``vendor`` and
-    ``session_id`` come from the latest commit carrying an agent trailer (for
-    display); ``authors`` lists every commit's agent identity, de-duplicated in
-    commit order, so independence is checked against all of them. A PR with no
+    ``session_id`` come from the latest commit carrying an agent trailer (its
+    first identity, for display); ``authors`` lists every identity on every
+    commit (each ``*-Session:`` trailer and each agent ``Co-Authored-By``),
+    de-duplicated in commit order, so independence is checked against all. A PR with no
     trailer is treated as human-authored (vendor and session null, no authors).
     """
     author = pr_view.get("author") if isinstance(pr_view, Mapping) else None
@@ -280,10 +365,10 @@ def derive_author(pr_view: Mapping[str, Any]) -> dict[str, Any]:
     for commit in commits or []:
         if not isinstance(commit, Mapping):
             continue
-        identity = _identity_from_commit(commit)
-        if identity:
-            result["vendor"], result["session_id"] = identity
-            identities.append(_identity(*identity))
+        commit_identities = _identities_from_commit(commit)
+        if commit_identities:
+            result["vendor"], result["session_id"] = commit_identities[0]
+            identities.extend(_identity(*identity) for identity in commit_identities)
     result["authors"] = _dedupe_identities(identities)
     return result
 
@@ -300,6 +385,10 @@ def validate_binding(binding: Any) -> list[str]:
     head_sha = binding.get("head_sha")
     if not isinstance(head_sha, str) or not _SHA.match(head_sha):
         errors.append("binding.head_sha must be a 40-character hex sha")
+    if "merge_base_sha" in binding and (
+        not isinstance(binding["merge_base_sha"], str) or not _SHA.match(binding["merge_base_sha"])
+    ):
+        errors.append("binding.merge_base_sha must be a 40-character hex sha when present")
     if "patch_id" not in binding:
         errors.append("binding.patch_id is missing")
     elif binding["patch_id"] is not None and not isinstance(binding["patch_id"], str):
@@ -349,21 +438,111 @@ def patch_id_from_diff(diff_text: str) -> str | None:
     return fields[0] if fields else None
 
 
-def patch_id(repo: str | Path, base: str, head: str) -> str | None:
-    """Return the stable patch-id of ``head`` against its merge-base with ``base``."""
+def _excluded(path: str, patterns: tuple[str, ...]) -> bool:
+    return any(
+        path.startswith(pattern) if pattern.endswith("/") else path == pattern
+        for pattern in patterns
+    )
+
+
+def strip_paths(diff_text: str, patterns: tuple[str, ...]) -> str:
+    """Drop every file section of a unified diff whose paths all match ``patterns``.
+
+    A pattern ending in ``/`` matches everything under it.
+    """
+    if not patterns:
+        return diff_text
+    kept: list[str] = []
+    keep = True
+    for line in diff_text.splitlines(keepends=True):
+        header = _DIFF_HEADER.match(line.rstrip("\n"))
+        if header:
+            # Drop a section only when both sides are excluded: a rename
+            # across the boundary removes or adds a real path, so it stays.
+            keep = not (
+                _excluded(header.group(1), patterns) and _excluded(header.group(2), patterns)
+            )
+        if keep:
+            kept.append(line)
+    return "".join(kept)
+
+
+GitRunner = Callable[..., str]
+
+
+def _git(repo: str | Path, *args: str) -> str:
+    """Run git in ``repo``; raise ``CalledProcessError`` on a non-zero exit."""
+    return subprocess.run(
+        ["git", "-C", str(repo), *args],
+        capture_output=True, text=True, check=True,
+    ).stdout
+
+
+def pin_ref(pr: int) -> str:
+    """The private ref that keeps PR ``pr``'s fetched head reachable."""
+    return f"{PIN_REF_PREFIX}{int(pr)}"
+
+
+def drop_pin(pr: int, *, repo: str | Path = ".", git: GitRunner | None = None) -> bool:
+    """Delete ``refs/merge-pr/pin/<pr>`` once the PR is merged or closed.
+
+    Best effort: a missing ref or a git failure returns ``False``.
+    """
     try:
-        merge_base = subprocess.run(
-            ["git", "-C", str(repo), "merge-base", base, head],
-            capture_output=True, text=True, check=False,
+        (git or _git)(repo, "update-ref", "-d", pin_ref(pr))
+    except (subprocess.CalledProcessError, OSError, ValueError):
+        return False
+    return True
+
+
+def _pinned_patch_id(
+    repo: str | Path,
+    merge_base: str,
+    head_sha: str,
+    exclude: tuple[str, ...] = (),
+    *,
+    git: GitRunner = _git,
+) -> str | None:
+    """Patch-id of ``merge_base..head_sha`` with ``exclude`` stripped.
+
+    The one routine every binding, evidence record and live comparison uses,
+    so a stored patch-id and a live one are computed the same way.
+    """
+    return patch_id_from_diff(strip_paths(git(repo, "diff", merge_base, head_sha), tuple(exclude)))
+
+
+def pin_revision(
+    pr: int,
+    head_sha: Any,
+    *,
+    base_ref: str,
+    exclude: tuple[str, ...] = (),
+    repo: str | Path = ".",
+    git: GitRunner = _git,
+) -> PinnedRevision | None:
+    """Resolve ``head_sha`` of PR ``pr`` into a :class:`PinnedRevision`, or None.
+
+    Fetches the PR head into ``refs/merge-pr/pin/<pr>`` and the base branch
+    into its remote-tracking ref, then works on objects by SHA. It never
+    checks out, commits, pushes or writes ``refs/heads/*``. The result always
+    describes ``head_sha``, even if the PR moved after the fetch. Any git
+    failure, a head that did not arrive, or a missing merge-base returns
+    None: an unpinnable revision is never treated as a match.
+    """
+    if not isinstance(head_sha, str) or not _SHA.match(head_sha):
+        return None
+    tracking = f"refs/remotes/origin/{base_ref}"
+    try:
+        git(
+            repo, "fetch", "--no-tags", "origin",
+            f"+refs/pull/{int(pr)}/head:{pin_ref(pr)}",
+            f"+refs/heads/{base_ref}:{tracking}",
         )
-        if merge_base.returncode != 0:
+        git(repo, "cat-file", "-e", f"{head_sha}^{{commit}}")
+        merge_base = git(repo, "merge-base", tracking, head_sha).strip()
+        if not _SHA.match(merge_base):
             return None
-        diff = subprocess.run(
-            ["git", "-C", str(repo), "diff", merge_base.stdout.strip(), head],
-            capture_output=True, text=True, check=False,
-        )
-    except OSError:
+        pid = _pinned_patch_id(repo, merge_base, head_sha, exclude, git=git)
+    except (subprocess.CalledProcessError, OSError, ValueError):
         return None
-    if diff.returncode != 0:
-        return None
-    return patch_id_from_diff(diff.stdout)
+    return PinnedRevision(head_sha=head_sha, merge_base_sha=merge_base, patch_id=pid)

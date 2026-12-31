@@ -42,7 +42,8 @@ from _helpers import (
     run_gh_unchecked,
     update_branch_already_current,
 )
-from merge_evidence import check_evidence, diff_patch_id
+from merge_evidence import bookkeeping_paths, check_evidence
+from verdict_binding import drop_pin, pin_revision
 
 # Use a longer timeout for merge operations which can be slow
 MERGE_TIMEOUT = 60
@@ -801,10 +802,6 @@ def _record_merge_event(
 
 
 
-def _pr_diff(pr_number: int) -> str:
-    return run_gh(["pr", "diff", str(pr_number)])
-
-
 def _loop_state_path(
     validation_report: str | None, loop_state: str | None,
 ) -> Path | None:
@@ -822,6 +819,7 @@ def _verified_head_check(
     pr_number: int,
     live_head_sha: str | None,
     *,
+    base_ref: str | None,
     validation_report: str | None,
     loop_state: str | None,
 ) -> dict:
@@ -850,13 +848,24 @@ def _verified_head_check(
     if not isinstance(evidence, dict):
         return {"status": "absent", "loop_state": str(path)}
 
-    live_patch_id = None
+    # A moved head is pinned by SHA: the patch-id describes exactly
+    # ``live_head_sha``, never whatever ``gh pr diff`` returns a moment later.
+    live_revision = None
+    unpinnable = False
     if live_head_sha and evidence.get("head_sha") != live_head_sha:
-        try:
-            live_patch_id = diff_patch_id(_pr_diff(pr_number), state.get("change_id"))
-        except (OSError, RuntimeError, subprocess.SubprocessError, ValueError):
-            live_patch_id = None
-    verdict = check_evidence(evidence, live_head_sha, live_patch_id)
+        change_id = state.get("change_id")
+        if base_ref:
+            live_revision = pin_revision(
+                pr_number,
+                live_head_sha,
+                base_ref=base_ref,
+                exclude=bookkeeping_paths(change_id) if isinstance(change_id, str) else (),
+            )
+        unpinnable = live_revision is None
+    verdict = check_evidence(evidence, live_head_sha, live_revision)
+    if unpinnable and verdict["status"] == "mismatch":
+        verdict["reason"] += f" (pinned revision unavailable for head {live_head_sha[:7]})"
+    live_patch_id = live_revision.patch_id if live_revision else None
     return {
         **verdict,
         "loop_state": str(path),
@@ -901,6 +910,7 @@ def merge_pr(pr_number: int, strategy: str = "squash",
     # different diff on the live PR refuses the merge; the same diff pins it.
     verified_head = _verified_head_check(
         pr_number, validation.get("head_sha"),
+        base_ref=validation.get("base_branch"),
         validation_report=validation_report, loop_state=loop_state,
     )
     if verified_head["status"] == "match" and not expected_head_sha:
@@ -1052,6 +1062,8 @@ def merge_pr(pr_number: int, strategy: str = "squash",
     if gate_result:
         result["gate"] = gate_result
     result["verified_head"] = verified_head
+    if result.get("success"):
+        drop_pin(pr_number)
 
     _record_merge_event(
         result,
@@ -1283,6 +1295,7 @@ def close_pr(pr_number: int, reason: str,
     except subprocess.TimeoutExpired:
         comment_warning = "PR closed but comment timed out"
 
+    drop_pin(pr_number)
     result = {
         "action": "close",
         "success": True,
