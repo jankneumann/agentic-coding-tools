@@ -9,7 +9,6 @@ from __future__ import annotations
 import ast
 import enum
 import inspect
-import json
 import os
 import sys
 from collections.abc import Mapping
@@ -136,17 +135,35 @@ def test_observer_cannot_write_to_the_journal(tmp_path: Path) -> None:
     assert any("may not write" in w for w in journal.warnings())
 
 
-def test_observer_runs_after_durability(tmp_path: Path) -> None:
+def test_observer_and_execution_run_after_the_line_is_synced(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     path = tmp_path / "effects.jsonl"
-    checks: list[bool] = []
+    synced: list[int] = [0]  # size of the journal at its last fsync
+    steps: list[str] = []
+    fsync = os.fsync
 
-    def observer(line: object) -> None:
-        on_disk = [json.loads(raw) for raw in path.read_text().splitlines()]
-        checks.append(dict(line) in on_disk)  # type: ignore[call-overload]
+    def recording_fsync(fd: int) -> None:
+        fsync(fd)
+        if os.path.samestat(os.fstat(fd), path.stat()):
+            synced.append(path.stat().st_size)
 
-    journal = ej.EffectsJournal(path, lock_dir=tmp_path / "l", on_append=observer)
-    ej.run_effect(journal, SCOPE, "pr_create", "t", {}, execute=lambda: {})
-    assert checks == [True, True]
+    def step(name: str) -> None:
+        assert synced[-1] == path.stat().st_size
+        steps.append(name)
+
+    monkeypatch.setattr(ej.os, "fsync", recording_fsync)
+    journal = ej.EffectsJournal(
+        path, lock_dir=tmp_path / "l", on_append=lambda line: step(line["event"])
+    )
+
+    def execute() -> dict[str, int]:
+        step("execute")
+        return {}
+
+    ej.run_effect(journal, SCOPE, "pr_create", "t", {}, execute=execute)
+    assert steps == ["started", "execute", "completed"]
+    assert journal.warnings() == []
 
 
 def test_observer_cannot_change_what_the_journal_holds(tmp_path: Path) -> None:

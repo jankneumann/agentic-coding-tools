@@ -643,7 +643,9 @@ lifecycle. The documentation index SHALL link the new guide.
 The system SHALL expose `run_effect`, which performs `begin`, resolves an unresolved effect
 by policy, invokes the supplied execute callable at most once per call, and records
 `completed` or `failed`. `run_effect` SHALL hold the effect lock from `started` until the
-terminal event. An exception from the execute callable SHALL be recorded as `failed` with
+terminal event. It SHALL NOT invoke the execute callable when, after the `started` line and its
+observer, that line is no longer the effect's open attempt; it SHALL then decide again from the
+journal. An exception from the execute callable SHALL be recorded as `failed` with
 outcome `unknown` unless the callable raises `EffectNotPerformed`, which SHALL be recorded
 as outcome `not_performed`; the original exception SHALL propagate.
 
@@ -667,6 +669,11 @@ as outcome `not_performed`; the original exception SHALL propagate.
 - **WHEN** the execute callable raises `EffectNotPerformed` with an error code
 - **THEN** a `failed` event with outcome `not_performed` and that code is appended
 
+#### Scenario: Attempt replaced before execution
+
+- **WHEN** a checkout replaces the journal with one where the effect is completed while the observer of the `started` line runs
+- **THEN** the execute callable is not invoked and the recorded result is returned
+
 ### Requirement: Operator Command Line
 
 The module SHALL provide a command line with `status` and `release` subcommands. `status`
@@ -674,12 +681,19 @@ SHALL be read-only, SHALL support `--json`, and SHALL exit 0 when no effect is u
 quarantined, 3 when at least one effect is unresolved, 4 when at least one effect is
 quarantined, and 2 on a usage error or a corrupt journal. `release` SHALL call
 `release_quarantine` and SHALL require `--key`, `--verdict`, `--decided-by` and
-`--history-digest`. `status` SHALL print the `history_digest` of every quarantined effect.
+`--history-digest`. `status` SHALL print the `history_digest` of every quarantined effect,
+except while a live process holds the effect lock: it then SHALL say that an effect is running
+and give no digest, so that a verdict is decided after that run has ended.
 
 #### Scenario: Clean journal status
 
 - **WHEN** `status` runs on a journal whose effects are all `completed`
 - **THEN** it exits 0
+
+#### Scenario: Status while an effect runs
+
+- **WHEN** `status --json` runs on a journal with a quarantined effect while a live process holds the effect lock
+- **THEN** it exits 4, `effect_running` is true and the `history_digest` of the quarantined effect is null
 
 #### Scenario: Quarantined status
 

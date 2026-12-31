@@ -77,7 +77,13 @@ def test_clean_journal_status(repo: Path, capsys: pytest.CaptureFixture[str]) ->
 
     code, out, _ = _run(["status", "--json", "--change-id", CHANGE_ID], capsys)
     assert code == 0
-    assert json.loads(out) == {"effects": 1, "unresolved": [], "quarantined": [], "warnings": []}
+    assert json.loads(out) == {
+        "effects": 1,
+        "effect_running": False,
+        "unresolved": [],
+        "quarantined": [],
+        "warnings": [],
+    }
 
 
 def test_absent_journal_is_clean(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -400,3 +406,27 @@ def test_result_values_keep_leading_zeros() -> None:
     assert ej._cli_result(pairs) == {
         "run": "007", "zero": 0, "delta": -3, "count": 42, "minus_zero": "-0"
     }
+
+
+def test_status_withholds_the_digest_while_an_effect_runs(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A verdict decided before the run ends would still match the journal afterwards."""
+    key = _quarantine(_journal(repo))
+    # The command line has no lock directory option, so the run uses the default one too.
+    running = ej.EffectsJournal.for_change(repo / "openspec" / "changes" / CHANGE_ID)
+    assert running.begin(SCOPE, "pr_create", "main", {}).action == "execute"
+
+    code, out, _ = _run(["status", "--json", "--change-id", CHANGE_ID], capsys)
+    report = json.loads(out)
+    assert (code, report["effect_running"]) == (4, True)
+    assert report["quarantined"][0]["history_digest"] is None
+    code, out, _ = _run(["status", "--change-id", CHANGE_ID], capsys)
+    assert _digest(repo, key) not in out
+    assert "still running" in out
+
+    running.complete(running._held[1], {})
+    code, out, _ = _run(["status", "--json", "--change-id", CHANGE_ID], capsys)
+    report = json.loads(out)
+    assert (code, report["effect_running"]) == (4, False)
+    assert report["quarantined"][0]["history_digest"] == _digest(repo, key)

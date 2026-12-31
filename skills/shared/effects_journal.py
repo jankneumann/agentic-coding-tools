@@ -107,7 +107,9 @@ _DIGEST_RE = re.compile(r"sha256:[0-9a-f]{64}")
 _KIND_RE = re.compile(r"[a-z][a-z0-9_]{0,63}")
 _RESULT_KEY_RE = re.compile(r"[a-z][a-z0-9_]{0,31}")
 _ERROR_CODE_RE = re.compile(r"[a-z][a-z0-9_]{0,63}")
-_AT_RE = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?(Z|[+-]\d{2}:\d{2})")
+_AT_RE = re.compile(
+    r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})"
+)
 # URL userinfo (scheme://user[:password]@host) never reaches a tracked file.
 _USERINFO_RE = re.compile(r"://[^/\s@]*@")
 
@@ -1084,6 +1086,8 @@ class EffectsJournal:
     ) -> None:
         if not _is_int(replay_budget) or replay_budget < 1:
             raise EntryInvalid("replay_budget must be an integer >= 1")
+        # ``lock_dir`` is for tests: everything that writes one journal must use the
+        # same directory, and the command line always uses the default one.
         # Absolute, so a later chdir cannot separate the journal from its lock.
         self.path = Path(os.path.abspath(path))
         self.replay_budget = replay_budget
@@ -1220,6 +1224,25 @@ class EffectsJournal:
             return False
         os.close(fd)
         return True
+
+    def _effect_is_running(self) -> bool:
+        """Whether a live process holds the effect lock; creates no file."""
+        lock = self._lock_dir / f"{self._lock_stem}.lock"
+        return lock.exists() and not self._effect_lock_is_free()
+
+    def _confirm_running(self, key: str) -> bool:
+        """Whether the attempt this instance started is still the open one; else unlock.
+
+        A checkout or merge can replace it while the ``on_append`` observer runs.
+        """
+        assert self._held is not None
+        confirmed = False
+        try:
+            confirmed = _is_open(self._fold(), self._held[2])
+        finally:
+            if not confirmed:
+                self._release_effect_lock(key)
+        return confirmed
 
     def _release_effect_lock(self, key: str) -> None:
         if self._held is not None and self._held[1] == key:
@@ -1463,6 +1486,9 @@ class EffectsJournal:
                 resolution = self._record_anomaly(key)
             else:
                 resolution = self._resolve_one(key, probes or {})
+            if resolution is None and park is not None:
+                # Another call without a hook may have quarantined it meanwhile.
+                resolution = self._awaiting_park(key)
             if resolution is None:
                 continue
             if park is not None and resolution.action == "quarantined":
@@ -1505,32 +1531,31 @@ class EffectsJournal:
         return Resolution("quarantined", record, escalation, tuple(self._op_warnings[seen:]))
 
     def _awaiting_park(self, key: str) -> Resolution | None:
-        """The effect's quarantine, unless it was released or parked meanwhile.
-
-        Its line may be another process's, visible but not synced yet, or left
-        unsynced by a crash. The lock waits for the first and the sync covers
-        the second, so ``park`` never runs for a line that a power loss removes.
-        """
-        with self._append_lock():
-            rec = self._fold().records.get(key)
-            if rec is None or not rec.awaits_park:
-                return None
-            fd = os.open(self.path, os.O_RDONLY | os.O_NOFOLLOW)
-            try:
-                os.fsync(fd)
-            finally:
-                os.close(fd)
+        """The effect's quarantine, unless it was released or parked meanwhile."""
+        rec = self._fold().records.get(key)
+        if rec is None or not rec.awaits_park:
+            return None
         return self._quarantined(rec.identity, rec.freeze(), len(self._op_warnings))
 
     def _park(self, resolution: Resolution, park: ParkHook) -> Resolution:
         """Park for a durable ``quarantined`` line and acknowledge it, no lock held (D9).
 
-        A checkout can have removed the line since. A human is still told, but
-        there is then nothing to acknowledge.
+        The line may be another process's, visible but not synced yet, or left
+        unsynced by a crash. The append lock waits for the first and the sync
+        covers the second, so the hook never runs for a line that a power loss
+        removes. A checkout can have removed the line since. A human is still
+        told, but there is then nothing to acknowledge.
         """
         assert resolution.escalation is not None
         key, history = resolution.record.key, resolution.record.history_digest
-        current = self._fold().records.get(key)
+        with self._append_lock():
+            current = self._fold().records.get(key)
+            if current is not None:
+                fd = os.open(self.path, os.O_RDONLY | os.O_NOFOLLOW)
+                try:
+                    os.fsync(fd)
+                finally:
+                    os.close(fd)
         if current is not None and (current.state != "quarantined" or current.parked):
             return resolution  # released, or parked by another process
         seen = len(self._op_warnings)
@@ -1651,7 +1676,10 @@ class EffectsJournal:
         before the release, and it does not clear a quarantine that a later merge
         causes. Raises ``EffectInFlight`` while a live process holds the effect
         lock: a merge can quarantine an effect that is still running, and its
-        outcome is not known before it ends.
+        outcome is not known before it ends. For the same reason, look at the
+        target only after it ended: the journal does not show a refused outcome,
+        so an earlier verdict would still match. ``status`` gives no digest while
+        an effect runs.
         """
         if not isinstance(decided_by, str) or not decided_by.strip():
             raise EntryInvalid("decided_by must name the person who decided the release")
@@ -1883,6 +1911,8 @@ def run_effect(
                 decision.key, expected_history=resolution.record.history_digest
             ):
                 continue
+        if not journal._confirm_running(decision.key):
+            continue
         return _execute(journal, decision.key, execute)
     raise EffectInFlight(f"effect {decision.key[:12]} kept changing state; try again")
 
@@ -1934,9 +1964,16 @@ def _cli_status(journal: EffectsJournal, as_json: bool) -> int:
     unresolved = [_cli_item(r) for r in records if r.state in _UNRESOLVED]
     quarantined = [_cli_item(r) for r in records if r.state == "quarantined"]
     warnings = list(fold.warnings)
+    # Checked after the read: a digest is only given when the run that it might
+    # describe has ended, so the operator looks at the target after that (D9).
+    running = journal._effect_is_running()
+    if running:
+        for item in quarantined:
+            item["history_digest"] = None
     if as_json:
         report = {
             "effects": len(records),
+            "effect_running": running,
             "unresolved": unresolved,
             "quarantined": quarantined,
             "warnings": warnings,
@@ -1955,8 +1992,10 @@ def _cli_status(journal: EffectsJournal, as_json: bool) -> int:
                     f"  {label:<11} {item['effect_kind']} on {item['target']}  "
                     f"key={item['key']}  attempts={item['attempts']}{reason}"
                 )
-                if label == "quarantined":
+                if label == "quarantined" and not running:
                     print(f"              history-digest={item['history_digest']}")
+        if running:
+            print("  an effect is still running; read the status again when it has ended")
         for warning in warnings:
             print(f"  warning: {warning}")
     if quarantined:

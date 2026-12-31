@@ -324,3 +324,22 @@ def test_the_hook_waits_until_a_visible_quarantine_is_durable(tmp_path: Path) ->
         assert hook.reasons == []
     resolving.join(timeout=10)
     assert hook.reasons == ["never_replay_interrupted"]
+
+
+def test_an_anomaly_that_another_call_records_first_is_still_parked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ours, theirs = _journal(tmp_path / "ours"), _journal(tmp_path / "theirs")
+    for journal in (ours, theirs):
+        _interrupted(journal)
+    ours.path.write_bytes(ours.path.read_bytes() + theirs.path.read_bytes())
+    record_anomaly = ours._record_anomaly
+
+    def after_another_call(key: str) -> ej.Resolution | None:
+        assert _journal(tmp_path / "ours").resolve_interrupted()
+        return record_anomaly(key)
+
+    monkeypatch.setattr(ours, "_record_anomaly", after_another_call)
+    hook = Hook()
+    ours.resolve_interrupted(park=hook)
+    assert hook.reasons == ["merge_anomaly"]

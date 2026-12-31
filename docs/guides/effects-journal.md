@@ -96,6 +96,8 @@ result = run_effect(
   failures become `observer_failed` warnings and never fail the journal operation. This is
   the seam for a later coordinator projection; nothing an observer returns is written back,
   and an observer that writes to the journal is refused.
+- `lock_dir` (constructor argument) is for tests. Everything that writes one journal must use
+  the same lock directory, and the command line always uses the default one.
 
 The signature-level contract is `contracts/api/effects_journal.pyi` in the change that added
 the module. After that change, the surface is additive-only.
@@ -217,7 +219,9 @@ Operator procedure:
 1. Inspect the journal from the repository root:
    `python3 skills/shared/effects_journal.py status --change-id <change-id>`
    (add `--json` for a machine-readable report). Exit codes: `0` clean, `3` an effect is
-   unresolved, `4` an effect is quarantined, `2` a usage error or a corrupt journal.
+   unresolved, `4` an effect is quarantined, `2` a usage error or a corrupt journal. While an
+   effect is running it says so and prints no `history-digest`: wait until it has ended and
+   read the status again before step 2.
 2. Check the target system yourself: did the deploy run, was the comment posted, does the
    PR exist?
 3. Record the verdict:
@@ -225,7 +229,11 @@ Operator procedure:
    or `--verdict not_performed`. `<digest>` is the effect's `history-digest` in the status you
    decided on. `--key` takes the full key or the 12-character prefix in the
    escalation text. `happened` records `completed`, so the effect is not run again;
-   `not_performed` records `failed`, so the next attempt runs it. Exit codes: `0` released,
+   `not_performed` records `failed`, so the next attempt runs it. Both apply to the recorded
+   key, which includes the transition. An escalation raises `total_iterations`, so a resumed
+   run that builds its scope from `loop-state.json` gets a new key and runs the effect
+   whatever the verdict was. A caller that can resume must pass the scope of the recorded
+   effect, or look for the effect in `effects()` first. Exit codes: `0` released,
    `1` the effect is not quarantined, its history changed since that status, or an effect is
    still running in this worktree (wait for it to end; then go back to step 1), `2` a usage
    error or a corrupt journal.

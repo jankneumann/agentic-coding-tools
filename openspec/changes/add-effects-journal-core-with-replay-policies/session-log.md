@@ -129,6 +129,7 @@ Implemented the effects journal (skills/shared/effects_journal.py, standard libr
 20. **An observer that opens a second journal object is not guarded against** `architectural: effects-journal` — The contract forbids writing from an observer, and the guard catches the direct mistake. Tracking every path in the process was rejected as protection against deliberate misuse.
 21. **An operator release needs the effect lock** `architectural: effects-journal` — A merge can quarantine an effect that is still running. Releasing it as `not_performed` at that moment allowed a second run after the first one succeeded. The lock is per journal, so a release also waits for an unrelated effect.
 22. **Two worktrees that write the same `started` line are not told apart** `architectural: effects-journal` — A merge drops identical lines, so two attempts would count as one. The clock has microsecond precision, so this needs the same effect started in the same microsecond in both. A random attempt id would exclude it at the cost of a schema field; not added.
+23. **`status` gives no digest while an effect runs** `architectural: effects-journal` — The outcome of an attempt that a merge replaced is refused and leaves no line, so a verdict decided during the run would still match afterwards. Withholding the digest puts the operator's look at the target after the run.
 
 ### Trade-offs
 - Accepted making `attempt` and `history_digest` required in schema version 1 over a version bump because no journal had been written yet.

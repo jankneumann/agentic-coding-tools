@@ -235,3 +235,22 @@ def test_park_hook_failure_keeps_the_quarantine(journal: ej.EffectsJournal) -> N
     assert any(w.startswith("park_hook_failed") for w in excinfo.value.warnings)
     assert journal.lookup(key).state == "quarantined"
     assert _lines(journal)[-1]["event"] == "quarantined"
+
+
+def test_an_attempt_replaced_before_it_executes_is_not_executed(tmp_path: Path) -> None:
+    """A slow observer leaves time for a checkout to bring in the finished effect."""
+    other = ej.EffectsJournal(tmp_path / "other.jsonl", lock_dir=tmp_path / "locks")
+    ej.run_effect(other, SCOPE, "deploy", "staging", {}, execute=lambda: {"id": 1})
+
+    path = tmp_path / "effects.jsonl"
+    journal = ej.EffectsJournal(
+        path, lock_dir=tmp_path / "locks",
+        on_append=lambda _line: path.write_bytes(other.path.read_bytes()),
+    )
+    executed: list[bool] = []
+    result = ej.run_effect(
+        journal, SCOPE, "deploy", "staging", {}, execute=lambda: {"ran": executed.append(True)}
+    )
+    assert executed == []
+    assert dict(result) == {"id": 1}
+    assert journal._effect_lock_is_free()

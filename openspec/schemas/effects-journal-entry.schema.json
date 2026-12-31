@@ -21,30 +21,31 @@
     "schema_version": {"const": 1},
     "key": {
       "type": "string",
-      "pattern": "^ek1_[0-9a-f]{64}$",
+      "pattern": "^ek1_[0-9a-f]{64}$(?!\\n)",
       "description": "Idempotency key: sha256 over the canonical JSON of [1, change_id, phase, transition_sequence, effect_kind, target, operation_digest]."
     },
     "event": {
       "enum": ["requested", "started", "completed", "failed", "cancelled", "quarantined", "parked"]
     },
-    "change_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,127}$"},
+    "change_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,127}$(?!\\n)"},
     "phase": {
       "type": "string",
-      "pattern": "^([A-Z][A-Z0-9_]{0,63}|skill:[a-z0-9][a-z0-9-]{0,63})$",
+      "pattern": "^([A-Z][A-Z0-9_]{0,63}|skill:[a-z0-9][a-z0-9-]{0,63})$(?!\\n)",
       "description": "Autopilot phase name, or skill:<name> for a skill running without loop state."
     },
     "transition_sequence": {"type": "integer", "minimum": 0},
-    "effect_kind": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$"},
+    "effect_kind": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$(?!\\n)"},
     "target": {
       "type": "string",
       "minLength": 1,
       "maxLength": 256,
-      "pattern": "^(?!.*://[^/\\s@]*@)[^\\u0000\\r\\n]*$"
+      "pattern": "^(?!.*://[^/\\s@]*@)[^\\u0000\\r\\n]*$(?!\\n)"
     },
-    "operation_digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "operation_digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$(?!\\n)"},
     "at": {
       "type": "string",
       "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$(?!\\n)",
       "description": "Informational UTC timestamp. Never part of identity or fold logic."
     },
     "policy": {"enum": ["replayable", "verify_then_skip", "never_replay"]},
@@ -71,10 +72,10 @@
         "operator_cancelled"
       ]
     },
-    "decided_by": {"type": "string", "minLength": 1, "maxLength": 128, "pattern": "^(?!.*://[^/\\s@]*@)[^\\u0000\\r\\n]*$"},
+    "decided_by": {"type": "string", "minLength": 1, "maxLength": 128, "pattern": "^(?!.*://[^/\\s@]*@)[^\\u0000\\r\\n]*$(?!\\n)"},
     "history_digest": {
       "type": "string",
-      "pattern": "^sha256:[0-9a-f]{64}$",
+      "pattern": "^sha256:[0-9a-f]{64}$(?!\\n)",
       "description": "On an operator release or a parked line: sha256 over the effect's distinct earlier lines except parked ones, sorted and joined by newlines. The line counts only while exactly these lines precede it."
     }
   },
@@ -188,10 +189,10 @@
     "Result": {
       "type": "object",
       "maxProperties": 8,
-      "propertyNames": {"pattern": "^[a-z][a-z0-9_]{0,31}$"},
+      "propertyNames": {"pattern": "^[a-z][a-z0-9_]{0,31}$(?!\\n)"},
       "additionalProperties": {
         "oneOf": [
-          {"type": "string", "maxLength": 512, "pattern": "^(?!.*://[^/\\s@]*@)[^\\u0000\\r\\n]*$"},
+          {"type": "string", "maxLength": 512, "pattern": "^(?!.*://[^/\\s@]*@)[^\\u0000\\r\\n]*$(?!\\n)"},
           {"type": "integer"},
           {"type": "boolean"},
           {"type": "null"}
@@ -204,7 +205,7 @@
       "additionalProperties": false,
       "required": ["code"],
       "properties": {
-        "code": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$"},
+        "code": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$(?!\\n)"},
         "exit_code": {"type": ["integer", "null"]}
       },
       "description": "A caller-supplied error token. Free-text output is never stored."

@@ -150,7 +150,11 @@ replace the open attempt with one from another branch, possibly with the same at
 The instance therefore keeps the exact `started` line it appended and records an outcome only
 while that line is the open attempt. Otherwise `failed(not_performed)` for its own attempt
 would clear the other one and allow a second execution. A refused outcome releases the lock,
-and what the journal then holds is resolved by policy.
+and what the journal then holds is resolved by policy. `run_effect` checks the same just before
+it calls `execute`, because an `on_append` observer can take long.
+
+`lock_dir` exists for tests. Everything that writes one journal must use the same directory, and
+the command line always uses the default one.
 
 The effect lock is journal-wide, so effects of one change in one worktree run one at a
 time. Effects are pushes, PR calls and deploys, which are sequential by nature; parallel
@@ -339,6 +343,10 @@ It takes the effect lock and raises `EffectInFlight` while a live process holds 
 quarantine an effect during its execution; a `not_performed` verdict at that moment would let the
 effect run again after the first execution succeeds. The lock covers the whole journal, so a
 release also waits for an unrelated effect.
+
+A verdict decided during the run must not become valid when the run ends: the refused outcome
+leaves no line, so the digest stays the same. `status` therefore gives no digest while the lock
+is held, and the operator looks at the target after a status that does.
 
 A `quarantined` line can be visible before it is durable, or stay unsynced after a crash. Before
 parking a quarantine that an earlier call recorded, `resolve_interrupted` therefore reads it under
