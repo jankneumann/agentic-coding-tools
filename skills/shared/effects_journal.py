@@ -24,7 +24,6 @@ import json
 import os
 import re
 import sys
-import tempfile
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
@@ -112,6 +111,8 @@ _AT_RE = re.compile(
 )
 # URL userinfo (scheme://user[:password]@host) never reaches a tracked file.
 _USERINFO_RE = re.compile(r"://[^/\s@]*@")
+# Line breaks, and escape sequences that could change what an operator's terminal shows.
+_CONTROL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 
 _EVENTS = (
     "requested",
@@ -455,8 +456,8 @@ def _identity_fields(
 def _check_single_line(value: str, what: str, max_length: int, min_length: int = 0) -> None:
     if len(value) < min_length or len(value) > max_length:
         raise EntryInvalid(f"{what} must be {min_length}..{max_length} characters")
-    if "\n" in value or "\r" in value or "\0" in value:
-        raise EntryInvalid(f"{what} must be a single line without null characters")
+    if _CONTROL_RE.search(value):
+        raise EntryInvalid(f"{what} must be a single line without control characters")
     if _USERINFO_RE.search(value):
         raise EntryInvalid(f"{what} contains URL userinfo; credentials are never recorded")
 
@@ -908,6 +909,8 @@ def _is_torn(tail: bytes) -> bool:
         json.loads(tail)
     except ValueError:
         return True
+    except RecursionError:
+        return False
     return False
 
 
@@ -931,7 +934,7 @@ def _fold_bytes(data: bytes) -> _Fold:
             )
         try:
             entry = json.loads(raw)
-        except (ValueError, UnicodeDecodeError) as exc:
+        except (ValueError, RecursionError) as exc:
             raise JournalCorrupt(number, f"not valid JSON ({exc})") from None
         try:
             _validate_entry(entry)
@@ -1033,11 +1036,14 @@ def _git_dir_for(start: Path) -> Path | None:
 
 
 def _default_lock_dir(journal_path: Path) -> Path:
-    """``<git-dir>/effects-journal``, else ``<tmp>/effects-journal`` (D4). Never tracked."""
+    """``<git-dir>/effects-journal``; outside git ``.effects-journal`` beside the journal (D4).
+
+    Never the temp directory: processes with another ``TMPDIR`` would not share the lock.
+    """
     git_dir = _git_dir_for(journal_path.parent)
     if git_dir is not None and git_dir.is_dir():
         return git_dir / "effects-journal"
-    return Path(tempfile.gettempdir()) / "effects-journal"
+    return journal_path.parent / ".effects-journal"
 
 
 # ---------------------------------------------------------------- journal
@@ -1231,14 +1237,16 @@ class EffectsJournal:
         return lock.exists() and not self._effect_lock_is_free()
 
     def _confirm_running(self, key: str) -> bool:
-        """Whether the attempt this instance started is still the open one; else unlock.
+        """Whether the attempt this instance started may still execute; else unlock.
 
-        A checkout or merge can replace it while the ``on_append`` observer runs.
+        A checkout or merge can replace it, or give it an unknown outcome, while
+        the ``on_append`` observer runs.
         """
         assert self._held is not None
         confirmed = False
         try:
-            confirmed = _is_open(self._fold(), self._held[2])
+            fold = self._fold()
+            confirmed = _is_open(fold, self._held[2]) and fold.records[key].state == "started"
         finally:
             if not confirmed:
                 self._release_effect_lock(key)
@@ -1968,7 +1976,7 @@ def _cli_status(journal: EffectsJournal, as_json: bool) -> int:
     # describe has ended, so the operator looks at the target after that (D9).
     running = journal._effect_is_running()
     if running:
-        for item in quarantined:
+        for item in quarantined + unresolved:
             item["history_digest"] = None
     if as_json:
         report = {

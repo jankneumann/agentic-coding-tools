@@ -429,18 +429,14 @@ def test_lock_files_live_under_a_plain_git_dir(tmp_path: Path) -> None:
     assert any((tmp_path / ".git" / "effects-journal").iterdir())
 
 
-def test_lock_files_fall_back_to_the_temp_directory(
+def test_outside_git_the_lock_files_live_beside_the_journal(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    fake_tmp = tmp_path / "tmp"
-    fake_tmp.mkdir()
-    outside = tmp_path / "outside"
-    outside.mkdir()
-    monkeypatch.setattr(ej.tempfile, "gettempdir", lambda: str(fake_tmp))
+    """Not in the temp directory: processes with another TMPDIR would not share the lock."""
     monkeypatch.setattr(ej, "_git_dir_for", lambda start: None)
-    journal = ej.EffectsJournal(outside / "effects.jsonl")
+    journal = ej.EffectsJournal(tmp_path / "effects.jsonl")
     journal.begin(SCOPE, "pr_create", "t", PAYLOAD)
-    assert any((fake_tmp / "effects-journal").iterdir())
+    assert any((tmp_path / ".effects-journal").iterdir())
 
 
 def test_two_journals_in_one_lock_dir_do_not_share_a_lock(tmp_path: Path) -> None:

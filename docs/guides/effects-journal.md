@@ -22,7 +22,8 @@ and does not depend on the coordinator.
   limit, while there is still room to record the outcome of every effect already open. An
   interrupted effect with no room for another attempt is quarantined with `journal_full`.
 - Lock files are never tracked. They live under the worktree's own git directory
-  (`<git-dir>/effects-journal/`), or the system temp directory outside a git checkout.
+  (`<git-dir>/effects-journal/`), or in `.effects-journal/` beside the journal outside a git
+  checkout.
 - A journal or lock file that is a symbolic link is refused with `OSError`.
 
 **The journal never commits or pushes itself.** Committing or pushing would be an external
@@ -207,7 +208,8 @@ Reason codes: `never_replay_interrupted`, `probe_unknown`, `probe_missing`,
 again.
 
 In autopilot, `skills/autopilot/scripts/effects_park.py` provides
-`park_on_quarantine(change_id)`. Its hook runs `runner.py escalate` with the escalation text
+`park_on_quarantine(change_id)`. Call it from the root of the run's worktree: its hook stays
+bound to that directory. The hook runs `runner.py escalate` with the escalation text
 as the reason, so the run parks in ESCALATE through the same path as any other host
 escalation. A repeat leaves the run parked with its first reason and adds one phase-history
 entry. A run that is already DONE cannot be parked; the hook then reports

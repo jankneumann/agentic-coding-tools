@@ -644,7 +644,7 @@ The system SHALL expose `run_effect`, which performs `begin`, resolves an unreso
 by policy, invokes the supplied execute callable at most once per call, and records
 `completed` or `failed`. `run_effect` SHALL hold the effect lock from `started` until the
 terminal event. It SHALL NOT invoke the execute callable when, after the `started` line and its
-observer, that line is no longer the effect's open attempt; it SHALL then decide again from the
+observer, that line is no longer the effect's open attempt or has an outcome; it SHALL then decide again from the
 journal. An exception from the execute callable SHALL be recorded as `failed` with
 outcome `unknown` unless the callable raises `EffectNotPerformed`, which SHALL be recorded
 as outcome `not_performed`; the original exception SHALL propagate.

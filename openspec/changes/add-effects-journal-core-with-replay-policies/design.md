@@ -125,8 +125,9 @@ unresolved keys in the journal by default, not only the current scope.
 until the terminal event (or process death, when the kernel releases it). The lock file is
 never tracked: it lives at `<git-dir>/effects-journal/<change-id>-<digest>.lock` (the
 per-worktree git directory), where the digest is the first 16 hex characters of the
-SHA-256 of the journal's real path. Outside a git checkout it lives in the system temp
-directory. A second short lock serializes appends. Both paths are made absolute when the
+SHA-256 of the journal's real path. Outside a git checkout it lives in `.effects-journal/`
+beside the journal, not in the temp directory: two processes with a different `TMPDIR` would
+not share the lock. A second short lock serializes appends. Both paths are made absolute when the
 journal is constructed, so a later `chdir` cannot separate the journal from its lock.
 
 - `started` with the lock **held** by another process: `in_flight`; nothing is resolved.
@@ -151,7 +152,8 @@ The instance therefore keeps the exact `started` line it appended and records an
 while that line is the open attempt. Otherwise `failed(not_performed)` for its own attempt
 would clear the other one and allow a second execution. A refused outcome releases the lock,
 and what the journal then holds is resolved by policy. `run_effect` checks the same just before
-it calls `execute`, because an `on_append` observer can take long.
+it calls `execute`, because an `on_append` observer can take long, and it does not execute an
+attempt that a merge gave an unknown outcome meanwhile.
 
 `lock_dir` exists for tests. Everything that writes one journal must use the same directory, and
 the command line always uses the default one.
@@ -363,7 +365,7 @@ the append lock and syncs the file.
   effect left `started` could be neither run nor released. A `parked` line closes nothing, so it
   is refused when it would take that room. A union merge can still exceed the limit; that journal refuses all
   appends.
-- `target`: single line without null characters, <= 256 chars. `result`: flat, <= 8 entries, keys
+- `target`: single line without control characters, <= 256 chars. `result`: flat, <= 8 entries, keys
   `^[a-z][a-z0-9_]{0,31}$`, values single-line str <= 512, int, bool or null.
 - `error`: `{code, exit_code}` only. No free-text message, so stderr (which can contain
   tokens) never reaches a tracked file and the module needs no sanitizer dependency.

@@ -183,3 +183,19 @@ def test_a_finished_run_is_reported_as_not_parked(
     [warning] = resolution.warnings
     assert warning.startswith("park_hook_failed: ") and "DONE" in warning
     assert json.loads(state_path.read_text())["current_phase"] == "DONE"
+
+
+def test_the_hook_parks_the_run_of_the_worktree_it_was_made_in(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ours = _seed_state(tmp_path / "ours", CHANGE_ID)
+    other = _seed_state(tmp_path / "other", CHANGE_ID)
+    monkeypatch.chdir(tmp_path / "ours")
+    journal = ej.EffectsJournal.for_change(ours.parent, lock_dir=tmp_path / "locks")
+    _interrupted_deploy(journal, ej.EffectScope.from_loop_state(ours))
+    hook = effects_park.park_on_quarantine(CHANGE_ID)
+
+    monkeypatch.chdir(tmp_path / "other")
+    journal.resolve_interrupted(park=hook)
+    assert json.loads(ours.read_text())["current_phase"] == "ESCALATE"
+    assert json.loads(other.read_text())["current_phase"] == "IMPLEMENT"

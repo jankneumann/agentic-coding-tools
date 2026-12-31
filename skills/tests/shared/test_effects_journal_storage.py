@@ -382,3 +382,19 @@ def test_a_symlinked_journal_is_refused(tmp_path: Path) -> None:
     with pytest.raises(OSError):
         journal.effects()
     assert elsewhere.read_text() == "draft"
+
+
+@pytest.mark.parametrize("end", ["\n", ""], ids=["whole line", "last line without newline"])
+def test_json_nested_too_deeply_is_corrupt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, end: str
+) -> None:
+    """Some Python versions raise RecursionError for nesting that fits in one line."""
+    path = tmp_path / "effects.jsonl"
+    path.write_text("[" * 1500 + "]" * 1500 + end)
+
+    def too_deep(_raw: bytes) -> object:
+        raise RecursionError("maximum recursion depth exceeded")
+
+    monkeypatch.setattr(ej.json, "loads", too_deep)
+    with pytest.raises(ej.JournalCorrupt):
+        ej.EffectsJournal(path, lock_dir=tmp_path / "l").effects()

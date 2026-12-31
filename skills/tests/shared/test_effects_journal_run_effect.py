@@ -254,3 +254,24 @@ def test_an_attempt_replaced_before_it_executes_is_not_executed(tmp_path: Path) 
     assert executed == []
     assert dict(result) == {"id": 1}
     assert journal._effect_lock_is_free()
+
+
+def test_an_attempt_merged_as_unknown_before_it_executes_is_not_executed(tmp_path: Path) -> None:
+    path = tmp_path / "effects.jsonl"
+
+    def merge_unknown_outcome(line: dict) -> None:
+        if line["event"] != "started":
+            return
+        fields = {k: v for k, v in line.items() if k not in ("event", "policy")}
+        failed = {**fields, "event": "failed", "outcome": "unknown", "error": {"code": "timeout"}}
+        with path.open("ab") as handle:
+            handle.write(ej._encode_entry(failed))
+
+    journal = ej.EffectsJournal(path, lock_dir=tmp_path / "l", on_append=merge_unknown_outcome)
+    executed: list[bool] = []
+    with pytest.raises(ej.EffectQuarantined) as caught:
+        ej.run_effect(
+            journal, SCOPE, "deploy", "staging", {}, execute=lambda: {"ran": executed.append(True)}
+        )
+    assert executed == []
+    assert caught.value.escalation.reason_code == "never_replay_interrupted"

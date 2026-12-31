@@ -40,11 +40,15 @@ _NOT_PARKED = "not_parked: "
 def park_on_quarantine(change_id: str) -> Callable[[Escalation], None]:
     """Return a hook that runs ``runner.py escalate --change-id ID --reason TEXT``.
 
-    The command runs in the current working directory, which is where
-    ``runner.py`` resolves ``openspec/changes/<change_id>/loop-state.json``.
+    The command runs in the directory that is current when the hook is made,
+    which is where ``runner.py`` resolves
+    ``openspec/changes/<change_id>/loop-state.json``. A later ``chdir`` cannot
+    make it park the same change in another worktree.
     Raises ``RuntimeError`` when the command exits non-zero, or exits 0 without
     parking the run because the run is already DONE.
     """
+
+    root = Path.cwd()
 
     def park(escalation: Escalation) -> None:
         proc = subprocess.run(
@@ -57,6 +61,7 @@ def park_on_quarantine(change_id: str) -> Callable[[Escalation], None]:
                 "--reason",
                 escalation.text,
             ],
+            cwd=root,
             capture_output=True,
             text=True,
             timeout=_TIMEOUT_SECONDS,

@@ -420,7 +420,7 @@ def test_status_withholds_the_digest_while_an_effect_runs(
     code, out, _ = _run(["status", "--json", "--change-id", CHANGE_ID], capsys)
     report = json.loads(out)
     assert (code, report["effect_running"]) == (4, True)
-    assert report["quarantined"][0]["history_digest"] is None
+    assert [i["history_digest"] for i in report["quarantined"] + report["unresolved"]] == [None] * 2
     code, out, _ = _run(["status", "--change-id", CHANGE_ID], capsys)
     assert _digest(repo, key) not in out
     assert "still running" in out
