@@ -8,6 +8,7 @@ study in the analyzer repo for what each one cost.
 from __future__ import annotations
 
 import shlex
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -18,6 +19,8 @@ DEPLOY = ROOT / "deploy" / "gx10"
 COMPOSE = DEPLOY / "docker-compose.coordinator.yml"
 UNIT = DEPLOY / "systemd" / "aca-gx10-coordinator.service"
 SECRETS_UNIT = DEPLOY / "systemd" / "aca-gx10-coordinator-secrets.service"
+WATCH_UNIT = DEPLOY / "systemd" / "aca-gx10-coordinator-watch.service"
+WATCH_TIMER = DEPLOY / "systemd" / "aca-gx10-coordinator-watch.timer"
 
 
 @pytest.fixture(scope="module")
@@ -391,3 +394,50 @@ def test_the_seed_tools_container_inherits_the_password() -> None:
     script = SEED.read_text(encoding="utf-8")
     assert "-e PGPASSWORD " in script
     assert "-e PGPASSWORD=" not in script
+
+
+def test_container_retries_are_bounded_but_outlast_a_short_fault(compose: dict) -> None:
+    """Podman retries without backoff. `on-failure:5` was spent in about four
+    seconds and left the database down from 2026-11-16 to 2026-12-26; an
+    unlimited policy loops for as long as the fault lasts. `always` and
+    `unless-stopped` are also started at boot by podman-restart.service."""
+    for name, service in compose["services"].items():
+        policy, _, limit = service["restart"].partition(":")
+        assert policy == "on-failure", name
+        assert int(limit) >= 30, name
+
+
+def test_the_watch_cannot_start_a_stopped_coordinator_or_analyzer() -> None:
+    """A dependency here would run every minute and undo `make stop`."""
+    directives = _directives(WATCH_UNIT)
+    assert not {"Requires", "Wants", "BindsTo", "PartOf"} & directives.keys()
+    assert directives["OnFailure"] == "aca-gx10-maintenance-alert@%n.service"
+
+
+def test_the_watch_outlasts_the_reload_it_waits_for() -> None:
+    """Killed mid-repair, it would report nothing about how the repair ended."""
+    watch = int(_directives(WATCH_UNIT)["TimeoutStartSec"])
+    assert watch > int(_directives(UNIT)["TimeoutStartSec"])
+
+
+def test_the_watch_timer_runs_after_every_boot() -> None:
+    """OnUnitActiveSec alone has nothing to count from until the first run."""
+    directives = _directives(WATCH_TIMER)
+    assert directives["OnActiveSec"] == "60s"
+    assert directives["OnUnitActiveSec"] == "60s"
+    assert directives["WantedBy"] == "timers.target"
+
+
+def test_make_installs_and_starts_the_watch_timer() -> None:
+    """The unit wildcard once matched only *.service; a timer that is never
+    copied or enabled fails silently."""
+    commands = subprocess.run(
+        ["make", "-n", "-C", str(DEPLOY), "start", f"ROOT={ROOT}"],
+        check=True, capture_output=True, text=True,
+    ).stdout.splitlines()
+    installs = next(c for c in commands if c.startswith("install -m 0644"))
+    assert "aca-gx10-coordinator-watch.timer" in installs
+    assert "aca-gx10-coordinator-watch.service" in installs
+    enables = next(c for c in commands if c.startswith("systemctl enable"))
+    assert "aca-gx10-coordinator-watch.timer" in enables
+    assert "systemctl restart aca-gx10-coordinator-watch.timer" in commands

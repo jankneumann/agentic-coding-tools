@@ -1,0 +1,28 @@
+[Unit]
+Description=Check the GX-10 coordinator's containers and database, and repair them
+# Ordering only. Requires= or Wants= on the coordinator would start it every
+# minute and undo a deliberate `make stop`.
+After=aca-gx10-coordinator.service
+# Installed by the analyzer: journal line plus ntfy push, independent of both
+# runtimes. The script decides when an alert is due by exiting non-zero.
+OnFailure=aca-gx10-maintenance-alert@%n.service
+
+[Service]
+Type=oneshot
+Environment=COMPOSE_PROJECT_NAME=aca-gx10-coord
+ExecStart=/opt/agentic-coding-tools/deploy/gx10/coordinator-watch.sh
+# Counters: kept between runs, cleared at boot.
+RuntimeDirectory=aca-gx10-coordinator-watch
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+# State and logs of containers a repair replaced.
+StateDirectory=aca-gx10-coordinator-watch
+StateDirectoryMode=0700
+# Outlasts the coordinator's own 300s start timeout, which bounds the reload.
+TimeoutStartSec=420
+UMask=0077
+PrivateTmp=yes
+NoNewPrivileges=yes
+# full, not strict: podman writes under /var/lib/containers and /run.
+ProtectSystem=full
+ProtectHome=read-only
