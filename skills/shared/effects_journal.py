@@ -1517,8 +1517,8 @@ class EffectsJournal:
         assert resolution.escalation is not None
         key, history = resolution.record.key, resolution.record.history_digest
         current = self._fold().records.get(key)
-        if current is not None and current.parked:
-            return resolution  # by another process
+        if current is not None and (current.state != "quarantined" or current.parked):
+            return resolution  # released, or parked by another process
         seen = len(self._op_warnings)
         try:
             park(resolution.escalation)
@@ -1836,6 +1836,9 @@ def run_effect(
             assert decision.escalation is not None
             # Empty unless this quarantine still has to be recorded or parked.
             recorded = journal.resolve_interrupted(keys=[decision.key], park=park)
+            record = journal.lookup(decision.key)
+            if record is not None and record.state != "quarantined":
+                continue  # released since begin looked at it
             warnings = recorded[0].warnings if recorded else ()
             raise EffectQuarantined(decision.escalation, warnings)
         if decision.action == "in_flight":

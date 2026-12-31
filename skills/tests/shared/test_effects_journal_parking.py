@@ -269,3 +269,43 @@ def test_a_line_merged_in_after_the_acknowledgement_parks_again(tmp_path: Path) 
     ours.resolve_interrupted(park=hook)
     assert hook.reasons == ["never_replay_interrupted", "merge_anomaly"]
     assert _record(ours, key).state == "quarantined"
+
+
+def test_an_effect_released_right_before_the_hook_is_not_parked(tmp_path: Path) -> None:
+    """Escalating the run then would undo what the operator just decided."""
+    journal = _journal(tmp_path)
+    key = _quarantined(journal)
+    park = journal._park
+
+    def release_first(resolution: ej.Resolution, hook: ej.ParkHook) -> ej.Resolution:
+        _release(journal, key)
+        return park(resolution, hook)
+
+    journal._park = release_first  # type: ignore[method-assign]
+    hook = Hook()
+    journal.resolve_interrupted(park=hook)
+    assert hook.reasons == []
+
+
+@pytest.mark.parametrize("verdict", ["happened", "not_performed"])
+def test_a_release_after_begin_saw_the_quarantine_counts(tmp_path: Path, verdict: Any) -> None:
+    journal = _journal(tmp_path)
+    key = _quarantined(journal)
+    resolve = journal.resolve_interrupted
+
+    def release_first(**kwargs: Any) -> list[ej.Resolution]:
+        if _record(journal, key).state == "quarantined":
+            journal.release_quarantine(
+                key, verdict=verdict, decided_by="jan",
+                result={"id": "operator"} if verdict == "happened" else None,
+                history_digest=_record(journal, key).history_digest,
+            )
+        return resolve(**kwargs)
+
+    journal.resolve_interrupted = release_first  # type: ignore[method-assign]
+    hook = Hook()
+    result = ej.run_effect(
+        journal, SCOPE, "deploy", "staging", {}, execute=lambda: {"id": "again"}, park=hook
+    )
+    assert result == {"id": "operator" if verdict == "happened" else "again"}
+    assert hook.reasons == []
