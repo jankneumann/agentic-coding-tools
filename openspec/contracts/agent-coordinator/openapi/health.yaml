@@ -71,12 +71,22 @@ paths:
           description: Required dependencies usable (spec 2021)
           content:
             application/json:
-              schema: {$ref: "#/components/schemas/Readiness"}
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Readiness"
+                  - type: object
+                    properties:
+                      db: {type: string, enum: [connected]}
         "503":
           description: A required dependency is unavailable (spec 2021)
           content:
             application/json:
-              schema: {$ref: "#/components/schemas/Readiness"}
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Readiness"
+                  - type: object
+                    properties:
+                      status: {type: string, enum: [degraded]}
 components:
   schemas:
     Readiness:

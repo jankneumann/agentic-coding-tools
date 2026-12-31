@@ -4,7 +4,7 @@
 
 The `/health` endpoint MUST include a database connectivity check that reports both API and database status in the response body. It SHALL return HTTP 200 whether or not the database is reachable, so that its status code does not fail a liveness check over a database fault. The `/ready` endpoint SHALL run the same check, report it in its `db` field, and return HTTP 503 when the database is unreachable. `/ready` also returns HTTP 503 when agent identities are not usable, so its status code says that a required dependency is unavailable, not which one. A consumer that must know whether the database is reachable SHALL read the `db` field of either endpoint, and SHALL NOT use the status code of `/health`.
 
-The database is unreachable when a connection fails or is not established within 2 seconds. `/health` can therefore take that long to answer, so a liveness check SHALL allow it more than 2 seconds; a shorter client timeout fails the check when the database does not answer.
+The database is unreachable when a connection fails or is not established within 2 seconds. `/health` can therefore take that long to answer, and a client that waits no longer than 2 seconds can time out when the database does not answer.
 
 The check runs only when the backend is Postgres and a DSN is configured. Without one, `db` is `connected` by default and is no evidence of a database.
 

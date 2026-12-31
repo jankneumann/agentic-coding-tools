@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import threading
-import time
 from datetime import UTC, datetime
 from typing import Any
 from unittest.mock import AsyncMock
@@ -187,19 +186,19 @@ def test_only_ready_fails_without_the_database(
 def test_the_database_gets_two_seconds_to_connect(
     postgres_client: TestClient, monkeypatch: pytest.MonkeyPatch, path: str
 ) -> None:
-    waited: list[float] = []
+    """Reads the limit instead of timing it, so a busy machine cannot fail this.
+    The unresponsive case above shows that the limit takes effect."""
+    limits: list[float | None] = []
+    wait_for = asyncio.wait_for
 
-    async def connect(**_kwargs: Any) -> None:
-        started = time.monotonic()
-        try:
-            await asyncio.sleep(10)
-        finally:
-            waited.append(time.monotonic() - started)
+    async def expire_at_once(awaitable: Any, timeout: float | None) -> Any:
+        limits.append(timeout)
+        return await wait_for(awaitable, 0.01)
 
-    monkeypatch.setattr("asyncpg.connect", connect)
+    monkeypatch.setattr(asyncio, "wait_for", expire_at_once)
+    monkeypatch.setattr("asyncpg.connect", _unresponsive)
     assert postgres_client.get(path).json()["db"] == "unreachable"
-    [seconds] = waited
-    assert 1.9 <= seconds < 2.9
+    assert limits == [2.0]
 
 
 @pytest.mark.parametrize("path", ["/health", "/ready"])

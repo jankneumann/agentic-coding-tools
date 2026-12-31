@@ -55,9 +55,10 @@ No test covers either endpoint with an unreachable database.
 
 ## Out of Scope
 
-- The local and GX-10 compose healthchecks give `/health` two seconds, the same as
-  the connect limit. A database that never answers can still time them out and mark
-  the container unhealthy. Raising that timeout is a deployment change.
+- The local and GX-10 compose healthchecks and `probe_http_api` in `http_proxy.py`
+  give `/health` two seconds, the same as the connect limit. A database that never
+  answers can still time them out, so the container is marked unhealthy or the API
+  is taken to be down. Raising those timeouts changes runtime behaviour.
 - The Railway requirements in `agent-coordinator` and `setup-coordinator` are
   obsolete: the coordinator runs on the GX-10 behind a Cloudflare Tunnel. Retiring
   them and specifying the current deployment needs its own change.
