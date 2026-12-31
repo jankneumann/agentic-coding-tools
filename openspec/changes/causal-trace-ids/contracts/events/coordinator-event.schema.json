@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentic-coding-tools/schemas/coordinator-event.schema.json",
+  "title": "CoordinatorEvent NOTIFY payload after causal-trace-ids",
+  "description": "Payload on the coordinator_approval, coordinator_task, coordinator_agent, coordinator_status and coordinator_audit channels. The only change is the added top-level `trace`. It is optional on the wire (a writer that bypasses the coordinator emits none) and always present after EventBusService normalization.",
+  "type": "object",
+  "required": ["event_type", "channel", "entity_id", "agent_id", "urgency", "summary", "timestamp"],
+  "properties": {
+    "event_type": {"type": "string"},
+    "channel": {"type": "string"},
+    "entity_id": {"type": "string"},
+    "agent_id": {"type": "string"},
+    "urgency": {"type": "string", "enum": ["low", "medium", "high"]},
+    "summary": {"type": "string", "maxLength": 200},
+    "timestamp": {"type": "string"},
+    "change_id": {"type": ["string", "null"]},
+    "context": {"type": "object"},
+    "trace": {
+      "oneOf": [
+        {"$ref": "trace-context.schema.json#/$defs/EventTrace"},
+        {"type": "null"}
+      ]
+    }
+  },
+  "examples": [
+    {
+      "event_type": "task.completed",
+      "channel": "coordinator_task",
+      "entity_id": "5d1f6f0e-6f3c-4f57-9d4b-3d0a3a0f7a11",
+      "agent_id": "claude-local",
+      "urgency": "medium",
+      "summary": "Task completed: implement wp-db",
+      "timestamp": "2026-12-10T21:44:00Z",
+      "change_id": "causal-trace-ids",
+      "context": {"from_status": "running", "to_status": "completed"},
+      "trace": {
+        "event_id": "0b0e5a56-6b0f-4b5e-9a57-0c7a4c1d2e3f",
+        "correlation_id": "7a9c2f10-1c5e-4a2b-8f3d-5e6f7a8b9c0d",
+        "causation_id": "c2d3e4f5-a6b7-4c8d-9e0f-1a2b3c4d5e6f",
+        "hop": 3,
+        "on_behalf_of": [
+          {"id": "claude-local", "kind": "agent"},
+          {"id": "jan", "kind": "human"}
+        ]
+      }
+    }
+  ]
+}

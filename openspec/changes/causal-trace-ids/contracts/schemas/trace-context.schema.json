@@ -1,0 +1,85 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentic-coding-tools/schemas/trace-context.schema.json",
+  "title": "Trace context (causal-trace-ids)",
+  "description": "The trace envelope every coordinator record and phase record embeds. The root schema is the action envelope; $defs/EventTrace is the subset carried by events. JSON Schema cannot express 'the last on_behalf_of entry is the human'; validate_chain() in both libraries enforces that positional rule.",
+  "$ref": "#/$defs/ActionTrace",
+  "$defs": {
+    "Uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "Principal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1, "maxLength": 320},
+        "kind": {"type": "string", "enum": ["agent", "human"]}
+      }
+    },
+    "OnBehalfOf": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 16,
+      "items": {"$ref": "#/$defs/Principal"},
+      "description": "Acting agent first, human principal last."
+    },
+    "Origin": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {
+        "kind": {"type": "string", "enum": ["human_request", "external_event", "schedule", "unknown"]},
+        "ref": {"type": "string", "maxLength": 512}
+      }
+    },
+    "ActionTrace": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version", "correlation_id", "action_id", "causation_id",
+        "hop", "on_behalf_of", "attribution_source", "origin"
+      ],
+      "properties": {
+        "schema_version": {"const": 1},
+        "correlation_id": {"$ref": "#/$defs/Uuid"},
+        "action_id": {"$ref": "#/$defs/Uuid"},
+        "causation_id": {"oneOf": [{"$ref": "#/$defs/Uuid"}, {"type": "null"}]},
+        "hop": {"type": "integer", "minimum": 0},
+        "on_behalf_of": {"$ref": "#/$defs/OnBehalfOf"},
+        "attribution_source": {
+          "type": "string",
+          "enum": ["asserted", "key_bound", "process_default", "solo", "sentinel"]
+        },
+        "origin": {"$ref": "#/$defs/Origin"}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"causation_id": {"type": "null"}}},
+          "then": {"properties": {"hop": {"const": 0}}},
+          "else": {"properties": {"hop": {"minimum": 1}}}
+        }
+      ]
+    },
+    "EventTrace": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["event_id", "correlation_id", "causation_id", "hop", "on_behalf_of"],
+      "properties": {
+        "event_id": {"$ref": "#/$defs/Uuid"},
+        "correlation_id": {"$ref": "#/$defs/Uuid"},
+        "causation_id": {
+          "oneOf": [{"$ref": "#/$defs/Uuid"}, {"type": "null"}],
+          "description": "action_id of the action that caused the event. Null only on a bus-normalized event whose cause is unknown."
+        },
+        "hop": {"type": "integer", "minimum": 0},
+        "on_behalf_of": {"$ref": "#/$defs/OnBehalfOf"},
+        "attribution_source": {
+          "type": "string",
+          "enum": ["asserted", "key_bound", "process_default", "solo", "sentinel"]
+        }
+      }
+    }
+  }
+}
