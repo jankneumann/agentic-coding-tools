@@ -365,7 +365,7 @@ the append lock and syncs the file.
   `resolve_interrupted` quarantines with `journal_full` instead of answering `rerun`: an
   effect left `started` could be neither run nor released. A `parked` line closes nothing, so it
   is refused when it would take that room. A `quarantined` line for a merge anomaly states what
-  the fold already says, so it is only written if the release still fits after it; otherwise the
+  the fold already says, so it is only written if its release and the other effects' lines still fit; otherwise the
   caller gets a `quarantine_not_recorded` warning. A union merge can still exceed the limit; that journal refuses all
   appends.
 - `target`: single line without control characters, <= 256 chars. `result`: flat, <= 8 entries, keys

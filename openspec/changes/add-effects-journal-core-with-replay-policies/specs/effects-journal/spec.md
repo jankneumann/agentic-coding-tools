@@ -384,7 +384,8 @@ MUST raise `JournalFull` and append nothing. A `requested` or `started` event SH
 refused with `JournalFull` unless room remains for every line needed to close all open
 effects. An interrupted effect that policy would run again but whose next `started` event
 does not fit SHALL be quarantined with reason code `journal_full`. A `quarantined` event that
-records a merge anomaly SHALL be appended only if room for the operator release remains.
+records a merge anomaly SHALL be appended only if room remains for its operator release and
+for every line needed to close all other open effects.
 
 #### Scenario: Result stores observable identifiers
 

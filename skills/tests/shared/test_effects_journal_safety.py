@@ -697,6 +697,23 @@ def test_an_anomaly_is_recorded_when_its_release_still_fits(tmp_path: Path) -> N
     assert _lines(journal)[-1]["event"] == "quarantined"
 
 
+@pytest.mark.parametrize("free", [2, 3])
+def test_recording_an_anomaly_leaves_the_lines_of_other_effects(tmp_path: Path, free: int) -> None:
+    journal, key = _merge_anomaly(tmp_path)
+    other = journal.begin(SCOPE, "deploy", "production", {}).key
+    _die(journal)
+    # The extra ``parked`` line keeps the filler even: an odd one leaves an open request.
+    journal.resolve_interrupted(keys=[other], park=(lambda _: None) if free == 3 else None)
+    _fill(journal, ej.MAX_JOURNAL_LINES - free - len(_lines(journal)))
+    [resolution] = journal.resolve_interrupted(keys=[key])
+    assert bool(resolution.warnings) == (free == 2), "recorded only if both releases still fit"
+    for quarantined in (key, other):
+        journal.release_quarantine(
+            quarantined, verdict="happened", decided_by="jan",
+            history_digest=_digest(journal, quarantined),
+        )
+
+
 # ------------------------------------------------------------ the caller sees why the effect failed
 
 

@@ -1009,13 +1009,15 @@ def _lines_needed(fold: _Fold, entry: Mapping[str, Any]) -> int:
     An opening line pays for that room and a closing line uses it up, so an
     effect that was allowed to start can always have its outcome recorded. A
     ``parked`` line closes nothing and may not take that room either. Recording
-    a merge anomaly changes nothing in the fold, so it must leave a line for the
-    operator release.
+    a merge anomaly changes nothing in the fold, so it must leave that room and a
+    line for its own release.
     """
     event = entry["event"]
     if event == "quarantined":
         rec = fold.records.get(entry["key"])
-        return 2 if rec is not None and rec.anomaly_unrecorded else 1
+        if rec is None or not rec.anomaly_unrecorded:
+            return 1
+        return sum(_closing_lines(r) for r in fold.records.values())
     if event == "parked":
         return 1 + sum(_closing_lines(r) for r in fold.records.values())
     if event not in ("requested", "started"):
