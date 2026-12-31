@@ -271,10 +271,17 @@ A quarantined effect SHALL carry a named escalation `effect_quarantined` that st
 effect kind, the target, the first 12 characters of the key and a reason code. The
 `quarantined` event SHALL be durable before any park hook is called. While an effect is
 quarantined, `begin` for that key SHALL return `blocked` and `blocking_escalations` SHALL
-list it. When a park hook is supplied, the system SHALL call it once per newly quarantined
-effect; a hook failure MUST NOT remove or alter the `quarantined` event. An effect that a
-merge anomaly quarantined SHALL get one durable `quarantined` event, and one call of the park
-hook, the first time `resolve_interrupted` or `run_effect` handles it. The autopilot park
+list it. When `resolve_interrupted` or `run_effect` is called with a park hook and handles a
+quarantined effect, it SHALL call the hook unless a `parked` event already acknowledges that
+quarantine, also when an earlier call without a hook, or a process that died, quarantined the
+effect. After the hook returned, the system SHALL append a `parked` event with the
+`history_digest` of the quarantined effect. A hook failure MUST NOT remove or alter the
+`quarantined` event, SHALL be reported as a warning and MUST NOT be acknowledged, so the next
+call tries again. A park hook SHALL tolerate being called again for one quarantine: that happens
+when a process dies between the hook and its `parked` event, when two processes handle the
+effect at once, or when the journal has no room for the event. An effect that a merge anomaly
+quarantined SHALL get one durable `quarantined` event the first time `resolve_interrupted` or
+`run_effect` handles it, and is then parked like any other. The autopilot park
 hook SHALL park the run through the existing `runner.py escalate` path with the escalation
 text as the reason and MUST NOT write `loop-state.json` by any other path. A quarantine
 SHALL be left only through `release_quarantine` with a verdict of `happened` or
@@ -303,12 +310,24 @@ the release SHALL be refused and nothing appended.
 - **WHEN** the park hook raises
 - **THEN** the `quarantined` event remains in the journal
 - **AND** the caller receives `EffectQuarantined` with the hook failure reported as a warning
+- **AND** each later `run_effect` with a park hook calls it again until it succeeds, and not after that
+
+#### Scenario: Process dies before the park hook ran
+
+- **WHEN** a process is killed after the `quarantined` event is durable and before it called the park hook
+- **THEN** the next `run_effect` or `resolve_interrupted` with a park hook calls it for that effect
+- **AND** a `parked` event is appended
+
+#### Scenario: Effect quarantined without a hook is parked later
+
+- **WHEN** an effect was quarantined by a call without a park hook and `resolve_interrupted` is then called with one
+- **THEN** the hook is called once for that effect and the effect is among the returned resolutions
 
 #### Scenario: Merge anomaly is recorded and parked once
 
 - **WHEN** `run_effect` is called twice with a park hook for a key that a merge anomaly quarantined
 - **THEN** exactly one `quarantined` event with reason code `merge_anomaly` is appended
-- **AND** the park hook is called exactly once
+- **AND** the park hook is called exactly once, and one `parked` event is appended
 - **AND** both calls raise `EffectQuarantined`
 
 #### Scenario: Finished run cannot be parked
@@ -399,6 +418,7 @@ does not fit SHALL be quarantined with reason code `journal_full`.
 
 - **WHEN** `begin` returned `execute` for the last effect that the line limit allowed
 - **THEN** its outcome, a later quarantine and the operator release can all still be appended
+- **AND** a `parked` event that would take one of those lines is not appended, which is reported as a `park_not_recorded` warning
 - **AND** `begin` for a further new effect raises `JournalFull` before that effect runs
 
 ### Requirement: Coordinator Independence
@@ -453,11 +473,18 @@ for a key SHALL resolve that key to `quarantined` with reason code `merge_anomal
 SHALL count as illegal unless the key is already `completed`. A `failed` event with outcome
 `not_performed` that is not an operator release SHALL count as illegal after a `failed` event
 with outcome `unknown` for the same attempt. An operator release SHALL record in
-`history_digest` the SHA-256 of the key's distinct earlier lines, sorted and joined by
-newlines, and SHALL count as illegal when the key's lines before it in the journal give a
+`history_digest` the SHA-256 of the key's distinct earlier lines except `parked` ones, sorted
+and joined by newlines, and SHALL count as illegal when the key's lines before it in the journal give a
 different digest, unless the key is already `completed`. A quarantine that an illegal
-operator release causes SHALL be recorded and parked like a new one. The writer MUST NOT append a line identical to
-one already in the journal.
+operator release causes SHALL be recorded and parked like a new one. A `parked` event SHALL count
+only for the quarantine whose `history_digest` it carries. Any other `parked` event SHALL be
+ignored without a warning, unless the key has no earlier line, which is a merge anomaly. The
+writer MUST NOT append a line identical to one already in the journal.
+
+#### Scenario: Late park acknowledgement is ignored
+
+- **WHEN** a merge places a `parked` event after the operator release of the quarantine it acknowledges
+- **THEN** the effect's state and history digest are unchanged and no warning is reported
 
 #### Scenario: Torn tail is skipped
 

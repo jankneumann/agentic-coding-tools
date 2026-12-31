@@ -48,8 +48,10 @@ nothing is rewritten in place.
 
 The `started` line is fsynced before the effect runs, and `completed` or `failed` after it.
 Only the journal instance that began the effect, and so holds its lock, may record that
-outcome. Each `completed`, `failed` or `quarantined` line names the attempt it closes, so a
-line merged in from an older attempt never decides a newer one.
+outcome with `complete` or `fail`. When no process holds the lock any more,
+`resolve_interrupted` may record a verified completion or a quarantine instead. Each `completed`, `failed` or `quarantined` line names the attempt it closes, so a
+line merged in from an older attempt never decides a newer one. A `parked` line changes no
+state: it records that the park hook ran for the current quarantine.
 
 ## API
 
@@ -166,18 +168,29 @@ Creating a ticket through an API that accepts duplicates, for example, is `never
   duplicate lines are ignored, `completed` stays `completed` (later conflicting events give a
   `merge_anomaly` warning), and any other illegal sequence quarantines the effect with reason
   `merge_anomaly`. The next `run_effect` or `resolve_interrupted` records that quarantine in
-  the journal and calls the park hook once.
+  the journal and calls the park hook.
 - An operator release covers only the lines it was decided on (`history_digest`). If a line
   for that effect arrives after you read the status, the release is refused. If a merge
   puts another branch's line for that effect before the release, the effect is quarantined
   again as `merge_anomaly` and needs a new verdict that takes both branches into account.
+- **A lost line can cause a second execution.** The journal protects only what is in the file.
+  If you discard a finished effect's `completed` line, or commit it on one branch and then switch
+  the worktree to a branch without it, the effect has no history there and runs again. Switching
+  with uncommitted journal lines keeps them, or git refuses the switch. Finish a change on the
+  branch that holds its journal. A guarantee across branches would need a store outside the
+  tracked tree.
 
 ## When an effect is quarantined
 
 A quarantine means the journal cannot tell whether the effect happened. Order of events:
-the `quarantined` line is fsynced, then the optional `park` hook is called, then
-`EffectQuarantined` is raised. While the quarantine stands, `begin` returns `blocked` for that
-effect.
+the `quarantined` line is fsynced, then the optional `park` hook is called, then a `parked` line
+records that it succeeded, then `EffectQuarantined` is raised. While the quarantine stands,
+`begin` returns `blocked` for that effect.
+
+Until there is a `parked` line, every later `run_effect` or `resolve_interrupted` with a hook
+calls it again, so a failed hook or a crash in between is not lost. A hook must tolerate being
+called twice for one quarantine: a process can die after the hook and before the `parked` line.
+A `park_not_recorded` warning means that the journal had no spare line for it.
 
 The escalation text names the effect:
 `effect_quarantined: <kind> on <target> (key <12-character prefix>): <reason_code>`.
@@ -189,7 +202,8 @@ again.
 In autopilot, `skills/autopilot/scripts/effects_park.py` provides
 `park_on_quarantine(change_id)`. Its hook runs `runner.py escalate` with the escalation text
 as the reason, so the run parks in ESCALATE through the same path as any other host
-escalation. A run that is already DONE cannot be parked; the hook then reports
+escalation. A repeat leaves the run parked with its first reason and adds one phase-history
+entry. A run that is already DONE cannot be parked; the hook then reports
 `park_hook_failed` as a warning on `EffectQuarantined`. Standalone skills pass no hook and
 stop on `EffectQuarantined`.
 

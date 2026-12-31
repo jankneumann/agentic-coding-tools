@@ -25,7 +25,7 @@
       "description": "Idempotency key: sha256 over the canonical JSON of [1, change_id, phase, transition_sequence, effect_kind, target, operation_digest]."
     },
     "event": {
-      "enum": ["requested", "started", "completed", "failed", "cancelled", "quarantined"]
+      "enum": ["requested", "started", "completed", "failed", "cancelled", "quarantined", "parked"]
     },
     "change_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,127}$"},
     "phase": {
@@ -75,7 +75,7 @@
     "history_digest": {
       "type": "string",
       "pattern": "^sha256:[0-9a-f]{64}$",
-      "description": "On an operator release: sha256 over the effect's distinct earlier lines, sorted and joined by newlines. The release counts only while exactly these lines precede it."
+      "description": "On an operator release or a parked line: sha256 over the effect's distinct earlier lines except parked ones, sorted and joined by newlines. The line counts only while exactly these lines precede it."
     }
   },
   "allOf": [
@@ -146,12 +146,26 @@
       }
     },
     {
+      "if": {"properties": {"event": {"const": "parked"}}, "required": ["event"]},
+      "then": {
+        "required": ["history_digest"],
+        "properties": {
+          "policy": false, "attempt": false, "result": false, "resolution": false,
+          "outcome": false, "error": false, "reason_code": false
+        }
+      }
+    },
+    {
       "if": {
         "properties": {"resolution": {"const": "operator"}},
         "required": ["resolution"]
       },
       "then": {"required": ["decided_by", "history_digest"]},
-      "else": {"properties": {"decided_by": false, "history_digest": false}}
+      "else": {
+        "properties": {"decided_by": false},
+        "if": {"properties": {"event": {"const": "parked"}}, "required": ["event"]},
+        "else": {"properties": {"history_digest": false}}
+      }
     },
     {
       "if": {"properties": {"event": {"const": "failed"}}, "required": ["event"]},

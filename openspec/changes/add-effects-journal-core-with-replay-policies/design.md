@@ -51,7 +51,7 @@
 ### D1: One append-only JSONL event log per change, state derived by fold
 
 `openspec/changes/<change-id>/effects.jsonl` holds one JSON object per line. Each line is an
-event (`requested`, `started`, `completed`, `failed`, `cancelled`, `quarantined`). The state
+event (`requested`, `started`, `completed`, `failed`, `cancelled`, `quarantined`, `parked`). The state
 of a key is computed by folding its events in file order; nothing is updated in place.
 
 Derived states and legal transitions:
@@ -70,6 +70,9 @@ Derived states and legal transitions:
 `completed`, `failed` and `quarantined` lines carry the `attempt` they close, and are legal
 only when it equals the key's current attempt (D8). It is 0 only when a merge anomaly left a
 key with no `started` line, on the `quarantined` line and its operator release.
+
+A `parked` line changes no state. It records that the park hook ran for the current
+quarantine (D9).
 
 Every line carries the full identity tuple and the key. The fold recomputes the key from the
 identity fields and raises `JournalCorrupt` on mismatch, which detects hand edits.
@@ -184,8 +187,8 @@ state). `DEFAULT_REGISTRY` holds the seed catalog:
 
 ### D6: `resolve_interrupted` decides, `run_effect` acts
 
-`resolve_interrupted(probes=..., keys=None, scope=None)` appends only `completed`
-(verified) or `quarantined` events and returns `Resolution` objects with an action of
+`resolve_interrupted(probes=..., keys=None, scope=None, park=None)` appends only `completed`
+(verified), `quarantined` or `parked` (D9) events and returns `Resolution` objects with an action of
 `rerun`, `completed`, `quarantined` or `in_flight`. An effect that is no longer interrupted when
 its turn comes has none. It never calls an execute callable.
 
@@ -247,6 +250,8 @@ quarantine can be a recorded `merge_anomaly` while a third branch's line is new.
 stores `history_digest`, the hash of the key's lines it was decided on, and is legal only
 where exactly those lines precede it. Sorting makes the digest independent of the order a
 merge leaves. A refused verdict reopens the quarantine as unrecorded, so it parks once more.
+The digest leaves out `parked` lines: they say nothing about the effect, and including them would
+invalidate the digest an operator has just read from `status`.
 
 The same digest protects the time before the write. `EffectRecord` carries it, and a decision
 made on a record is accepted only while the journal still holds that history, checked under
@@ -262,17 +267,40 @@ Because identical lines are dropped, the writer never appends one: when a line w
 an earlier one (`request`, `cancel`, `request` within one clock tick), its `at` moves forward
 by a microsecond.
 
+**Accepted limit: a checkout can take a line away.** The journal is a tracked file and lives in
+the worktree. When a finished effect's `completed` line is discarded, or committed on one branch
+before the worktree switches to a branch without it, the journal has no trace of the effect there
+and `run_effect` runs it again. An ordinary switch with uncommitted lines keeps them, or git
+refuses it. Only a store outside the tracked tree, shared by all worktrees and clones, could
+prevent this. That is the cross-worktree uniqueness this change leaves out (see D4), and
+the probe and target rule for `verify_then_skip` cover the kinds that have an external record.
+
 `ri-03` declares the file's fork policy; this change only makes it mergeable.
 
 ### D9: Quarantine is recorded in the journal first; parking uses the existing escalate path
 
 Order on quarantine: (1) append `quarantined` and `fsync`; (2) call the optional `park`
-hook with the `Escalation`; (3) raise `EffectQuarantined`. A hook failure is a warning and
-never undoes step 1.
+hook with the `Escalation`; (3) append `parked` and `fsync`; (4) raise `EffectQuarantined`. A
+hook failure is a warning, never undoes step 1 and skips step 3.
+
+The `parked` line is what makes parking survive a crash. A process that dies after step 1 leaves
+a quarantine that nobody was told about, and `begin` only answers `blocked` from then on. So every
+later `resolve_interrupted` or `run_effect` with a hook calls it for a quarantine that no
+`parked` line acknowledges, whoever recorded the quarantine. `parked` carries the
+`history_digest` of the quarantine, so an acknowledgement that a merge leaves behind never
+silences a different one. It takes a line only when every closing line still has its room
+(D10); without room it is a `park_not_recorded` warning and the hook is called again next time.
+
+The hook is therefore called at least once, not exactly once: a crash between steps 2 and 3, or
+two processes at once, repeat it. A repeated `runner.py escalate` keeps the run parked with
+its first reason and adds one more phase-history entry. No lock is held while the hook runs.
+*Rejected:* calling the hook on every blocked call, which adds a phase-history entry each time
+and would park a run again after a human resumed it; writing an intent line before
+`quarantined`, which needs the same acknowledgement and one more line.
 
 A merge anomaly is first seen by the fold, which writes nothing. The next
 `resolve_interrupted` or `run_effect` appends one `quarantined` line for it and then follows
-the same order, so it also parks exactly once.
+the same order.
 
 `Escalation` has `name = "effect_quarantined"`, `effect_kind`, `target`, `key`,
 `policy`, `reason_code` and a rendered `text`:
@@ -308,7 +336,8 @@ required, and so is `history_digest`, which names the history the human looked a
   release). Closing lines use that room, so an effect that was allowed to run can always have
   its outcome recorded. Another attempt needs that room again. When it is missing,
   `resolve_interrupted` quarantines with `journal_full` instead of answering `rerun`: an
-  effect left `started` could be neither run nor released. A union merge can still exceed the limit; that journal refuses all
+  effect left `started` could be neither run nor released. A `parked` line closes nothing, so it
+  is refused when it would take that room. A union merge can still exceed the limit; that journal refuses all
   appends.
 - `target`: single line, <= 256 chars. `result`: flat, <= 8 entries, keys
   `^[a-z][a-z0-9_]{0,31}$`, values single-line str <= 512, int, bool or null.

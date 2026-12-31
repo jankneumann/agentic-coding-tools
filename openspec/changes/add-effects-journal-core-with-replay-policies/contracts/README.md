@@ -25,10 +25,12 @@ module validates with the standard library and nothing reads the schema at runti
 - `attempt` on a `started` line is one more than the number of earlier `started` lines for the key.
 - `attempt` on a `completed`, `failed` or `quarantined` line equals that number; the schema
   requires the field but cannot compare it.
+- `history_digest` on a `parked` line is the one of the quarantine it acknowledges; a line that
+  names another history is ignored (design D8, D9).
 
 ### Closed value sets
 
-- `event`: `requested`, `started`, `completed`, `failed`, `cancelled`, `quarantined`.
+- `event`: `requested`, `started`, `completed`, `failed`, `cancelled`, `quarantined`, `parked`.
 - `policy`: `replayable` < `verify_then_skip` < `never_replay`.
 - Quarantine `reason_code`: `never_replay_interrupted`, `probe_unknown`, `probe_missing`,
   `replay_budget_exhausted`, `unknown_kind`, `merge_anomaly`, `journal_full`.

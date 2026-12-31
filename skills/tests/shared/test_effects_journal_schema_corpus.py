@@ -19,7 +19,7 @@ from openspec_paths import repo_root_from
 ROOT = repo_root_from(__file__, 3)
 SCHEMA = ROOT / "openspec" / "schemas" / "effects-journal-entry.schema.json"
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "effects_journal"
-EVENTS = ("requested", "started", "completed", "failed", "cancelled", "quarantined")
+EVENTS = ("requested", "started", "completed", "failed", "cancelled", "quarantined", "parked")
 
 
 def _corpus(kind: str) -> list[Path]:

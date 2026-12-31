@@ -204,12 +204,13 @@ def test_quarantined_effect_raises_on_every_later_call(journal: ej.EffectsJourna
     with pytest.raises(ej.EffectQuarantined):
         ej.run_effect(journal, SCOPE, "deploy", "t", PAYLOAD, execute=Executor())
     parked: list[ej.Escalation] = []
-    with pytest.raises(ej.EffectQuarantined) as excinfo:
-        ej.run_effect(
-            journal, SCOPE, "deploy", "t", PAYLOAD, execute=Executor(), park=parked.append
-        )
-    assert excinfo.value.escalation.reason_code == "never_replay_interrupted"
-    assert parked == [], "the park hook runs only for a newly quarantined effect"
+    for _ in range(2):
+        with pytest.raises(ej.EffectQuarantined) as excinfo:
+            ej.run_effect(
+                journal, SCOPE, "deploy", "t", PAYLOAD, execute=Executor(), park=parked.append
+            )
+        assert excinfo.value.escalation.reason_code == "never_replay_interrupted"
+    assert len(parked) == 1, "the first caller had no hook; the first one with a hook parks"
 
 
 def test_park_hook_receives_the_escalation_once(journal: ej.EffectsJournal) -> None:

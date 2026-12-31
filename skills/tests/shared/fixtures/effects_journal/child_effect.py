@@ -6,6 +6,10 @@ Runs one effect through ``run_effect`` and SIGKILLs itself at a chosen point:
   happened yet.
 - ``after_side_effect``: the side effect happened (one line appended to the
   counter file, fsynced), ``completed`` was never written.
+- ``before_park``: the ``quarantined`` line is durable, the park hook has not
+  been called yet. The effect must already be interrupted.
+- ``after_park``: the park hook did its work (one line appended to the counter
+  file, fsynced), its acknowledgement was never written.
 
 Usage: child_effect.py <shared-dir> <journal> <lock-dir> <kind> <kill-point> <counter>
 """
@@ -25,20 +29,31 @@ def main() -> None:
     sys.path.insert(0, shared)
     import effects_journal as ej
 
-    journal = ej.EffectsJournal(journal_path, lock_dir=lock_dir)
+    def on_append(entry: dict) -> None:
+        if kill_point == "before_park" and entry["event"] == "quarantined":
+            os.kill(os.getpid(), signal.SIGKILL)
+
+    def count(word: str) -> None:
+        with open(counter, "a", encoding="utf-8") as handle:
+            handle.write(f"{word}\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+
+    journal = ej.EffectsJournal(journal_path, lock_dir=lock_dir, on_append=on_append)
     scope = ej.EffectScope("demo-change", "SUBMIT_PR", 7)
 
     def execute() -> dict:
         if kill_point == "after_started":
             os.kill(os.getpid(), signal.SIGKILL)
-        with open(counter, "a", encoding="utf-8") as handle:
-            handle.write("child\n")
-            handle.flush()
-            os.fsync(handle.fileno())
+        count("child")
         os.kill(os.getpid(), signal.SIGKILL)
         return {}
 
-    ej.run_effect(journal, scope, kind, TARGET, PAYLOAD, execute=execute)
+    def park(_escalation: ej.Escalation) -> None:
+        count("child")
+        os.kill(os.getpid(), signal.SIGKILL)
+
+    ej.run_effect(journal, scope, kind, TARGET, PAYLOAD, execute=execute, park=park)
     raise SystemExit("unreachable: the child must have been killed")
 
 

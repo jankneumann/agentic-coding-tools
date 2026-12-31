@@ -111,7 +111,15 @@ _AT_RE = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?(Z|[+-]\d{2
 # URL userinfo (scheme://user[:password]@host) never reaches a tracked file.
 _USERINFO_RE = re.compile(r"://[^/\s@]*@")
 
-_EVENTS = ("requested", "started", "completed", "failed", "cancelled", "quarantined")
+_EVENTS = (
+    "requested",
+    "started",
+    "completed",
+    "failed",
+    "cancelled",
+    "quarantined",
+    "parked",
+)
 _POLICY_NAMES = ("replayable", "verify_then_skip", "never_replay")
 _QUARANTINE_REASONS = (
     "never_replay_interrupted",
@@ -168,6 +176,7 @@ _EVENT_FIELDS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
         frozenset({"attempt", "reason_code", "policy"}),
         frozenset({"attempt", "reason_code", "policy"}),
     ),
+    "parked": (frozenset({"history_digest"}), frozenset({"history_digest"})),
 }
 
 
@@ -553,9 +562,9 @@ def _validate_entry(entry: Any) -> None:
     for name in ("decided_by", "history_digest"):
         if operator and name not in entry:
             raise EntryInvalid(f"an operator resolution requires {name}")
-        if not operator and name in entry:
+        if not operator and name in entry and event != "parked":
             raise EntryInvalid(f"{name} is allowed only with resolution operator")
-    if operator:
+    if "history_digest" in entry:
         _check_pattern(entry, "history_digest", _DIGEST_RE)
     if "decided_by" in entry:
         decided_by = entry["decided_by"]
@@ -722,6 +731,7 @@ class ProbeResult:
 
 
 Probe = Callable[[EffectRecord], ProbeResult]
+# Called until a ``parked`` line records its success; must tolerate a repeat (D9).
 ParkHook = Callable[[Escalation], None]
 # Called with a copy of each line after it is durable; never alters the journal (D12).
 AppendObserver = Callable[[Mapping[str, Any]], None]
@@ -739,7 +749,10 @@ class _Rec:
     # False while a quarantine exists only in the fold (a merge anomaly with no
     # ``quarantined`` line of its own yet).
     quarantine_recorded: bool = False
-    # This key's distinct lines so far, without their newline.
+    # Whether a ``parked`` line acknowledges the current quarantine.
+    parked: bool = False
+    # This key's distinct lines so far, without their newline. ``parked`` lines
+    # are left out: they change nothing an operator decides on.
     lines: set[bytes] = field(default_factory=set)
 
     def history_digest(self) -> str:
@@ -749,6 +762,10 @@ class _Rec:
     @property
     def anomaly_unrecorded(self) -> bool:
         return self.state == "quarantined" and not self.quarantine_recorded
+
+    @property
+    def awaits_park(self) -> bool:
+        return self.state == "quarantined" and self.quarantine_recorded and not self.parked
 
     def freeze(self) -> EffectRecord:
         ident = self.identity
@@ -790,6 +807,8 @@ def _next_state(rec: _Rec, entry: Mapping[str, Any]) -> str | None:
     """
     event = entry["event"]
     state = rec.state
+    if event == "parked":
+        return None  # moves no effect; ``_advance`` handles it
     if event == "requested":
         return "requested" if state in (None, "cancelled") else None
     if event == "cancelled":
@@ -819,6 +838,7 @@ def _next_state(rec: _Rec, entry: Mapping[str, Any]) -> str | None:
 def _apply(rec: _Rec, entry: Mapping[str, Any], new_state: str) -> None:
     event = entry["event"]
     rec.state = new_state
+    rec.parked = False
     if "policy" in entry:
         rec.policy = ReplayPolicy.from_wire(entry["policy"])
     if event == "started":
@@ -837,7 +857,15 @@ def _apply(rec: _Rec, entry: Mapping[str, Any], new_state: str) -> None:
 
 
 def _advance(rec: _Rec, entry: Mapping[str, Any], raw: bytes) -> bool:
-    """Make ``raw`` the key's next line; False when it is illegal, which quarantines (D8)."""
+    """Make ``raw`` the key's next line; False when it is illegal, which quarantines (D8).
+
+    A ``parked`` line counts only for the quarantine it names. Any other one is
+    stale after a merge and ignored, unless the lines before it are missing.
+    """
+    if entry["event"] == "parked" and rec.state is not None:
+        if rec.awaits_park and entry["history_digest"] == rec.history_digest():
+            rec.parked = True
+        return True
     new_state = _next_state(rec, entry)
     rec.lines.add(raw)
     if new_state is not None:
@@ -847,6 +875,7 @@ def _advance(rec: _Rec, entry: Mapping[str, Any], raw: bytes) -> bool:
         # A refused verdict reopens the quarantine, so it is recorded
         # and parked again.
         rec.quarantine_recorded = False
+        rec.parked = False
     rec.state = "quarantined"
     rec.reason_code = "merge_anomaly"
     return False
@@ -912,10 +941,11 @@ def _fold_bytes(data: bytes) -> _Fold:
         if rec is None:
             rec = fold.records[key] = _Rec(identity={name: entry[name] for name in _KEY_FIELDS})
         if rec.state == "completed":
-            fold.warnings.append(
-                f"merge_anomaly: line {number}: {entry['event']} after completed for "
-                f"{key[:12]}; completed is kept"
-            )
+            if entry["event"] != "parked":
+                fold.warnings.append(
+                    f"merge_anomaly: line {number}: {entry['event']} after completed for "
+                    f"{key[:12]}; completed is kept"
+                )
             continue
         before = f"{rec.state or 'nothing'} (attempt {rec.attempts})"
         if not _advance(rec, entry, raw):
@@ -959,10 +989,13 @@ def _closing_lines(rec: _Rec) -> int:
 def _lines_needed(fold: _Fold, entry: Mapping[str, Any]) -> int:
     """Free lines ``entry`` requires: itself, plus room to close every open effect.
 
-    Only an opening line pays for that room. A closing line uses it up, so an
-    effect that was allowed to start can always have its outcome recorded.
+    An opening line pays for that room and a closing line uses it up, so an
+    effect that was allowed to start can always have its outcome recorded. A
+    ``parked`` line closes nothing and may not take that room either.
     """
     event = entry["event"]
+    if event == "parked":
+        return 1 + sum(_closing_lines(r) for r in fold.records.values())
     if event not in ("requested", "started"):
         return 1
     return _opening_lines_needed(fold, event, entry["key"])
@@ -1392,34 +1425,40 @@ class EffectsJournal:
         """Resolve every ``started``/``indeterminate`` effect by policy (design D5, D6, D9).
 
         Never executes an effect. Appends only ``completed`` (a probe answered
-        ``present``) or ``quarantined``. Considers every unresolved effect in
+        ``present``), ``quarantined`` or ``parked``. Considers every unresolved effect in
         the journal unless ``keys`` or ``scope`` filter explicitly; an
         escalation moves the loop to a new transition, so the interrupted
         effect usually belongs to an older scope. ``probes`` are keyed by
         effect kind. A merge anomaly that has no ``quarantined`` line yet is
-        given one here. ``park`` is called once per newly quarantined effect,
-        after the ``quarantined`` line is durable; its failure is a warning.
-        An effect that another checkout closed or removed meanwhile is left out.
+        given one here. ``park`` is called for each effect whose quarantine no
+        ``parked`` line acknowledges yet, also one quarantined by an earlier call,
+        after the ``quarantined`` line is durable. Its success is recorded as
+        ``parked``; its failure is a warning, and the next call tries again. A
+        process that dies in between, or two at once, can call it twice for one
+        quarantine, so a hook must tolerate a repeat. An effect that another
+        checkout closed or removed meanwhile is left out.
         """
         wanted = set(keys) if keys is not None else None
         resolutions: list[Resolution] = []
         for rec in self._fold().records.values():
-            if rec.state not in _UNRESOLVED and not rec.anomaly_unrecorded:
+            to_park = park is not None and rec.awaits_park
+            if rec.state not in _UNRESOLVED and not rec.anomaly_unrecorded and not to_park:
                 continue
             if wanted is not None and rec.identity["key"] not in wanted:
                 continue
             if scope is not None and rec.freeze().scope != scope:
                 continue
             key = rec.identity["key"]
-            newly_quarantined = True
-            if rec.anomaly_unrecorded:
+            if to_park:
+                resolution = self._awaiting_park(key)
+            elif rec.anomaly_unrecorded:
                 resolution = self._record_anomaly(key)
             else:
-                resolution, newly_quarantined = self._resolve_one(key, probes or {})
+                resolution = self._resolve_one(key, probes or {})
             if resolution is None:
                 continue
-            if newly_quarantined:
-                resolution = self._parked(resolution, park)
+            if park is not None and resolution.action == "quarantined":
+                resolution = self._park(resolution, park)
             resolutions.append(resolution)
         return resolutions
 
@@ -1457,25 +1496,47 @@ class EffectsJournal:
         escalation = _escalation(identity, record.policy, record.reason_code or "")
         return Resolution("quarantined", record, escalation, tuple(self._op_warnings[seen:]))
 
-    @staticmethod
-    def _parked(resolution: Resolution, park: ParkHook | None) -> Resolution:
-        """Park for a ``quarantined`` line that is durable, with no lock held (D9)."""
-        if park is None:
-            return resolution
+    def _awaiting_park(self, key: str) -> Resolution | None:
+        """The effect's quarantine, unless it was released or parked meanwhile."""
+        rec = self._fold().records.get(key)
+        if rec is None or not rec.awaits_park:
+            return None
+        return self._quarantined(rec.identity, rec.freeze(), len(self._op_warnings))
+
+    def _park(self, resolution: Resolution, park: ParkHook) -> Resolution:
+        """Park for a durable ``quarantined`` line and acknowledge it, no lock held (D9).
+
+        A checkout can have removed the line since. A human is still told, but
+        there is then nothing to acknowledge.
+        """
         assert resolution.escalation is not None
+        key, history = resolution.record.key, resolution.record.history_digest
+        current = self._fold().records.get(key)
+        if current is not None and current.parked:
+            return resolution  # by another process
+        seen = len(self._op_warnings)
         try:
             park(resolution.escalation)
         except Exception as exc:  # a hook failure never undoes the quarantine
             warning = f"park_hook_failed: {type(exc).__name__}: {exc}"
             return replace(resolution, warnings=(*resolution.warnings, warning))
-        return resolution
 
-    def _resolve_one(
-        self, key: str, probes: Mapping[str, Probe]
-    ) -> tuple[Resolution | None, bool]:
-        """Resolve one effect on one history, and whether that newly quarantined it.
+        def decide(fold: _Fold) -> Mapping[str, Any] | None:
+            rec = fold.records.get(key)
+            if rec is None or not rec.awaits_park or rec.history_digest() != history:
+                return None
+            return self._entry("parked", rec.identity, history_digest=history)
 
-        The resolution is None when the effect is not interrupted any more.
+        try:
+            self._write(decide)
+        except JournalFull as exc:
+            self._op_warnings.append(f"park_not_recorded: {exc}")
+        return replace(
+            resolution, warnings=(*resolution.warnings, *self._op_warnings[seen:])
+        )
+
+    def _resolve_one(self, key: str, probes: Mapping[str, Probe]) -> Resolution | None:
+        """Resolve one effect on one history; None when it is not interrupted any more.
 
         A checkout can replace the effect's lines while a probe runs. What was
         decided is then about another attempt, so nothing is appended and the
@@ -1486,29 +1547,28 @@ class EffectsJournal:
             for _ in range(3 if fd is not None else 0):
                 rec = self._fold().records.get(key)
                 if rec is None or rec.state in _STARTABLE:
-                    return None, False
+                    return None
                 if rec.state == "completed":
-                    return Resolution("completed", rec.freeze(), None, ()), False
+                    return Resolution("completed", rec.freeze(), None, ())
                 if rec.anomaly_unrecorded:
                     recorded = self._record_anomaly(key)
                     if recorded is not None:
-                        return recorded, True
+                        return recorded
                     continue
                 if rec.state == "quarantined":
                     escalation = _escalation(rec.identity, rec.policy, rec.reason_code or "")
-                    return Resolution("quarantined", rec.freeze(), escalation, ()), False
+                    return Resolution("quarantined", rec.freeze(), escalation, ())
                 try:
-                    resolution = self._resolve_on(rec, probes)
+                    return self._resolve_on(rec, probes)
                 except _StateChanged:
                     continue
-                return resolution, resolution.action == "quarantined"
         finally:
             if fd is not None:
                 os.close(fd)
         rec = self._fold().records.get(key)
         if rec is None:
-            return None, False
-        return Resolution("in_flight", rec.freeze(), None, ()), False
+            return None
+        return Resolution("in_flight", rec.freeze(), None, ())
 
     def _resolve_on(self, rec: _Rec, probes: Mapping[str, Probe]) -> Resolution:
         """Decide on ``rec`` and append only while the journal still holds it."""
@@ -1757,7 +1817,8 @@ def run_effect(
     with outcome ``unknown`` (code from the exception type, never its message)
     unless it is ``EffectNotPerformed``, recorded as ``not_performed``; the
     exception propagates either way. Raises ``EffectQuarantined`` (after the
-    ``quarantined`` line is durable and ``park`` ran) or ``EffectInFlight``.
+    ``quarantined`` line is durable and ``park`` was tried, unless an earlier
+    call already parked it) or ``EffectInFlight``.
     """
     for _ in range(3):
         decision = journal.begin(scope, effect_kind, target, payload)
@@ -1765,7 +1826,7 @@ def run_effect(
             return decision.result or MappingProxyType({})
         if decision.action == "blocked":
             assert decision.escalation is not None
-            # Empty unless this is a merge anomaly that was not recorded yet.
+            # Empty unless this quarantine still has to be recorded or parked.
             recorded = journal.resolve_interrupted(keys=[decision.key], park=park)
             warnings = recorded[0].warnings if recorded else ()
             raise EffectQuarantined(decision.escalation, warnings)

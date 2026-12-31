@@ -1,4 +1,4 @@
-"""Fault injection: SIGKILL between ``started`` and ``completed`` (design D4, D6, D7).
+"""Fault injection: SIGKILL while an effect runs or is being parked (design D4, D6, D7, D9).
 
 A child process runs an effect through ``run_effect`` and kills itself either
 before or after performing the side effect. The parent then calls
@@ -142,3 +142,37 @@ def test_replayable_effect_is_re_run_exactly_once_after_a_kill(tmp_path: Path) -
     events = [line["event"] for line in _lines(journal_path)]
     assert events == ["started", "started", "completed"]
     assert [line.get("attempt") for line in _lines(journal_path)][:2] == [1, 2]
+
+
+@pytest.mark.parametrize(("kill_point", "child_parks"), [("before_park", 0), ("after_park", 1)])
+def test_sigkill_between_quarantined_and_parked(
+    tmp_path: Path, kill_point: str, child_parks: int
+) -> None:
+    """The next caller parks the run: a quarantine nobody was told about is not lost."""
+    journal_path = tmp_path / "effects.jsonl"
+    parks = tmp_path / "parks.log"
+    for point in ("after_started", kill_point):
+        child = subprocess.run(
+            [sys.executable, str(CHILD), str(SHARED), str(journal_path),
+             str(tmp_path / "locks"), "deploy", point, str(parks)],
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        assert child.returncode == -signal.SIGKILL, child.stderr
+    assert [line["event"] for line in _lines(journal_path)] == ["started", "quarantined"]
+    assert _side_effects(parks) == child_parks
+
+    journal = ej.EffectsJournal(journal_path, lock_dir=tmp_path / "locks")
+    parked: list[str] = []
+    for _ in range(2):
+        with pytest.raises(ej.EffectQuarantined):
+            ej.run_effect(
+                journal, SCOPE, "deploy", TARGET, PAYLOAD,
+                execute=lambda: pytest.fail("the effect must not be executed"),
+                park=lambda escalation: parked.append(escalation.reason_code),
+            )
+
+    assert parked == ["never_replay_interrupted"], "parked once, then acknowledged"
+    events = [line["event"] for line in _lines(journal_path)]
+    assert events == ["started", "quarantined", "parked"]

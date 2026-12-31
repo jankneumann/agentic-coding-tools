@@ -136,6 +136,7 @@ class ProbeResult:
 
 
 Probe = Callable[[EffectRecord], ProbeResult]
+# Called until a `parked` line records its success; must tolerate a repeat (D9).
 ParkHook = Callable[[Escalation], None]
 AppendObserver = Callable[[Mapping[str, Any]], None]
 
@@ -152,6 +153,7 @@ class UnknownEffectKind(EffectsJournalError, KeyError): ...
 class EffectInFlight(EffectsJournalError): ...
 class EffectQuarantined(EffectsJournalError):
     escalation: Escalation
+    warnings: tuple[str, ...]  # e.g. park_hook_failed, park_not_recorded
 class EffectNotPerformed(Exception):
     """Raised by an execute callable to assert the effect definitively did not happen."""
 
@@ -204,7 +206,7 @@ class EffectsJournal:
         probes: Mapping[str, Probe] | None = None,  # keyed by effect_kind
         keys: Iterable[str] | None = None,
         scope: EffectScope | None = None,
-        park: ParkHook | None = None,
+        park: ParkHook | None = None,  # also called for earlier quarantines not parked yet
     ) -> list[Resolution]: ...
     def release_quarantine(
         self,

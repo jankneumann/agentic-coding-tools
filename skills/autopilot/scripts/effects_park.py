@@ -12,7 +12,9 @@ those of any other host escalation. This module never writes
 The journal calls the hook only after the ``quarantined`` line is durable. A
 non-zero exit raises, and so does a run that was already DONE and therefore was
 not parked. The journal turns either into a ``park_hook_failed`` warning without
-touching the quarantine.
+touching the quarantine, and calls the hook again the next time it handles the
+effect. A repeat for a run that is already parked keeps its first reason and
+adds one phase history entry.
 
 Autopilot depends on ``shared``; ``shared.effects_journal`` never imports
 autopilot.

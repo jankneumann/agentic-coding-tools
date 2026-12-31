@@ -208,7 +208,9 @@ def test_a_merge_anomaly_is_recorded_and_parked_once(tmp_path: Path) -> None:
         assert caught.value.escalation.reason_code == "merge_anomaly"
 
     assert parked == [("quarantined", "merge_anomaly")]  # durable before the hook, once
-    assert [line["event"] for line in _lines(journal)] == ["started", "started", "quarantined"]
+    assert [line["event"] for line in _lines(journal)] == [
+        "started", "started", "quarantined", "parked",
+    ]
     record = journal.lookup(key)
     assert record is not None and record.state == "quarantined"
 
