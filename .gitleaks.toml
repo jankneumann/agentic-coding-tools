@@ -30,6 +30,14 @@ regexes = [
     # parallel-infrastructure spec scenarios describing them) assert never leak
     # into probe output, logs, or the cache file.
     '''sk-test-SENTINEL-[A-Z0-9-]+''',
+    # `ek1_<64 hex>` — effects-journal idempotency keys (add-effects-journal-core-
+    # with-replay-policies). Each is a SHA-256 digest of a public identity tuple
+    # (change, phase, sequence, kind, target, payload digest), not a credential,
+    # and every committed `effects.jsonl` carries them under a `key` field, which
+    # trips generic-api-key. Matches only the full prefixed 64-hex form.
+    '''\bek1_[0-9a-f]{64}\b''',
+    # The one wrong-prefix key of the schema fixture `key_wrong_prefix.json`.
+    '''\bek2_90a64a411223e33e0495b36c1c8693e8420132312596c5348dfa1dcb174d5464\b''',
 ]
 # Anonymized at HEAD by the kanban-viz PR (commit 9275908). Both fingerprints
 # below are the test fixture string "s3cr3t-32-byte-signing-key-abcdef", which

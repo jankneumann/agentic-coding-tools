@@ -951,6 +951,9 @@ def _cmd_escalate(args: argparse.Namespace) -> int:
         return 1
 
     if state.current_phase == "DONE":
+        # Exit 0 keeps the no-op contract; the line lets a caller that needs the
+        # run parked (effects_park) tell the difference.
+        sys.stdout.write("not_parked: run is DONE\n")
         return 0
 
     state.phase_history.append(

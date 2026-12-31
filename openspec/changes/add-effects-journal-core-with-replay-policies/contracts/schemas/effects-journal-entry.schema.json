@@ -1,0 +1,214 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/jankneumann/agentic-coding-tools/openspec/schemas/effects-journal-entry.schema.json",
+  "title": "Effects journal entry",
+  "description": "One line of openspec/changes/<change-id>/effects.jsonl. The journal is append-only and authoritative only for the question: did this effect happen? Written solely by skills/shared/effects_journal.py.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "key",
+    "event",
+    "change_id",
+    "phase",
+    "transition_sequence",
+    "effect_kind",
+    "target",
+    "operation_digest",
+    "at"
+  ],
+  "properties": {
+    "schema_version": {"const": 1},
+    "key": {
+      "type": "string",
+      "pattern": "^ek1_[0-9a-f]{64}$(?!\\n)",
+      "description": "Idempotency key: sha256 over the canonical JSON of [1, change_id, phase, transition_sequence, effect_kind, target, operation_digest]."
+    },
+    "event": {
+      "enum": ["requested", "started", "completed", "failed", "cancelled", "quarantined", "parked"]
+    },
+    "change_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,127}$(?!\\n)"},
+    "phase": {
+      "type": "string",
+      "pattern": "^([A-Z][A-Z0-9_]{0,63}|skill:[a-z0-9][a-z0-9-]{0,63})$(?!\\n)",
+      "description": "Autopilot phase name, or skill:<name> for a skill running without loop state."
+    },
+    "transition_sequence": {"type": "integer", "minimum": 0},
+    "effect_kind": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$(?!\\n)"},
+    "target": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "pattern": "^(?!.*://[^/\\s@]*@)[^\\u0000-\\u001f\\u007f-\\u009f]*$(?!\\n)"
+    },
+    "operation_digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$(?!\\n)"},
+    "at": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$(?!\\n)",
+      "description": "Informational UTC timestamp. Never part of identity or fold logic."
+    },
+    "policy": {"enum": ["replayable", "verify_then_skip", "never_replay"]},
+    "attempt": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "The attempt this line starts or closes, counted from 1. 0 appears only on a quarantined or operator line for an effect that has no started line."
+    },
+    "result": {"$ref": "#/$defs/Result"},
+    "resolution": {"enum": ["executed", "verified", "operator"]},
+    "outcome": {"enum": ["not_performed", "unknown"]},
+    "error": {"$ref": "#/$defs/Error"},
+    "reason_code": {
+      "enum": [
+        "never_replay_interrupted",
+        "probe_unknown",
+        "probe_missing",
+        "replay_budget_exhausted",
+        "unknown_kind",
+        "merge_anomaly",
+        "journal_full",
+        "aborted",
+        "superseded",
+        "operator_cancelled"
+      ]
+    },
+    "decided_by": {"type": "string", "minLength": 1, "maxLength": 128, "pattern": "^(?!.*://[^/\\s@]*@)[^\\u0000-\\u001f\\u007f-\\u009f]*$(?!\\n)"},
+    "history_digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$(?!\\n)",
+      "description": "On an operator release or a parked line: sha256 over the effect's distinct earlier lines except parked ones, sorted and joined by newlines. The line counts only while exactly these lines precede it."
+    }
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"event": {"const": "requested"}}, "required": ["event"]},
+      "then": {
+        "required": ["policy"],
+        "properties": {
+          "attempt": false, "result": false, "resolution": false, "outcome": false,
+          "error": false, "reason_code": false, "decided_by": false
+        }
+      }
+    },
+    {
+      "if": {"properties": {"event": {"const": "started"}}, "required": ["event"]},
+      "then": {
+        "required": ["policy", "attempt"],
+        "properties": {
+          "result": false, "resolution": false, "outcome": false,
+          "error": false, "reason_code": false, "decided_by": false
+        }
+      }
+    },
+    {
+      "if": {"properties": {"event": {"const": "completed"}}, "required": ["event"]},
+      "then": {
+        "required": ["attempt", "result", "resolution"],
+        "properties": {
+          "policy": false, "outcome": false, "error": false, "reason_code": false
+        }
+      }
+    },
+    {
+      "if": {"properties": {"event": {"const": "failed"}}, "required": ["event"]},
+      "then": {
+        "required": ["attempt", "outcome", "error"],
+        "properties": {
+          "policy": false, "result": false, "reason_code": false
+        }
+      }
+    },
+    {
+      "if": {"properties": {"event": {"const": "cancelled"}}, "required": ["event"]},
+      "then": {
+        "required": ["reason_code"],
+        "properties": {
+          "policy": false, "attempt": false, "result": false, "resolution": false,
+          "outcome": false, "error": false, "decided_by": false,
+          "reason_code": {"enum": ["aborted", "superseded", "operator_cancelled"]}
+        }
+      }
+    },
+    {
+      "if": {"properties": {"event": {"const": "quarantined"}}, "required": ["event"]},
+      "then": {
+        "required": ["attempt", "reason_code", "policy"],
+        "properties": {
+          "result": false, "resolution": false,
+          "outcome": false, "error": false, "decided_by": false,
+          "reason_code": {
+            "enum": [
+              "never_replay_interrupted", "probe_unknown", "probe_missing",
+              "replay_budget_exhausted", "unknown_kind", "merge_anomaly",
+              "journal_full"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {"properties": {"event": {"const": "parked"}}, "required": ["event"]},
+      "then": {
+        "required": ["history_digest"],
+        "properties": {
+          "policy": false, "attempt": false, "result": false, "resolution": false,
+          "outcome": false, "error": false, "reason_code": false
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {"resolution": {"const": "operator"}},
+        "required": ["resolution"]
+      },
+      "then": {"required": ["decided_by", "history_digest"]},
+      "else": {
+        "properties": {"decided_by": false},
+        "if": {"properties": {"event": {"const": "parked"}}, "required": ["event"]},
+        "else": {"properties": {"history_digest": false}}
+      }
+    },
+    {
+      "if": {"properties": {"event": {"const": "failed"}}, "required": ["event"]},
+      "then": {
+        "if": {"required": ["resolution"]},
+        "then": {"properties": {"resolution": {"const": "operator"}, "outcome": {"const": "not_performed"}}}
+      }
+    },
+    {
+      "if": {
+        "anyOf": [
+          {"properties": {"event": {"const": "quarantined"}}, "required": ["event"]},
+          {"properties": {"resolution": {"const": "operator"}}, "required": ["resolution"]}
+        ]
+      },
+      "else": {"properties": {"attempt": {"minimum": 1}}}
+    }
+  ],
+  "$defs": {
+    "Result": {
+      "type": "object",
+      "maxProperties": 8,
+      "propertyNames": {"pattern": "^[a-z][a-z0-9_]{0,31}$(?!\\n)"},
+      "additionalProperties": {
+        "oneOf": [
+          {"type": "string", "maxLength": 512, "pattern": "^(?!.*://[^/\\s@]*@)[^\\u0000-\\u001f\\u007f-\\u009f]*$(?!\\n)"},
+          {"type": "integer"},
+          {"type": "boolean"},
+          {"type": "null"}
+        ]
+      },
+      "description": "Observable identifiers only (PR URL, commit SHA, deployment id). Never transcripts or command output."
+    },
+    "Error": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code"],
+      "properties": {
+        "code": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$(?!\\n)"},
+        "exit_code": {"type": ["integer", "null"]}
+      },
+      "description": "A caller-supplied error token. Free-text output is never stored."
+    }
+  }
+}
