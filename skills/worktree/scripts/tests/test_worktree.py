@@ -30,6 +30,12 @@ from worktree import (
 )
 
 
+@pytest.fixture(autouse=True)
+def _local_worktree_mode(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Exercise real worktree operations even when the suite runs in a cloud session."""
+    monkeypatch.setenv("AGENT_EXECUTION_ENV", "local")
+
+
 @pytest.fixture
 def git_repo(tmp_path: Path) -> Path:
     """Create a minimal git repo for testing."""

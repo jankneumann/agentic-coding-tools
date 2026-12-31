@@ -20,6 +20,12 @@ from merge_worktrees import (  # noqa: E402
 )
 
 
+@pytest.fixture(autouse=True)
+def _local_worktree_mode(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Exercise real worktree operations even when the suite runs in a cloud session."""
+    monkeypatch.setenv("AGENT_EXECUTION_ENV", "local")
+
+
 # ---------------------------------------------------------------------------
 # Test helpers
 # ---------------------------------------------------------------------------
