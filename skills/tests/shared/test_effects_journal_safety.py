@@ -582,6 +582,23 @@ def test_an_effect_is_rerun_when_the_next_attempt_just_fits(tmp_path: Path) -> N
     assert [line.get("attempt") for line in _lines(journal)[-4:]] == [1, 2, 3, 3]
 
 
+def test_room_taken_between_the_decision_and_the_restart_quarantines(tmp_path: Path) -> None:
+    journal = _journal(tmp_path)
+    _fill(journal, ej.MAX_JOURNAL_LINES - 6)
+    journal.begin(SCOPE, "pr_update", "main", {})
+    _die(journal)
+    restart = journal._restart
+
+    def request_first(key: str, **kwargs: Any) -> bool:
+        _journal(tmp_path).request(SCOPE, "pr_update", "other", {})
+        return restart(key, **kwargs)
+
+    journal._restart = request_first  # type: ignore[method-assign]
+    with pytest.raises(ej.EffectQuarantined) as caught:
+        ej.run_effect(journal, SCOPE, "pr_update", "main", {}, execute=_must_not_run)
+    assert caught.value.escalation.reason_code == "journal_full"
+
+
 # ------------------------------------------------------------ merged outcomes that disagree
 
 

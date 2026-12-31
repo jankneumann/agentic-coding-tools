@@ -20,7 +20,7 @@ from openspec_paths import repo_root_from
 
 ROOT = repo_root_from(__file__, 3)
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "effects_journal" / "valid"
-RULE = "openspec/changes/**/effects.jsonl merge=union"
+RULE = "openspec/changes/**/effects.jsonl merge=union text eol=lf"
 JOURNAL = "openspec/changes/demo-change/effects.jsonl"
 
 
@@ -120,6 +120,15 @@ def test_identical_lines_on_both_branches_merge_cleanly(tmp_path: Path) -> None:
     repo = _merged_repo(tmp_path, BASE, OURS, OURS)
     merged = (repo / JOURNAL).read_text().splitlines(keepends=True)
     assert set(merged) == set(BASE + OURS)
+
+
+def test_a_checkout_never_converts_line_endings(tmp_path: Path) -> None:
+    """A carriage return changes ``history_digest``, which voids operator verdicts."""
+    repo = _merged_repo(tmp_path, BASE, OURS, THEIRS)
+    _ok(_git(repo, "config", "core.autocrlf", "true"))
+    (repo / JOURNAL).unlink()
+    _ok(_git(repo, "checkout", "--", JOURNAL))
+    assert b"\r" not in (repo / JOURNAL).read_bytes()
 
 
 # ------------------------------------------------------------ fold with the real module

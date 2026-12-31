@@ -128,6 +128,8 @@ def test_release_of_an_effect_that_is_not_quarantined_is_refused(
     journal: ej.EffectsJournal,
 ) -> None:
     key = journal.begin(SCOPE, "deploy", "staging", {}).key
+    os.close(journal._held[0])  # interrupted, but not resolved yet
+    journal._held = None
     before = journal.path.read_bytes()
     with pytest.raises(ej.IllegalTransition):
         journal.release_quarantine(
@@ -355,3 +357,34 @@ def test_an_attempt_number_seen_in_an_anomaly_is_not_used_again(tmp_path: Path) 
     record = merged.lookup(key)
     assert record is not None
     assert (record.state, record.reason_code) == ("quarantined", "merge_anomaly")
+
+
+def _quarantined_while_running(tmp_path: Path) -> tuple[ej.EffectsJournal, str]:
+    """A merge puts another start beside the attempt a live process executes."""
+    ours, theirs = _branch(tmp_path, "ours", 1), _branch(tmp_path, "theirs", 2)
+    key = ours.begin(SCOPE, "deploy", "staging", {}).key
+    theirs.begin(SCOPE, "deploy", "staging", {})
+    ours.path.write_bytes(ours.path.read_bytes() + theirs.path.read_bytes())
+    return ours, key
+
+
+def test_a_release_is_refused_while_an_effect_runs(tmp_path: Path) -> None:
+    """The deployment can still succeed, and would then be repeated."""
+    running, key = _quarantined_while_running(tmp_path)
+    before = running.path.read_bytes()
+    operator = _branch(tmp_path, "ours", 3)
+    for journal in (operator, running):
+        with pytest.raises(ej.EffectInFlight):
+            journal.release_quarantine(
+                key, verdict="not_performed", decided_by="jan",
+                history_digest=_digest(journal, key),
+            )
+    assert running.path.read_bytes() == before
+
+    os.close(running._held[0])
+    running._held = None
+    operator.release_quarantine(
+        key, verdict="not_performed", decided_by="jan", history_digest=_digest(operator, key)
+    )
+    assert operator.lookup(key).state == "failed"
+    assert operator._effect_lock_is_free()

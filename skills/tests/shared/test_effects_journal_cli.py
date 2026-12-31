@@ -337,6 +337,26 @@ def test_release_after_the_journal_changed_exits_1(
     assert journal.path.read_bytes() == before
 
 
+def test_release_while_an_effect_runs_exits_1(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    journal = _journal(repo)
+    key = _quarantine(journal)
+    # The command line has no lock directory option, so the run uses the default one too.
+    running = ej.EffectsJournal.for_change(repo / "openspec" / "changes" / CHANGE_ID)
+    assert running.begin(SCOPE, "pr_create", "main", {}).action == "execute"
+    code, _, err = _run(
+        ["release", "--key", key, "--verdict", "not_performed", "--decided-by", "jan",
+         "--history-digest", _digest(repo, key), "--change-id", CHANGE_ID],
+        capsys,
+    )
+    assert code == 1
+    assert "running" in err
+    assert journal.lookup(key).state == "quarantined"
+    os.close(running._held[0])
+    running._held = None
+
+
 def test_release_on_a_corrupt_journal_exits_2(
     repo: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

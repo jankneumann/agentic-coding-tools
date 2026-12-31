@@ -1139,7 +1139,8 @@ class EffectsJournal:
         ``decide`` raises to refuse (nothing is appended) or returns None for a
         no-op. A torn tail is cut back to the last complete line before the
         append, and a missing last newline is added, so the new line starts on a
-        fresh line. The observer may read the journal but not write to it.
+        fresh line. The cut removes the evidence, so its warning is kept on this
+        instance. The observer may read the journal but not write to it.
         """
         if self._notifying:
             raise IllegalTransition("an on_append observer may not write to the journal")
@@ -1178,6 +1179,8 @@ class EffectsJournal:
                     os.fsync(dir_fd)
                 finally:
                     os.close(dir_fd)
+        if fold.torn:
+            self._op_warnings += [w for w in fold.warnings if w.startswith("torn_tail")]
         self._notify(line)
         return entry
 
@@ -1356,7 +1359,7 @@ class EffectsJournal:
                 raise
             assert entry is not None
             self._held = (fd, key, entry)
-            warnings += tuple(self._op_warnings[seen:])
+            warnings += tuple(w for w in self._op_warnings[seen:] if w not in warnings)
             return BeginDecision("execute", key, entry["attempt"], None, None, warnings)
         return BeginDecision("in_flight", key, None, None, None, ())
 
@@ -1502,10 +1505,21 @@ class EffectsJournal:
         return Resolution("quarantined", record, escalation, tuple(self._op_warnings[seen:]))
 
     def _awaiting_park(self, key: str) -> Resolution | None:
-        """The effect's quarantine, unless it was released or parked meanwhile."""
-        rec = self._fold().records.get(key)
-        if rec is None or not rec.awaits_park:
-            return None
+        """The effect's quarantine, unless it was released or parked meanwhile.
+
+        Its line may be another process's, visible but not synced yet, or left
+        unsynced by a crash. The lock waits for the first and the sync covers
+        the second, so ``park`` never runs for a line that a power loss removes.
+        """
+        with self._append_lock():
+            rec = self._fold().records.get(key)
+            if rec is None or not rec.awaits_park:
+                return None
+            fd = os.open(self.path, os.O_RDONLY | os.O_NOFOLLOW)
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
         return self._quarantined(rec.identity, rec.freeze(), len(self._op_warnings))
 
     def _park(self, resolution: Resolution, park: ParkHook) -> Resolution:
@@ -1635,36 +1649,42 @@ class EffectsJournal:
         is the one of the record (or ``status`` report) the human looked at: the
         verdict covers those lines only. It is refused when a merge changed them
         before the release, and it does not clear a quarantine that a later merge
-        causes.
+        causes. Raises ``EffectInFlight`` while a live process holds the effect
+        lock: a merge can quarantine an effect that is still running, and its
+        outcome is not known before it ends.
         """
         if not isinstance(decided_by, str) or not decided_by.strip():
             raise EntryInvalid("decided_by must name the person who decided the release")
         _check_pattern({"history_digest": history_digest}, "history_digest", _DIGEST_RE)
+        fields: dict[str, Any]
         if verdict == "happened":
-            self._append_event(
-                key,
-                "completed",
-                ("quarantined",),
-                result=result if result is not None else {},
-                resolution="operator",
-                decided_by=decided_by,
-                history_digest=history_digest,
-            )
+            event = "completed"
+            fields = {"result": result if result is not None else {}}
         elif verdict == "not_performed":
             if result is not None:
                 raise EntryInvalid("a not_performed release carries no result")
+            event = "failed"
+            fields = {"outcome": "not_performed", "error": {"code": "released_not_performed"}}
+        else:
+            raise EntryInvalid(f"verdict {verdict!r} is not happened or not_performed")
+        fd = self._try_effect_lock()  # refused as well while this instance holds it
+        if fd is None:
+            raise EffectInFlight(
+                f"effect {key[:12]} is not released: an effect is running in this worktree; "
+                "wait until it ends, then read the status again"
+            )
+        try:
             self._append_event(
                 key,
-                "failed",
+                event,
                 ("quarantined",),
-                outcome="not_performed",
-                error={"code": "released_not_performed"},
                 resolution="operator",
                 decided_by=decided_by,
                 history_digest=history_digest,
+                **fields,
             )
-        else:
-            raise EntryInvalid(f"verdict {verdict!r} is not happened or not_performed")
+        finally:
+            os.close(fd)
 
     def _decide(
         self, rec: _Rec, probes: Mapping[str, Probe]
@@ -1700,7 +1720,8 @@ class EffectsJournal:
         Takes and keeps the effect lock. Returns False, appending nothing, when
         the lock is held or the effect's history is not ``expected_history``, the
         one ``rerun`` was decided on: a checkout can bring in an attempt with the
-        same number that must not be repeated.
+        same number that must not be repeated. The same goes for a journal that
+        filled up since: deciding again then quarantines as ``journal_full``.
         """
         if self._held is not None:
             return False
@@ -1724,7 +1745,7 @@ class EffectsJournal:
 
         try:
             entry = self._write(decide)
-        except _StateChanged:
+        except (_StateChanged, JournalFull):
             os.close(fd)
             return False
         except BaseException:
@@ -1760,7 +1781,7 @@ class EffectsJournal:
 
     def warnings(self) -> list[str]:
         """``torn_tail`` and ``merge_anomaly`` warnings of the current fold, then this
-        instance's ``observer_failed`` warnings."""
+        instance's own: a torn tail it cut off, a failed observer, a missing ``parked`` line."""
         return list(self._fold().warnings) + list(self._op_warnings)
 
 
@@ -1990,7 +2011,7 @@ def _cli_release(journal: EffectsJournal, args: argparse.Namespace) -> int:
             history_digest=args.history_digest,
             result=result,
         )
-    except IllegalTransition as exc:  # not the history the operator looked at
+    except (IllegalTransition, EffectInFlight) as exc:  # another history, or still running
         print(str(exc), file=sys.stderr)
         return 1
     state = "completed" if args.verdict == "happened" else "failed"
@@ -2048,8 +2069,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     Journal selection: ``--change-id <id>`` (resolved under ``openspec/changes/``,
     relative to the working directory) or ``--journal <path>``. ``status`` exits
     0 clean, 3 unresolved, 4 quarantined, 2 on a usage error or corrupt journal;
-    ``release`` exits 0 released, 1 not quarantined or changed since the status it
-    was decided on, 2 usage error or corrupt journal.
+    ``release`` exits 0 released, 1 not quarantined, changed since the status it was
+    decided on or an effect still running, 2 usage error or corrupt journal.
     """
     try:
         args = _cli_parser().parse_args(argv)

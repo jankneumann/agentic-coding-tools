@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -309,3 +310,17 @@ def test_a_release_after_begin_saw_the_quarantine_counts(tmp_path: Path, verdict
     )
     assert result == {"id": "operator" if verdict == "happened" else "again"}
     assert hook.reasons == []
+
+
+def test_the_hook_waits_until_a_visible_quarantine_is_durable(tmp_path: Path) -> None:
+    """The writer holds the append lock until its line is synced."""
+    journal = _journal(tmp_path)
+    _quarantined(journal)
+    hook = Hook()
+    resolving = threading.Thread(target=journal.resolve_interrupted, kwargs={"park": hook})
+    with _journal(tmp_path)._append_lock():
+        resolving.start()
+        resolving.join(timeout=0.3)
+        assert hook.reasons == []
+    resolving.join(timeout=10)
+    assert hook.reasons == ["never_replay_interrupted"]

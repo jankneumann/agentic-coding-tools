@@ -51,4 +51,7 @@ docs/architecture-analysis/parallel_zones.json merge=binary
 # lines are ignored, `completed` stays completed, and any other illegal
 # sequence quarantines the effect for a human verdict. See
 # docs/guides/effects-journal.md.
-openspec/changes/**/effects.jsonl merge=union
+#
+# `eol=lf`: an operator verdict names a digest of the lines' bytes, which a
+# checkout that converts line endings would change.
+openspec/changes/**/effects.jsonl merge=union text eol=lf

@@ -230,7 +230,8 @@ requires of canonical state.
 
 ### D8: `merge=union` plus a conservative fold
 
-`.gitattributes` gains `openspec/changes/**/effects.jsonl merge=union`. The warning in that
+`.gitattributes` gains `openspec/changes/**/effects.jsonl merge=union text eol=lf` (converted
+line endings would change every `history_digest`). The warning in that
 file about union merges applies to structured documents (`uv.lock`); a JSONL event log is
 line-oriented and append-only, which is the case union merge is correct for. After a union
 merge a key's events may interleave if both branches touched it. Fold rules: identical
@@ -271,9 +272,10 @@ an earlier one (`request`, `cancel`, `request` within one clock tick), its `at` 
 by a microsecond.
 
 **Accepted limit: a checkout can take a line away.** The journal is a tracked file and lives in
-the worktree. When a finished effect's `completed` line is discarded, or committed on one branch
-before the worktree switches to a branch without it, the journal has no trace of the effect there
-and `run_effect` runs it again. An ordinary switch with uncommitted lines keeps them, or git
+the worktree. When all lines of a finished effect are discarded, or committed on one branch
+before the worktree switches to a branch without them, the journal has no trace of the effect there
+and `run_effect` runs it again. When only the closing line is lost, the effect counts as
+interrupted and its policy decides. An ordinary switch with uncommitted lines keeps them, or git
 refuses it. Only a store outside the tracked tree, shared by all worktrees and clones, could
 prevent this. That is the cross-worktree uniqueness this change leaves out (see D4), and
 the probe and target rule for `verify_then_skip` cover the kinds that have an external record.
@@ -333,6 +335,14 @@ stop on `EffectQuarantined`.
 exit: `happened` appends `completed` (resolution `operator`), `not_performed` appends
 `failed` (resolution `operator`) so the effect may be begun again. `decided_by` is
 required, and so is `history_digest`, which names the history the human looked at (D8).
+It takes the effect lock and raises `EffectInFlight` while a live process holds it. A merge can
+quarantine an effect during its execution; a `not_performed` verdict at that moment would let the
+effect run again after the first execution succeeds. The lock covers the whole journal, so a
+release also waits for an unrelated effect.
+
+A `quarantined` line can be visible before it is durable, or stay unsynced after a crash. Before
+parking a quarantine that an earlier call recorded, `resolve_interrupted` therefore reads it under
+the append lock and syncs the file.
 
 ### D10: Bounds and content rules
 

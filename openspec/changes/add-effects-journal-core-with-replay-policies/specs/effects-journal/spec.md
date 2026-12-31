@@ -287,7 +287,9 @@ text as the reason and MUST NOT write `loop-state.json` by any other path. A qua
 SHALL be left only through `release_quarantine` with a verdict of `happened` or
 `not_performed`, a non-empty `decided_by` and the `history_digest` of the effect record the
 verdict was decided on. When the effect's history in the journal no longer has that digest,
-the release SHALL be refused and nothing appended.
+the release SHALL be refused and nothing appended. While a live process holds the effect lock,
+the release SHALL raise `EffectInFlight` and append nothing. A park hook SHALL NOT be called for
+a `quarantined` event that is not durable yet, whichever process wrote it.
 
 #### Scenario: Escalation names the effect
 
@@ -339,6 +341,11 @@ the release SHALL be refused and nothing appended.
 
 - **WHEN** an effect is quarantined in a journal opened by a standalone skill with no park hook
 - **THEN** `run_effect` raises `EffectQuarantined` and `blocking_escalations` lists the effect
+
+#### Scenario: Operator cannot release an effect that is still running
+
+- **WHEN** a merge quarantines an effect that a live process is executing, and `release_quarantine` is called for it
+- **THEN** it raises `EffectInFlight` and nothing is appended
 
 #### Scenario: Operator releases a quarantine as happened
 
@@ -462,12 +469,13 @@ journal, and SHALL refuse a journal write that an observer makes while it is bei
 The system SHALL tolerate a torn final line (unparsable, shorter than 4096 bytes and without
 a trailing newline) by skipping it and reporting a `torn_tail` warning. The next append SHALL
 first cut the file back to the end of the last complete line, under the append lock, so the
-fragment never becomes an interior line. A final line that lacks only its newline SHALL be
+fragment never becomes an interior line, and the instance that cut it SHALL keep reporting the
+warning. A final line that lacks only its newline SHALL be
 validated and folded like any other line, and the next append SHALL add the newline first.
 Any other invalid line (unparsable JSON, schema violation, more than 4096 bytes with its
 newline, or a key that does not match the line's identity fields) MUST raise `JournalCorrupt` naming the line number, MUST refuse all
 writes, and MUST NOT be repaired from any other artifact. The repository SHALL declare
-`merge=union` for `openspec/changes/**/effects.jsonl`. When folding, a duplicate identical
+`merge=union` and LF line endings for `openspec/changes/**/effects.jsonl`. When folding, a duplicate identical
 line SHALL be ignored, `completed` SHALL be absorbing, and an event sequence that is illegal
 for a key SHALL resolve that key to `quarantined` with reason code `merge_anomaly`. A
 `completed`, `failed` or `quarantined` event whose attempt is not the key's current attempt

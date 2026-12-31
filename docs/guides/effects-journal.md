@@ -176,8 +176,10 @@ Creating a ticket through an API that accepts duplicates, for example, is `never
   puts another branch's line for that effect before the release, the effect is quarantined
   again as `merge_anomaly` and needs a new verdict that takes both branches into account.
 - **A lost line can cause a second execution.** The journal protects only what is in the file.
-  If you discard a finished effect's `completed` line, or commit it on one branch and then switch
-  the worktree to a branch without it, the effect has no history there and runs again. Switching
+  If you discard all of a finished effect's lines, or commit them on one branch and then switch
+  the worktree to a branch without them, the effect has no history there and runs again. If only
+  its `completed` line is lost, the effect counts as interrupted and its policy decides: a
+  `never_replay` effect is quarantined, `verify_then_skip` asks the probe. Switching
   with uncommitted journal lines keeps them, or git refuses the switch. Finish a change on the
   branch that holds its journal. A guarantee across branches would need a store outside the
   tracked tree.
@@ -224,8 +226,9 @@ Operator procedure:
    decided on. `--key` takes the full key or the 12-character prefix in the
    escalation text. `happened` records `completed`, so the effect is not run again;
    `not_performed` records `failed`, so the next attempt runs it. Exit codes: `0` released,
-   `1` the effect is not quarantined or its history changed since that status (go back to
-   step 1), `2` a usage error or a corrupt journal.
+   `1` the effect is not quarantined, its history changed since that status, or an effect is
+   still running in this worktree (wait for it to end; then go back to step 1), `2` a usage
+   error or a corrupt journal.
    The same call in code is `journal.release_quarantine(key, verdict=..., decided_by=..., history_digest=...)`.
 4. Resume the run as for any other escalation.
 

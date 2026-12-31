@@ -211,7 +211,16 @@ def test_torn_tail_is_skipped_and_the_next_append_starts_a_fresh_line(tmp_path: 
     data = journal.path.read_bytes()
     assert data == good + _started(_identity("b"))
     assert [r.target for r in journal.effects()] == ["a", "b"]
-    assert journal.warnings() == []
+    # The fragment is gone, so this instance is the only one that can still tell.
+    assert [w.split(":")[0] for w in journal.warnings()] == ["torn_tail"]
+    assert _journal(tmp_path).warnings() == []
+
+
+def test_a_torn_tail_that_begin_cuts_off_is_reported_once(tmp_path: Path) -> None:
+    journal = _journal(tmp_path)
+    journal.path.write_bytes(b'{"schema_version":1,"key":"ek1_')
+    decision = journal.begin(SCOPE, "pr_create", "t", {})
+    assert [w.split(":")[0] for w in decision.warnings] == ["torn_tail"]
 
 
 def _five_lines_with_bad_third(bad: bytes) -> bytes:
