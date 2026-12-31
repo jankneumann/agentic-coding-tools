@@ -138,6 +138,12 @@ def test_credential_bearing_result_value_is_rejected() -> None:
         )
 
 
+def test_a_null_character_is_rejected() -> None:
+    """No command line can carry one, so the park hook could never report the effect."""
+    with pytest.raises(ej.EntryInvalid):
+        ej._build_entry("started", _identity(target="a\0b"), AT, policy="replayable", attempt=1)
+
+
 def test_plain_urls_and_email_like_values_are_accepted() -> None:
     entry = ej._build_entry(
         "completed", _identity(target="https://github.com/org/repo"), AT, attempt=1,

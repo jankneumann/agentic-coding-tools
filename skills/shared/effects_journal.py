@@ -453,8 +453,8 @@ def _identity_fields(
 def _check_single_line(value: str, what: str, max_length: int, min_length: int = 0) -> None:
     if len(value) < min_length or len(value) > max_length:
         raise EntryInvalid(f"{what} must be {min_length}..{max_length} characters")
-    if "\n" in value or "\r" in value:
-        raise EntryInvalid(f"{what} must be a single line")
+    if "\n" in value or "\r" in value or "\0" in value:
+        raise EntryInvalid(f"{what} must be a single line without null characters")
     if _USERINFO_RE.search(value):
         raise EntryInvalid(f"{what} contains URL userinfo; credentials are never recorded")
 
@@ -871,11 +871,14 @@ def _advance(rec: _Rec, entry: Mapping[str, Any], raw: bytes) -> bool:
     if new_state is not None:
         _apply(rec, entry, new_state)
         return True
+    if entry["event"] == "started":
+        # Its number is taken: a late outcome of it must not close a new attempt.
+        rec.attempts = max(rec.attempts, entry["attempt"])
     if rec.state != "quarantined" or entry.get("resolution") == "operator":
-        # A refused verdict reopens the quarantine, so it is recorded
-        # and parked again.
+        # A refused verdict reopens the quarantine, so it is recorded again.
         rec.quarantine_recorded = False
-        rec.parked = False
+    # Whoever was told about the quarantine did not know this line.
+    rec.parked = False
     rec.state = "quarantined"
     rec.reason_code = "merge_anomaly"
     return False
@@ -1109,10 +1112,11 @@ class EffectsJournal:
 
     def _fold(self) -> _Fold:
         try:
-            data = self.path.read_bytes()
+            fd = os.open(self.path, os.O_RDONLY | os.O_NOFOLLOW)
         except FileNotFoundError:
             return _Fold()
-        return _fold_bytes(data)
+        with open(fd, "rb") as journal:
+            return _fold_bytes(journal.read())
 
     def _lock_path(self, suffix: str) -> Path:
         self._lock_dir.mkdir(parents=True, exist_ok=True)
@@ -1156,7 +1160,8 @@ class EffectsJournal:
                     f"needs {needed} free; the limit is {MAX_JOURNAL_LINES}"
                 )
             creating = not self.path.exists()
-            fd = os.open(self.path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
+            flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW
+            fd = os.open(self.path, flags, 0o644)
             try:
                 if fold.torn:
                     os.ftruncate(fd, fold.good_end)
@@ -1592,6 +1597,9 @@ class EffectsJournal:
                 return Resolution("completed", record, None, tuple(self._op_warnings[seen:]))
         if action == "rerun":
             fold = self._fold()
+            current = fold.records.get(key)
+            if current is None or current.history_digest() != history:
+                raise _StateChanged(f"effect {key} changed while it was probed")
             needed = _opening_lines_needed(fold, "started", key)
             if fold.line_count + needed <= MAX_JOURNAL_LINES:
                 return Resolution("rerun", decided_on, None, ())

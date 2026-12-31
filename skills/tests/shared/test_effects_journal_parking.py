@@ -252,3 +252,20 @@ def test_an_acknowledgement_never_takes_the_room_of_a_closing_line(
 
     _release(journal, key)
     assert _events(journal) == ["started", "quarantined", "failed"]
+
+
+def test_a_line_merged_in_after_the_acknowledgement_parks_again(tmp_path: Path) -> None:
+    """The human was told about another history than the one that is there now."""
+    ours, theirs = _journal(tmp_path / "ours"), _journal(tmp_path / "theirs")
+    for journal in (ours, theirs):
+        journal.path.parent.mkdir()
+    key = _quarantined(ours)
+    hook = Hook()
+    ours.resolve_interrupted(park=hook)
+    _interrupted(theirs)
+    ours.path.write_bytes(ours.path.read_bytes() + theirs.path.read_bytes())
+
+    ours.resolve_interrupted(park=hook)
+    ours.resolve_interrupted(park=hook)
+    assert hook.reasons == ["never_replay_interrupted", "merge_anomaly"]
+    assert _record(ours, key).state == "quarantined"

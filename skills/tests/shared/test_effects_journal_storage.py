@@ -360,3 +360,16 @@ def test_a_symlinked_lock_file_is_refused(tmp_path: Path, suffix: str) -> None:
     with pytest.raises(OSError):
         journal.begin(SCOPE, "pr_create", "t", {})
     assert not elsewhere.exists()
+
+
+def test_a_symlinked_journal_is_refused(tmp_path: Path) -> None:
+    """Its target would be cut back like a torn tail and written to."""
+    elsewhere = tmp_path / "notes.txt"
+    elsewhere.write_text("draft")
+    journal = _journal(tmp_path)
+    journal.path.symlink_to(elsewhere)
+    with pytest.raises(OSError):
+        journal.begin(SCOPE, "pr_create", "t", {})
+    with pytest.raises(OSError):
+        journal.effects()
+    assert elsewhere.read_text() == "draft"

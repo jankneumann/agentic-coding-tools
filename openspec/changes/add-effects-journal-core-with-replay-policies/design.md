@@ -263,6 +263,9 @@ for a long time. If the history changed meanwhile, it decides again, up to three
 reports `in_flight`. What an append leaves is computed from the line written, not by reading the
 file again.
 
+An illegal `started` line still uses up its attempt number. Otherwise the next attempt after a
+release could get the same number, and a late outcome of the merged-in attempt would close it.
+
 Because identical lines are dropped, the writer never appends one: when a line would repeat
 an earlier one (`request`, `cancel`, `request` within one clock tick), its `at` moves forward
 by a microsecond.
@@ -274,6 +277,8 @@ and `run_effect` runs it again. An ordinary switch with uncommitted lines keeps 
 refuses it. Only a store outside the tracked tree, shared by all worktrees and clones, could
 prevent this. That is the cross-worktree uniqueness this change leaves out (see D4), and
 the probe and target rule for `verify_then_skip` cover the kinds that have an external record.
+The same holds for a checkout in the instant between the check under the append lock and the
+write: git does not take that lock, so nothing in the module can exclude it.
 
 `ri-03` declares the file's fork policy; this change only makes it mergeable.
 
@@ -288,7 +293,8 @@ a quarantine that nobody was told about, and `begin` only answers `blocked` from
 later `resolve_interrupted` or `run_effect` with a hook calls it for a quarantine that no
 `parked` line acknowledges, whoever recorded the quarantine. `parked` carries the
 `history_digest` of the quarantine, so an acknowledgement that a merge leaves behind never
-silences a different one. It takes a line only when every closing line still has its room
+silences a different one. An illegal line that a merge adds after the acknowledgement withdraws
+it: the human was told about another history. It takes a line only when every closing line still has its room
 (D10); without room it is a `park_not_recorded` warning and the hook is called again next time.
 
 The hook is therefore called at least once, not exactly once: a crash between steps 2 and 3, or
@@ -339,7 +345,7 @@ required, and so is `history_digest`, which names the history the human looked a
   effect left `started` could be neither run nor released. A `parked` line closes nothing, so it
   is refused when it would take that room. A union merge can still exceed the limit; that journal refuses all
   appends.
-- `target`: single line, <= 256 chars. `result`: flat, <= 8 entries, keys
+- `target`: single line without null characters, <= 256 chars. `result`: flat, <= 8 entries, keys
   `^[a-z][a-z0-9_]{0,31}$`, values single-line str <= 512, int, bool or null.
 - `error`: `{code, exit_code}` only. No free-text message, so stderr (which can contain
   tokens) never reaches a tracked file and the module needs no sanitizer dependency.

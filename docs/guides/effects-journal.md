@@ -23,6 +23,7 @@ and does not depend on the coordinator.
   interrupted effect with no room for another attempt is quarantined with `journal_full`.
 - Lock files are never tracked. They live under the worktree's own git directory
   (`<git-dir>/effects-journal/`), or the system temp directory outside a git checkout.
+- A journal or lock file that is a symbolic link is refused with `OSError`.
 
 **The journal never commits or pushes itself.** Committing or pushing would be an external
 effect with no journal entry of its own. The file is committed with the rest of the change by
@@ -78,7 +79,8 @@ result = run_effect(
   is recorded with outcome `not_performed`, so the effect may be begun again.
 - If a merge or checkout replaces the running attempt in the journal, its outcome is refused
   with `IllegalTransition`: it says nothing about the attempt that is there now. The next call
-  resolves that one by policy.
+  resolves that one by policy. A checkout in the instant between that check and the write cannot
+  be detected, because git does not take the journal's lock.
 - A returned `result` the journal cannot record counts as outcome `unknown`, so a `replayable`
   effect runs again.
 - `result` holds the effect's observable outcome only: a PR number, a URL, a commit SHA. It is
@@ -190,6 +192,7 @@ records that it succeeded, then `EffectQuarantined` is raised. While the quarant
 Until there is a `parked` line, every later `run_effect` or `resolve_interrupted` with a hook
 calls it again, so a failed hook or a crash in between is not lost. A hook must tolerate being
 called twice for one quarantine: a process can die after the hook and before the `parked` line.
+An illegal line that a merge adds after the `parked` line withdraws it, so the hook is called again.
 A `park_not_recorded` warning means that the journal had no spare line for it.
 
 The escalation text names the effect:

@@ -368,7 +368,8 @@ the release SHALL be refused and nothing appended.
 Every journal line SHALL be at most 4096 bytes including its newline. `target` SHALL be a
 single-line string of at most 256 characters. A `result` SHALL be a flat object of at most
 8 entries whose keys match `^[a-z][a-z0-9_]{0,31}$` and whose values are single-line strings
-of at most 512 characters, integers, booleans or null. An `error` SHALL consist of a code
+of at most 512 characters, integers, booleans or null. No string SHALL contain a null
+character. An `error` SHALL consist of a code
 matching `^[a-z][a-z0-9_]{0,63}$` and an optional integer exit code, and MUST NOT carry
 free-text output. Any string that contains URL userinfo (`scheme://user@host`) MUST be
 rejected. A journal SHALL hold at most 2000 lines; an append that would exceed the limit
@@ -478,8 +479,22 @@ and joined by newlines, and SHALL count as illegal when the key's lines before i
 different digest, unless the key is already `completed`. A quarantine that an illegal
 operator release causes SHALL be recorded and parked like a new one. A `parked` event SHALL count
 only for the quarantine whose `history_digest` it carries. Any other `parked` event SHALL be
-ignored without a warning, unless the key has no earlier line, which is a merge anomaly. The
-writer MUST NOT append a line identical to one already in the journal.
+ignored without a warning, unless the key has no earlier line, which is a merge anomaly. An
+illegal event that follows an acknowledged quarantine SHALL withdraw the acknowledgement. The
+attempt number of an illegal `started` event SHALL NOT be used for a later attempt. The writer
+MUST NOT append a line identical to one already in the journal, and the journal file itself MUST
+NOT be a symbolic link.
+
+#### Scenario: Attempt number from an anomaly is not used again
+
+- **WHEN** a merge leaves an illegal `started` event with attempt 1 and an operator releases the effect as `not_performed`
+- **THEN** the next attempt is 2
+- **AND** a later merged `failed` event for attempt 1 quarantines the effect instead of closing attempt 2
+
+#### Scenario: Merged line after an acknowledgement parks again
+
+- **WHEN** a merge adds a `started` event of the current attempt after the `parked` event of a quarantine
+- **THEN** the next resolution with a park hook calls it with reason code `merge_anomaly`
 
 #### Scenario: Late park acknowledgement is ignored
 

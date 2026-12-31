@@ -39,7 +39,7 @@
       "type": "string",
       "minLength": 1,
       "maxLength": 256,
-      "pattern": "^(?!.*://[^/\\s@]*@)[^\\r\\n]*$"
+      "pattern": "^(?!.*://[^/\\s@]*@)[^\\u0000\\r\\n]*$"
     },
     "operation_digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
     "at": {
@@ -71,7 +71,7 @@
         "operator_cancelled"
       ]
     },
-    "decided_by": {"type": "string", "minLength": 1, "maxLength": 128, "pattern": "^(?!.*://[^/\\s@]*@)[^\\r\\n]*$"},
+    "decided_by": {"type": "string", "minLength": 1, "maxLength": 128, "pattern": "^(?!.*://[^/\\s@]*@)[^\\u0000\\r\\n]*$"},
     "history_digest": {
       "type": "string",
       "pattern": "^sha256:[0-9a-f]{64}$",
@@ -191,7 +191,7 @@
       "propertyNames": {"pattern": "^[a-z][a-z0-9_]{0,31}$"},
       "additionalProperties": {
         "oneOf": [
-          {"type": "string", "maxLength": 512, "pattern": "^(?!.*://[^/\\s@]*@)[^\\r\\n]*$"},
+          {"type": "string", "maxLength": 512, "pattern": "^(?!.*://[^/\\s@]*@)[^\\u0000\\r\\n]*$"},
           {"type": "integer"},
           {"type": "boolean"},
           {"type": "null"}

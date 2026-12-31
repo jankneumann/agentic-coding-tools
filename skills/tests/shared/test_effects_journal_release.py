@@ -335,3 +335,23 @@ def test_release_without_a_valid_history_digest_is_refused(
             key, verdict="happened", decided_by="jan", history_digest=digest,  # type: ignore[arg-type]
         )
     assert journal.path.read_bytes() == before
+
+
+def test_an_attempt_number_seen_in_an_anomaly_is_not_used_again(tmp_path: Path) -> None:
+    """A late outcome of the merged-in attempt would otherwise close the new one."""
+    ours, theirs = _branch(tmp_path, "ours", 1), _branch(tmp_path, "theirs", 2)
+    for branch in (ours, theirs):
+        branch.request(SCOPE, "deploy", "staging", {})
+    key = theirs.begin(SCOPE, "deploy", "staging", {}).key
+    merged = _merged_from(tmp_path, ours, theirs)
+    theirs.fail(key, code="refused", outcome="not_performed")
+    late = theirs.path.read_bytes().splitlines(keepends=True)[-1]
+
+    merged.release_quarantine(
+        key, verdict="not_performed", decided_by="jan", history_digest=_digest(merged, key)
+    )
+    assert merged.begin(SCOPE, "deploy", "staging", {}).attempt == 2
+    merged.path.write_bytes(merged.path.read_bytes() + late)
+    record = merged.lookup(key)
+    assert record is not None
+    assert (record.state, record.reason_code) == ("quarantined", "merge_anomaly")

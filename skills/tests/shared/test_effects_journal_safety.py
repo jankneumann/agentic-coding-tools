@@ -424,6 +424,23 @@ def test_a_probe_answer_does_not_apply_to_an_attempt_that_replaced_the_probed_on
     assert [escalation.reason_code for escalation in parked] == ["never_replay_interrupted"]
 
 
+def test_a_rerun_is_never_answered_for_a_replaced_attempt(tmp_path: Path) -> None:
+    """A direct caller has no later check like the restart in ``run_effect``."""
+    journal = _journal(tmp_path)
+    journal.begin(SCOPE, "pr_create", "main", {})
+    _die(journal)
+    replacement = _never_replay_twin(tmp_path)
+
+    def probe(_record: ej.EffectRecord) -> ej.ProbeResult:
+        journal.path.write_bytes(replacement)
+        return ej.ProbeResult.absent()
+
+    [resolution] = journal.resolve_interrupted(probes={"pr_create": probe})
+    assert (resolution.action, resolution.record.reason_code) == (
+        "quarantined", "never_replay_interrupted",
+    )
+
+
 def test_an_effect_that_was_closed_during_the_probe_is_not_reported_as_live(tmp_path: Path) -> None:
     journal = _journal(tmp_path)
     key = journal.begin(SCOPE, "pr_create", "main", {}).key
