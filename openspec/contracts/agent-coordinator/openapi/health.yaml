@@ -91,6 +91,10 @@ components:
   schemas:
     Readiness:
       type: object
+      description: >-
+        status is ok only when db is connected and identity is not degraded. A
+        200 can carry identity degraded while the last loaded identities are
+        still usable; status is then degraded too.
       required: [status, db, identity, version]
       properties:
         status: {type: string, enum: [ok, degraded]}

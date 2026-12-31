@@ -225,11 +225,14 @@ def test_ready_can_fail_with_a_reachable_database(
     from src import coordination_api
     from src.config import get_config
 
-    monkeypatch.setattr("asyncpg.connect", AsyncMock())
+    connect = AsyncMock()
+    monkeypatch.setattr("asyncpg.connect", connect)
     monkeypatch.setattr(coordination_api, "_identity_runtime", None)
     monkeypatch.setattr(type(get_config().openbao), "is_enabled", lambda _self: True)
     response = postgres_client.get("/ready")
+    connect.assert_awaited_once()
     assert response.status_code == 503
+    assert response.json()["status"] == "degraded"
     assert response.json()["db"] == "connected"
     assert response.json()["identity"] == "degraded"
 
