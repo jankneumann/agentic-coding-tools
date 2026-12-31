@@ -356,7 +356,7 @@ def test_run_effect_does_not_replay_after_a_newer_attempt_arrives(tmp_path: Path
         running.path.write_bytes(_newer_attempt(tmp_path, running, key))
         raise ej.EffectNotPerformed("rejected")
 
-    with pytest.raises(ej.IllegalTransition):
+    with pytest.raises(ej.EffectNotPerformed):
         ej.run_effect(running, SCOPE, "deploy", "staging", {}, execute=execute)
     with pytest.raises(ej.EffectQuarantined):
         ej.run_effect(running, SCOPE, "deploy", "staging", {}, execute=_must_not_run)
@@ -662,3 +662,98 @@ def test_a_repeated_request_at_the_same_instant_is_kept(tmp_path: Path) -> None:
         assert record is not None and record.state == "cancelled"
     lines = journal.path.read_bytes().splitlines()
     assert len(set(lines)) == len(lines) == 6
+
+
+# ------------------------------------------------------------ the last free line belongs to the operator
+
+
+@pytest.mark.parametrize("free", [0, 1])
+def test_recording_an_anomaly_leaves_the_line_for_its_release(tmp_path: Path, free: int) -> None:
+    journal, key = _merge_anomaly(tmp_path)
+    _fill(journal, ej.MAX_JOURNAL_LINES - free - len(_lines(journal)))
+    before = journal.path.read_bytes()
+    parked: list[str] = []
+    with pytest.raises(ej.EffectQuarantined) as caught:
+        ej.run_effect(
+            journal, SCOPE, "deploy", "staging", {}, execute=_must_not_run,
+            park=lambda escalation: parked.append(escalation.reason_code),
+        )
+    [warning] = caught.value.warnings
+    assert warning.startswith("quarantine_not_recorded: ")
+    assert parked == ["merge_anomaly"], "a human is told even though no line fits"
+    assert journal.path.read_bytes() == before
+    if free:
+        journal.release_quarantine(
+            key, verdict="happened", decided_by="jan", history_digest=_digest(journal, key)
+        )
+        assert journal.begin(SCOPE, "deploy", "staging", {}).action == "skip"
+
+
+def test_an_anomaly_is_recorded_when_its_release_still_fits(tmp_path: Path) -> None:
+    journal, _ = _merge_anomaly(tmp_path)
+    _fill(journal, ej.MAX_JOURNAL_LINES - 2 - len(_lines(journal)))
+    [resolution] = journal.resolve_interrupted()
+    assert resolution.warnings == ()
+    assert _lines(journal)[-1]["event"] == "quarantined"
+
+
+# ------------------------------------------------------------ the caller sees why the effect failed
+
+
+@pytest.mark.parametrize("error", [TimeoutError("slow"), ej.EffectNotPerformed("rejected")])
+def test_the_original_exception_survives_an_outcome_that_cannot_be_recorded(
+    tmp_path: Path, error: Exception
+) -> None:
+    running = _journal(tmp_path)
+
+    def execute() -> dict[str, Any]:
+        running.path.write_bytes(b"not json\n")
+        raise error
+
+    with pytest.raises(type(error)) as caught:
+        ej.run_effect(running, SCOPE, "deploy", "staging", {}, execute=execute)
+    assert caught.value is error
+    [note] = error.__notes__
+    assert note.startswith("effect_outcome_not_recorded: JournalCorrupt: ")
+    assert not running._effect_is_running(), "the lock is given up"
+
+
+# ------------------------------------------------------------ two outcomes for one attempt are reported
+
+
+def _outcome(tmp_path: Path, name: str, execute: Any) -> tuple[bytes, bytes]:
+    """The ``started`` line and the outcome line of one run on one branch."""
+    journal = _elsewhere(tmp_path, name)
+    try:
+        ej.run_effect(journal, SCOPE, "pr_create", "main", {}, execute=execute)
+    except TimeoutError:
+        pass
+    started, outcome = journal.path.read_bytes().splitlines(keepends=True)
+    return started, outcome
+
+
+def _time_out() -> dict[str, Any]:
+    raise TimeoutError
+
+
+@pytest.mark.parametrize("unknown_first", [True, False])
+def test_disagreeing_outcomes_warn_in_either_order(tmp_path: Path, unknown_first: bool) -> None:
+    started, unknown = _outcome(tmp_path, "theirs", _time_out)
+    _, executed = _outcome(tmp_path, "ours", lambda: {"ok": True})
+    outcomes = [unknown, executed] if unknown_first else [executed, unknown]
+    journal = _journal(tmp_path)
+    journal.path.write_bytes(b"".join([started, *outcomes]))
+    [record] = journal._fold().records.values()
+    assert record.state == "completed"
+    [warning] = journal.warnings()
+    assert warning.startswith("merge_anomaly: line 3: ")
+
+
+def test_a_probe_that_settles_an_unknown_outcome_does_not_warn(tmp_path: Path) -> None:
+    journal = _journal(tmp_path)
+    with pytest.raises(TimeoutError):
+        ej.run_effect(journal, SCOPE, "pr_create", "main", {}, execute=_time_out)
+    probe = lambda _record: ej.ProbeResult.present({"ok": True})  # noqa: E731
+    [resolution] = journal.resolve_interrupted(probes={"pr_create": probe})
+    assert resolution.action == "completed"
+    assert journal.warnings() == []

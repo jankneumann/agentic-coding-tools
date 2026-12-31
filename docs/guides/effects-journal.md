@@ -77,9 +77,11 @@ result = run_effect(
   completed effect returns the recorded result without running `execute`.
 - An exception from `execute` is recorded as `failed` with outcome `unknown` and re-raised.
   Raise `EffectNotPerformed(code)` instead when the effect definitively did not happen; it
-  is recorded with outcome `not_performed`, so the effect may be begun again.
+  is recorded with outcome `not_performed`, so the effect may be begun again. If the journal
+  cannot record the outcome, you still get the original exception, with an
+  `effect_outcome_not_recorded` note, and the effect stays unresolved.
 - If a merge or checkout replaces the running attempt in the journal, its outcome is refused
-  with `IllegalTransition`: it says nothing about the attempt that is there now. The next call
+  (`IllegalTransition`, or that note if `execute` raised): it says nothing about the attempt that is there now. The next call
   resolves that one by policy. A checkout in the instant between that check and the write cannot
   be detected, because git does not take the journal's lock.
 - A returned `result` the journal cannot record counts as outcome `unknown`, so a `replayable`
@@ -170,7 +172,7 @@ Creating a ticket through an API that accepts duplicates, for example, is `never
   The journal is never repaired from loop state, git history or the coordinator; a human fixes
   or removes the line.
 - The file merges with `merge=union` (see `.gitattributes`). After a merge, identical
-  duplicate lines are ignored, `completed` stays `completed` (later conflicting events give a
+  duplicate lines are ignored, `completed` stays `completed` (a conflicting outcome gives a
   `merge_anomaly` warning), and any other illegal sequence quarantines the effect with reason
   `merge_anomaly`. The next `run_effect` or `resolve_interrupted` records that quarantine in
   the journal and calls the park hook.
@@ -198,7 +200,10 @@ Until there is a `parked` line, every later `run_effect` or `resolve_interrupted
 calls it again, so a failed hook or a crash in between is not lost. A hook must tolerate being
 called twice for one quarantine: a process can die after the hook and before the `parked` line.
 An illegal line that a merge adds after the `parked` line withdraws it, so the hook is called again.
-A `park_not_recorded` warning means that the journal had no spare line for it.
+A `park_not_recorded` warning means that the journal had no spare line for it. A
+`quarantine_not_recorded` warning means the same for the `quarantined` line of a merge anomaly:
+the effect is still quarantined and the last free line is kept for the release. In both cases
+the hook is called again on every run until the release.
 
 The escalation text names the effect:
 `effect_quarantined: <kind> on <target> (key <12-character prefix>): <reason_code>`.
@@ -223,7 +228,8 @@ Operator procedure:
    (add `--json` for a machine-readable report). Exit codes: `0` clean, `3` an effect is
    unresolved, `4` an effect is quarantined, `2` a usage error or a corrupt journal. While an
    effect is running it says so and prints no `history-digest`: wait until it has ended and
-   read the status again before step 2.
+   read the status again before step 2. The check takes the effect lock for a moment, so an
+   effect that starts at that instant can get `EffectInFlight`; nothing ran, call it again.
 2. Check the target system yourself: did the deploy run, was the comment posted, does the
    PR exist?
 3. Record the verdict:

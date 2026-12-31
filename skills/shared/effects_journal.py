@@ -956,7 +956,16 @@ def _fold_bytes(data: bytes) -> _Fold:
                 )
             continue
         before = f"{rec.state or 'nothing'} (attempt {rec.attempts})"
-        if not _advance(rec, entry, raw):
+        # A run records one outcome. A probe or an operator may settle an unknown
+        # one, but a second one from the run itself was merged in.
+        second_outcome = rec.state == "indeterminate" and entry.get("resolution") == "executed"
+        if _advance(rec, entry, raw):
+            if second_outcome:
+                fold.warnings.append(
+                    f"merge_anomaly: line {number}: completed after an unknown outcome of the "
+                    f"same attempt for {key[:12]}; completed is kept"
+                )
+        else:
             fold.warnings.append(
                 f"merge_anomaly: line {number}: {entry['event']} is illegal after "
                 f"{before} for {key[:12]}; quarantined"
@@ -999,9 +1008,14 @@ def _lines_needed(fold: _Fold, entry: Mapping[str, Any]) -> int:
 
     An opening line pays for that room and a closing line uses it up, so an
     effect that was allowed to start can always have its outcome recorded. A
-    ``parked`` line closes nothing and may not take that room either.
+    ``parked`` line closes nothing and may not take that room either. Recording
+    a merge anomaly changes nothing in the fold, so it must leave a line for the
+    operator release.
     """
     event = entry["event"]
+    if event == "quarantined":
+        rec = fold.records.get(entry["key"])
+        return 2 if rec is not None and rec.anomaly_unrecorded else 1
     if event == "parked":
         return 1 + sum(_closing_lines(r) for r in fold.records.values())
     if event not in ("requested", "started"):
@@ -1508,6 +1522,8 @@ class EffectsJournal:
         """Make a merge anomaly's quarantine durable; None when already done.
 
         Needs only the append lock: the line states what the fold already says.
+        Without room for it the effect is still quarantined, so that is reported
+        with a ``quarantine_not_recorded`` warning.
         """
         rec: _Rec | None = None
 
@@ -1526,7 +1542,12 @@ class EffectsJournal:
             )
 
         seen = len(self._op_warnings)
-        entry = self._write(decide)
+        try:
+            entry = self._write(decide)
+        except JournalFull as exc:
+            assert rec is not None
+            self._op_warnings.append(f"quarantine_not_recorded: {exc}")
+            return self._quarantined(rec.identity, rec.freeze(), seen)
         if entry is None:
             return None
         assert rec is not None
@@ -1817,7 +1838,8 @@ class EffectsJournal:
 
     def warnings(self) -> list[str]:
         """``torn_tail`` and ``merge_anomaly`` warnings of the current fold, then this
-        instance's own: a torn tail it cut off, a failed observer, a missing ``parked`` line."""
+        instance's own: a torn tail it cut off, a failed observer, a ``quarantined`` or
+        ``parked`` line that did not fit."""
         return list(self._fold().warnings) + list(self._op_warnings)
 
 
@@ -1836,6 +1858,20 @@ def _exception_exit_code(exc: BaseException) -> int | None:
     return code if _is_int(code) else None
 
 
+def _record_failure(
+    journal: EffectsJournal, key: str, original: BaseException, **outcome: Any
+) -> None:
+    """Record why ``original`` ended the run, without ever replacing it.
+
+    An outcome that cannot be recorded leaves the effect unresolved, which policy
+    decides later. The caller still gets ``original``, with a note about that.
+    """
+    try:
+        journal.fail(key, **outcome)
+    except (EffectsJournalError, OSError) as exc:
+        original.add_note(f"effect_outcome_not_recorded: {type(exc).__name__}: {exc}")
+
+
 def _execute(
     journal: EffectsJournal, key: str, execute: Callable[[], Mapping[str, Any]]
 ) -> Mapping[str, Any]:
@@ -1843,11 +1879,15 @@ def _execute(
         try:
             result = execute()
         except EffectNotPerformed as exc:
-            journal.fail(key, code=exc.code, outcome="not_performed", exit_code=exc.exit_code)
+            _record_failure(
+                journal, key, exc, code=exc.code, outcome="not_performed", exit_code=exc.exit_code
+            )
             raise
         except BaseException as exc:
-            journal.fail(
+            _record_failure(
+                journal,
                 key,
+                exc,
                 code=_exception_code(exc),
                 outcome="unknown",
                 exit_code=_exception_exit_code(exc),
@@ -1855,8 +1895,8 @@ def _execute(
             raise
         try:
             journal.complete(key, result)
-        except EntryInvalid:
-            journal.fail(key, code="result_invalid", outcome="unknown")
+        except EntryInvalid as exc:
+            _record_failure(journal, key, exc, code="result_invalid", outcome="unknown")
             raise
         return MappingProxyType(dict(result))
     finally:
@@ -1881,7 +1921,8 @@ def run_effect(
     terminal event. An exception from ``execute`` is recorded as ``failed``
     with outcome ``unknown`` (code from the exception type, never its message)
     unless it is ``EffectNotPerformed``, recorded as ``not_performed``; the
-    exception propagates either way. Raises ``EffectQuarantined`` (after the
+    exception propagates either way, with a note if its outcome could not be
+    recorded. Raises ``EffectQuarantined`` (after the
     ``quarantined`` line is durable and ``park`` was tried, unless an earlier
     call already parked it) or ``EffectInFlight``.
     """

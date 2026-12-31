@@ -383,7 +383,8 @@ rejected. A journal SHALL hold at most 2000 lines; an append that would exceed t
 MUST raise `JournalFull` and append nothing. A `requested` or `started` event SHALL also be
 refused with `JournalFull` unless room remains for every line needed to close all open
 effects. An interrupted effect that policy would run again but whose next `started` event
-does not fit SHALL be quarantined with reason code `journal_full`.
+does not fit SHALL be quarantined with reason code `journal_full`. A `quarantined` event that
+records a merge anomaly SHALL be appended only if room for the operator release remains.
 
 #### Scenario: Result stores observable identifiers
 
@@ -428,6 +429,12 @@ does not fit SHALL be quarantined with reason code `journal_full`.
 - **THEN** its outcome, a later quarantine and the operator release can all still be appended
 - **AND** a `parked` event that would take one of those lines is not appended, which is reported as a `park_not_recorded` warning
 - **AND** `begin` for a further new effect raises `JournalFull` before that effect runs
+
+#### Scenario: Recording a merge anomaly leaves room for its release
+
+- **WHEN** one free line is left, a merge anomaly is not recorded yet and `run_effect` is called for that effect
+- **THEN** nothing is appended, the park hook is called and `EffectQuarantined` is raised with a `quarantine_not_recorded` warning
+- **AND** an operator can release the effect
 
 ### Requirement: Coordinator Independence
 
@@ -553,6 +560,11 @@ NOT be a symbolic link.
 - **WHEN** a merged journal contains a `completed` event followed by a `failed` event with outcome `not_performed` for the same key
 - **THEN** the key's state is `completed` and a `merge_anomaly` warning is reported
 
+#### Scenario: Completed and unknown outcomes of one attempt are reported
+
+- **WHEN** a merge places a `completed` event with resolution `executed` and a `failed` event with outcome `unknown` for the same attempt in either order
+- **THEN** the key's state is `completed` and a `merge_anomaly` warning is reported
+
 #### Scenario: Outcome of an older attempt does not close a newer one
 
 - **WHEN** a merge places a `failed` event with outcome `not_performed` for attempt 1 after the `started` event of attempt 2
@@ -647,7 +659,8 @@ terminal event. It SHALL NOT invoke the execute callable when, after the `starte
 observer, that line is no longer the effect's open attempt or has an outcome; it SHALL then decide again from the
 journal. An exception from the execute callable SHALL be recorded as `failed` with
 outcome `unknown` unless the callable raises `EffectNotPerformed`, which SHALL be recorded
-as outcome `not_performed`; the original exception SHALL propagate.
+as outcome `not_performed`; the original exception SHALL propagate, also when that event cannot
+be recorded, in which case it SHALL carry a note that names the journal error.
 
 #### Scenario: Clean run records started then completed
 

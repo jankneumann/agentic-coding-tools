@@ -242,7 +242,8 @@ file about union merges applies to structured documents (`uv.lock`); a JSONL eve
 line-oriented and append-only, which is the case union merge is correct for. After a union
 merge a key's events may interleave if both branches touched it. Fold rules: identical
 duplicate lines are ignored; `completed` is absorbing (later conflicting events produce a
-`merge_anomaly` warning); any other illegal sequence resolves the key to `quarantined` with
+`merge_anomaly` warning, and so does an `executed` completion after `failed(unknown)` for the
+same attempt); any other illegal sequence resolves the key to `quarantined` with
 reason `merge_anomaly`. A closing line whose `attempt` is not the current one is such a
 sequence: without the attempt number, a late `failed(not_performed)` for attempt 1 merged in
 after `started` attempt 2 would close attempt 2 and allow a third execution. The same holds
@@ -363,7 +364,9 @@ the append lock and syncs the file.
   its outcome recorded. Another attempt needs that room again. When it is missing,
   `resolve_interrupted` quarantines with `journal_full` instead of answering `rerun`: an
   effect left `started` could be neither run nor released. A `parked` line closes nothing, so it
-  is refused when it would take that room. A union merge can still exceed the limit; that journal refuses all
+  is refused when it would take that room. A `quarantined` line for a merge anomaly states what
+  the fold already says, so it is only written if the release still fits after it; otherwise the
+  caller gets a `quarantine_not_recorded` warning. A union merge can still exceed the limit; that journal refuses all
   appends.
 - `target`: single line without control characters, <= 256 chars. `result`: flat, <= 8 entries, keys
   `^[a-z][a-z0-9_]{0,31}$`, values single-line str <= 512, int, bool or null.
