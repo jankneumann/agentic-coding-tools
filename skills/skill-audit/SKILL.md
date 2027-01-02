@@ -1,6 +1,6 @@
 ---
 name: skill-audit
-description: Audit a SKILL.md for model-tier fit — classify its sections by layer (contract, constraint, procedure, teaching), profile which dispatch tiers run it, join capability-gap evidence to those tiers, and emit a findings ledger, a stamped report, and candidate-work stubs. Read-only over the audited skill. Not the coordinator audit trail and not the audit-choices decision ledger.
+description: Audit a SKILL.md for model-tier fit and propose changes from dispatch and failure evidence. Use audit-choices for decisions and the coordinator for audit events.
 category: Development
 tags: [skills, rightsizing, model-tiers, archetypes, evidence, read-only]
 triggers:

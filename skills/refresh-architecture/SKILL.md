@@ -1,6 +1,6 @@
 ---
 name: refresh-architecture
-description: Refresh architecture analysis artifacts (docs/architecture-analysis/) from the codebase
+description: Rebuild architecture reports and dependency graphs under docs/architecture-analysis/ from the source tree.
 category: Architecture
 tags: [architecture, analysis, graph, validation, views]
 triggers:

@@ -6,21 +6,16 @@ container-based environments).
 
 ## How Hooks Apply to Cloud Sessions
 
-`.claude/hooks.json` is a **project-level** file checked into the repository.
-When Claude Code starts a cloud/remote session it clones the repo first, then
-loads project settings — including hooks — from the working tree. No extra
-setup is needed; hooks are active in every environment that checks out this
-repo.
+The repository tracks [Claude project settings](../.claude/settings.json)
+and [Codex hooks](../.codex/hooks.json). Inspect those files for the active
+commands and confirm the hosted environment supports the hooks you need.
+This toolkit ignores runtime skill copies. [Sync the mirrors](guides/skills.md)
+during bootstrap if the checkout lacks them.
 
-The same applies to `.claude/settings.json` (permissions, deny lists, output
-style) and `.claude/skills/` (installed skill copies).
+### Coordinator hook behavior
 
-### Hook Script Behavior
-
-All hook scripts use Python's stdlib `urllib.request` for HTTP calls — no
-third-party packages required. This ensures they work in any Python
-environment, including cloud containers where only the system Python is
-available.
+The lifecycle scripts in the [session bootstrap skill](../skills/session-bootstrap/SKILL.md)
+use the Python standard library for coordinator requests.
 
 | Hook Event | Script | What It Does | Requires Auth |
 |------------|--------|-------------|---------------|
@@ -65,44 +60,20 @@ which does **post-hoc transcript analysis** on `Stop` events.
 3. It extracts conversation turns and tool invocations into Langfuse traces
 4. State is tracked incrementally (only new messages since last run)
 
-### Cloud Compatibility
+### Enabling Langfuse in a hosted session
 
-| Requirement | Status |
-|-------------|--------|
-| Transcript files exist | Yes (`~/.claude/projects/` is populated in cloud) |
-| `langfuse` package available | No (not in system Python) |
-| `uv` available for dynamic install | Yes |
-| Currently in hooks.json | **No** (optional addition) |
+Claude project settings already register the
+[Stop wrapper](../skills/langfuse/scripts/run_stop_hook.sh). Leave
+`LANGFUSE_ENABLED` unset to keep it idle. MCP access alone does not turn on
+tracing. Only enable tracing for a session whose contents may be sent to the
+chosen Langfuse project.
 
-### Enabling Langfuse in Cloud
-
-To enable, add the Langfuse hook to `.claude/hooks.json` using `uv run` for
-dependency resolution:
-
-```json
-{
-  "hooks": {
-    "Stop": [
-      {
-        "type": "command",
-        "command": "python3 agent-coordinator/scripts/report_status.py"
-      },
-      {
-        "type": "command",
-        "command": "uv run --with 'langfuse>=3.0,<4.0' agent-coordinator/scripts/langfuse_hook.py"
-      }
-    ]
-  }
-}
-```
-
-Required environment variables:
-- `LANGFUSE_ENABLED=true`
-- `LANGFUSE_PUBLIC_KEY=pk-lf-...`
-- `LANGFUSE_SECRET_KEY=sk-lf-...`
-- `LANGFUSE_HOST=https://cloud.langfuse.com` (or self-hosted URL)
-
-The Langfuse host must also be in the platform egress allowlist.
+Check that the runner provides a transcript, `uv` or the compatible installed
+SDK, and egress to the Langfuse host. Supply `LANGFUSE_PUBLIC_KEY`,
+`LANGFUSE_SECRET_KEY` and `LANGFUSE_HOST` from the environment or OpenBao.
+Set `LANGFUSE_ENABLED=true` before starting Claude Code. See the
+[Stop hook guide](../skills/langfuse/references/stop-hook.md) for consumer
+installation, verification and removal.
 
 ## Network Configuration
 
@@ -154,27 +125,11 @@ COORDINATION_ALLOWED_HOSTS=coord.rotkohl.ai,your-app.railway.app
 
 **Built-in allowlist** (always permitted): `localhost`, `127.0.0.1`, `::1`
 
-### 3. Settings Deny List (Claude Code Level)
+### 3. Claude Code permissions
 
-`.claude/settings.json` can deny specific tool patterns. The current deny
-list includes `Bash(curl *)`, which prevents direct `curl` commands but does
-**not** affect Python's `urllib` (used by all coordinator hook scripts).
-
-```json
-{
-  "permissions": {
-    "deny": [
-      "Bash(curl *)"
-    ]
-  }
-}
-```
-
-If you need `curl` for debugging, move the pattern to `ask` instead of `deny`:
-
-```json
-"ask": ["Bash(curl *coord.rotkohl.ai*)"]
-```
+Review the project’s [permission rules](../.claude/settings.json) for the
+specific command and host. The current settings scope curl allowances to
+selected URLs. Shell permissions and platform egress are independent.
 
 ## Required Environment Variables
 
@@ -183,7 +138,7 @@ These must be set in the cloud session environment for coordinator access:
 | Variable | Required | Example | Used By |
 |----------|----------|---------|---------|
 | `COORDINATION_API_URL` | Yes | `https://coord.rotkohl.ai` | All hook scripts, `check_coordinator.py`, `coordination_bridge.py` |
-| `COORDINATION_API_KEY` | Yes | `91a8925e...` | HTTP `X-API-Key` header and key-bound identity resolution |
+| `COORDINATION_API_KEY` | Yes | Secret manager reference | HTTP `X-API-Key` header and key-bound identity resolution |
 | `COORDINATION_ALLOWED_HOSTS` | Yes | `coord.rotkohl.ai` | SSRF allowlist in bridge |
 | `AGENT_ID` | Optional legacy | `claude-remote` | Hook hint only; API-key identity wins when bound |
 | `AGENT_TYPE` | Optional legacy | `claude_code` | Hook hint only; API-key identity wins when bound |

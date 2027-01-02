@@ -1,6 +1,6 @@
 ---
 name: expedite
-description: Readiness gate for sync-point operations — inspect validation, rework, and active-agent state before merge
+description: Check validation, rework and active agents before a merge or other operation on the shared checkout.
 category: Workflow
 tags: [validation, gate, expediter, sync-point]
 triggers:

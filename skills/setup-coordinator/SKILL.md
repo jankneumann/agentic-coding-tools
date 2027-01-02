@@ -1,6 +1,6 @@
 ---
 name: setup-coordinator
-description: Configure and verify coordinator access for CLI MCP and Web/Cloud HTTP runtimes
+description: Detect, configure and verify coordinator connectivity for CLI MCP and hosted HTTP sessions.
 category: Coordination
 tags: [coordinator, mcp, http, setup, parity]
 triggers:
@@ -94,8 +94,8 @@ make -C "$COORDINATOR_DIR" mcp-setup
 make -C "$COORDINATOR_DIR" hooks-setup
 ```
 
-Fill in real values in `.secrets.yaml` first, and restart each CLI after MCP
-registration. Hook installation is user-scoped and applies from any repository.
+Fill in `.secrets.yaml` first. For one client, use `claude-mcp-setup` or `codex-mcp-setup`.
+These store the DSN in user config. Restart the CLI. Hooks also apply across repositories.
 
 ## Profile Configuration
 

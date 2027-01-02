@@ -165,7 +165,7 @@ High-level workflow skills stay stable, but their internals follow this preceden
 1. Agent-native OpenSpec assets for the active runtime
 2. Direct `openspec` CLI fallback
 
-Runtime asset locations:
+When installed separately by OpenSpec, runtime assets can be found in the following locations. The toolkit installer does not supply these generated OpenSpec commands.
 - Claude: `.claude/commands/opsx/*.md`, `.claude/skills/openspec-*/SKILL.md`
 - Codex: `.agents/skills/openspec-*/SKILL.md`
 
@@ -203,7 +203,10 @@ Use the existing rsync workflow (no alternate distribution path):
 skills/install.sh --mode rsync --agents claude,agents --deps none --python-tools none
 ```
 
-After sync, any drift between canonical and runtime mirrors is a parity defect.
+Verify both copies with `bash skills/install.sh --check`. Use the
+[catalogue](skills-catalogue.md) to distinguish direct commands from internal
+helpers. [MCP registration](cross-repo-setup.md#mcp-server-access) is independent
+of this sync.
 
 ### Optional: expose skills to the Grok CLI (operator setup)
 
@@ -442,7 +445,7 @@ Updates OpenSpec spec files to reflect what was actually built. Used after imple
 
 This skill has been **removed**. It originally integrated OpenSpec proposals with [Beads](https://github.com/cdunlap/beads) for issue tracking and a worktree-per-task execution model. After the `2026-04-22-replace-beads-with-builtin-tracker` change, issue tracking moved to the `agent-coordinator`'s built-in tracker, and the orchestration responsibilities were folded into other skills:
 
-- **Issue seeding from OpenSpec tasks** → handled by `/plan-feature` Gate 2 (see `coordinator-task-status-renderer` in CLAUDE.md)
+- **Issue seeding from OpenSpec tasks** → handled by `/plan-feature` Gate 2 (see [the status renderer](guides/workflow.md#infrastructure-skills))
 - **Worktree-per-task dispatch** → handled by `/implement-feature` via `skills/worktree/scripts/worktree.py`
 - **Parallel agent coordination** → handled by `parallel-infrastructure` (DAG scheduler) and the coordinator's lease/heartbeat system
 

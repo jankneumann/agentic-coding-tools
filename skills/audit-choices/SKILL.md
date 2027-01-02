@@ -1,6 +1,6 @@
 ---
 name: audit-choices
-description: Independent, read-only audit of implementation-time decisions made where the spec was silent, producing a schema-valid choices ledger
+description: Audit implementation decisions the spec left open. Produce a read-only choices ledger for a change or commit range.
 category: Git Workflow
 tags: [openspec, review, audit, decisions, read-only]
 triggers:

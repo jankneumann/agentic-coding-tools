@@ -13,7 +13,9 @@ Read these before contributing infrastructure changes:
 ## Discovery & Reference
 
 - [Using Supervise](supervise.md) — Operator guide for intake, cycle digests, roadmap approval, and execution.
-- [Skills Catalogue](../skills-catalogue.md) — Discoverable index of every skill grouped by purpose; trigger + related + user_invocable per skill
+- [Skills Catalogue](../skills-catalogue.md) — Direct commands and internal helpers grouped by purpose
+- [Generated skill inventory](../architecture-analysis/skills-inventory.md) — Descriptions and visibility from each canonical skill
+- [2026 setup review](../reports/agent-setup-2026.md) — Skill, MCP and shared instruction history and retention decisions
 - [Agent Coordinator](../agent-coordinator.md) — Architecture overview, capabilities, design pointers
 - [Architecture Artifacts](../architecture-artifacts.md) — Auto-generated codebase analysis, key files, refresh commands
 - [Software Factory Tooling](../software-factory-tooling.md) — Factory intelligence patterns

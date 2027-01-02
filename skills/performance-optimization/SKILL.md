@@ -1,14 +1,6 @@
 ---
 name: performance-optimization
-description: |
-  Optimizes application performance with the MEASURE → IDENTIFY → FIX →
-  VERIFY → GUARD workflow. Covers frontend Core Web Vitals (LCP ≤ 2.5s,
-  INP ≤ 200ms, CLS ≤ 0.1), bundle budgets, and React re-render hygiene,
-  PLUS backend latency budgets, Postgres/MySQL EXPLAIN ANALYZE workflows,
-  N+1 query detection, connection-pool sizing, and async profiling with
-  py-spy / cProfile. Use when performance requirements exist, when Core
-  Web Vitals or p95 latency miss thresholds, or when profiling reveals
-  bottlenecks that need fixing.
+description: Measure and fix performance bottlenecks in web interfaces, backend services or database queries. Verify gains against a baseline.
 category: Performance
 tags: [performance, web-vitals, lcp, inp, cls, profiling, n+1, postgres, mysql, py-spy, cprofile, react]
 triggers:

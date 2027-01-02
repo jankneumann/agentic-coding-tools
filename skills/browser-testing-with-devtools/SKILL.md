@@ -1,13 +1,6 @@
 ---
 name: browser-testing-with-devtools
-description: |
-  Tests in real browsers via Chrome DevTools MCP. Use when building or debugging anything
-  that runs in a browser. Use when you need to inspect the DOM, capture console errors,
-  analyze network requests, profile performance, or verify visual output with real
-  runtime data. This is an infrastructure skill loaded by other testing/debugging skills;
-  it is not directly user-invocable. Trigger phrases (when called by another skill):
-  "verify in the browser", "capture console errors", "screenshot the page", "profile Core
-  Web Vitals", "inspect the DOM".
+description: Inspect DOM, console, network, screenshots and performance via Chrome DevTools MCP during browser debugging or verification.
 category: Testing
 tags: [browser, devtools, mcp, runtime-verification, accessibility, performance, infrastructure]
 triggers:
@@ -18,6 +11,7 @@ triggers:
   - "screenshot before and after"
   - "chrome devtools MCP"
 user_invocable: false
+user-invocable: false
 related:
   - test-driven-development
   - debugging-and-error-recovery
@@ -47,20 +41,21 @@ This skill is **infrastructure**: it is loaded as `related:` from `test-driven-d
 
 ### Installation
 
-```bash
-# Add Chrome DevTools MCP server to your Claude Code config
-# In your project's .mcp.json or Claude Code settings:
+If the client already exposes Chrome DevTools, reuse it. Otherwise, for an
+approved browser session, merge this entry into the project's MCP configuration.
+Use an isolated browser profile and test data. See the
+[Chrome DevTools MCP setup guide](https://github.com/ChromeDevTools/chrome-devtools-mcp).
+
+```json
 {
   "mcpServers": {
     "chrome-devtools": {
       "command": "npx",
-      "args": ["@anthropic/chrome-devtools-mcp@latest"]
+      "args": ["-y", "chrome-devtools-mcp@latest", "--isolated", "--no-usage-statistics"]
     }
   }
 }
 ```
-
-For Python-based harnesses that drive the same MCP server, the install is identical — the MCP transport is language-agnostic. The agent connects to the same `chrome-devtools` server regardless of whether the parent skill is shelling out to `npm test` or `pytest`.
 
 ### Available Tools
 

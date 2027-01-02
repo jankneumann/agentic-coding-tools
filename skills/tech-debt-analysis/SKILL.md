@@ -1,6 +1,6 @@
 ---
 name: tech-debt-analysis
-description: Analyze codebase for structural tech debt using software design principles from Fowler's Refactoring, the Design Stamina Hypothesis, and the AWS Builders' Library
+description: Find structural technical debt, estimate how it slows delivery and prioritize refactoring using design and operational evidence.
 category: Architecture
 tags: [tech-debt, refactoring, code-quality, complexity, coupling, duplication, design-stamina]
 triggers:

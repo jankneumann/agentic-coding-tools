@@ -1,6 +1,6 @@
 ---
 name: collect-transcripts
-description: Ingest raw session transcripts from coding-agent harnesses via vendor-specific adapters, normalize to a common event schema, triage for struggle signals, and write structured findings to episodic memory
+description: Normalize coding-agent session transcripts into common events and identify sessions for replay or investigation.
 category: Git Workflow
 tags: [transcripts, session-mining, capability-gaps, harness, multi-vendor]
 triggers:

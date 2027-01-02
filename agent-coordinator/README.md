@@ -98,7 +98,13 @@ make claude-mcp-setup   # Claude Code
 make codex-mcp-setup    # Codex CLI
 ```
 
-This registers the coordination MCP server at user scope. Restart the CLI to activate.
+These targets register a user-wide stdio server via `run_mcp.py` so the CLI
+can start it from another checkout. Use a stable coordinator checkout.
+Registration stores `POSTGRES_DSN` in the selected client’s configuration.
+Keep that file private. For HTTP access and the optional Claude profile
+switcher, see [MCP server access](../docs/cross-repo-setup.md#mcp-server-access).
+
+Restart the selected CLI to activate the registration.
 
 ### 5. Install Lifecycle Hooks (Notifications & Status Reporting)
 
@@ -375,7 +381,7 @@ supabase db pull
 ### Docker Build Context (repo root — D8 Strategy A)
 
 The gen-eval framework was extracted to a sibling package at `packages/gen-eval/`
-(see [OpenSpec change extract-gen-eval-package](../openspec/changes/extract-gen-eval-package/proposal.md)).
+(see [OpenSpec change extract-gen-eval-package](../openspec/changes/archive/2026-09-08-extract-gen-eval-package/proposal.md)).
 The `Dockerfile` now uses a **repo-root build context** so it can `COPY` both
 `agent-coordinator/` and `packages/gen-eval/` in a single build:
 

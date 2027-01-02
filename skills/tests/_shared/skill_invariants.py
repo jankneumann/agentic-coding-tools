@@ -83,6 +83,8 @@ def _references_root(skill_path: Path) -> Path | None:
 def assert_references_resolve(skill_path: Path) -> None:
     """Assert every references/<file>.md citation resolves in installed layout."""
     _, body = _read_skill(skill_path)
+    # Vendor docs (e.g. Neon) also have /references/ URLs outside the install.
+    body = re.sub(r"https?://[^\s)<>`]+", "", body)
     cited = set(re.findall(r"references/([A-Za-z0-9._/-]+\.md)", body))
     if not cited:
         return

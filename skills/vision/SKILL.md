@@ -1,13 +1,6 @@
 ---
 name: vision
-description: >
-  Draft and stress-test a VISION.md for a repository, then iterate with the author
-  until they approve it. Mines the repo's real decision record — OpenSpec specs and
-  archived change proposals, capability-timeline ADRs, merged PRs, git history — for
-  evidence, drafts the vision as a testable acceptance policy, and stress-tests it
-  with fault-line hypotheticals only the author can answer. Use on /vision, or when
-  asked to write, refine, or stress-test a project vision, a statement of what a
-  project refuses to become, or contribution-acceptance criteria.
+description: Draft and stress-test VISION.md using repository decisions, trade-offs and hypothetical cases. Iterate with the author until approved.
 category: Documentation
 tags:
   - vision

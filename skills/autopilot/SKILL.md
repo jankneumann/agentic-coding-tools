@@ -1,6 +1,6 @@
 ---
 name: autopilot
-description: "Orchestrate the full plan-review-implement-validate-PR lifecycle with multi-vendor review convergence"
+description: Run one OpenSpec change from planning through review, implementation, validation and PR creation with multiple reviewers.
 category: Git Workflow
 tags: [automation, lifecycle, multi-vendor, review, convergence]
 triggers:

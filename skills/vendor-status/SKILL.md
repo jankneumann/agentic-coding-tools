@@ -1,6 +1,6 @@
 ---
 name: vendor-status
-description: Check all configured vendors' readiness in one shot
+description: Check readiness, authentication and dispatch modes for the configured agent vendors.
 category: Infrastructure
 tags: [vendor, health, status, diagnostic]
 triggers:

@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from skill_invariants import assert_frontmatter_parses
+from skill_invariants import assert_frontmatter_parses, assert_references_resolve, assert_related_resolve
 
 SKILLS_ROOT = Path(__file__).resolve().parents[2]
 SKILL_DIRS = sorted(p.parent for p in SKILLS_ROOT.glob("*/SKILL.md"))
@@ -38,3 +38,9 @@ def test_loader_frontmatter(skill_dir: Path):
     assert isinstance(description, str) and description.strip(), (
         f"{skill_dir.name}/SKILL.md: frontmatter needs a non-empty description"
     )
+
+
+@pytest.mark.parametrize("skill_dir", SKILL_DIRS, ids=lambda p: p.name)
+def test_installed_skill_references(skill_dir: Path):
+    assert_related_resolve(skill_dir)
+    assert_references_resolve(skill_dir)

@@ -1,6 +1,6 @@
 ---
 name: codebase-atlas
-description: Render the architecture graph as a single self-contained interactive HTML page — foldable structure tree, animated dependency graph, and cross-connection tracing
+description: Render a whole repository’s architecture graph as interactive, self-contained HTML with a structure tree and dependency links.
 category: Architecture
 tags: [architecture, visualization, documentation, html, navigation]
 user_invocable: true

@@ -1,15 +1,6 @@
 ---
 name: api-and-interface-design
-description: |
-  Guides stable API and interface design for REST endpoints, GraphQL schemas,
-  module boundaries, and component contracts. Use when designing new APIs,
-  defining type contracts between modules, establishing boundaries between
-  frontend and backend, or modifying existing public interfaces. Covers
-  Hyrum's Law, contract-first design, the One-Version Rule, REST resource
-  patterns, pagination, PATCH semantics, and idiomatic type-system patterns
-  in both TypeScript (discriminated unions, branded types) and Python
-  (Pydantic discriminated unions, NewType branded types, FastAPI route
-  shapes, frozen dataclasses).
+description: Design or review REST, GraphQL, module and component contracts. Check compatibility, pagination, errors and typed boundaries.
 category: Engineering
 tags: [api, interface, rest, contracts, hyrum, typescript, python, fastapi, pydantic, validation]
 triggers:

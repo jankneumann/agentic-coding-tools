@@ -1,6 +1,6 @@
 ---
 name: update-specs
-description: Update OpenSpec specs to reflect implementation reality after debugging, testing, and review
+description: Reconcile OpenSpec specifications with verified implementation behavior after debugging, testing or review.
 category: Git Workflow
 tags: [openspec, specs, feedback, documentation, sync]
 triggers:

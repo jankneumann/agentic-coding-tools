@@ -1,14 +1,6 @@
 ---
 name: context-engineering
-description: |
-  Curates the right context for an agent at the right time. Loaded by orchestrator skills
-  (plan-feature, implement-feature, validate-feature) when a worker is about to start a
-  task and needs to decide which rules, specs, source files, errors, and conversation
-  history to surface. Covers the 5-level context hierarchy, named packing strategies,
-  and the most common failure modes (starvation, flooding, stale context, missing
-  examples, implicit knowledge, silent confusion). Tied to this repo's coordinator,
-  work-packages.yaml scope rules, worktree branching, and OPENSPEC_BRANCH_OVERRIDE
-  handoff conventions.
+description: Select rules, specs, code and failure evidence for a workflow phase or delegated task within its context budget.
 category: Methodology
 tags: [context, methodology, orchestration, work-packages, scope, handoff]
 triggers:
@@ -18,6 +10,7 @@ triggers:
   - "context starvation"
   - "context flooding"
 user_invocable: false
+user-invocable: false
 related:
   - plan-feature
   - implement-feature

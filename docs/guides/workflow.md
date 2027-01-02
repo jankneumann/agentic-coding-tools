@@ -1,12 +1,15 @@
 # Workflow
 
-Unified skills with **tiered execution** — each skill auto-selects its tier at startup based on coordinator availability and feature complexity:
+Use the [catalogue](../skills-catalogue.md) to find a command or its internal helpers.
+Feature workflows select a tier using coordinator availability and task complexity.
+A skill installation does not register MCP servers. Check existing tools and the
+[HTTP fallback](../cross-repo-setup.md#mcp-server-access) before changing client settings.
 
 | Tier | When | Planning Artifacts | Execution |
 |------|------|-------------------|-----------|
 | **Coordinated** | Coordinator available | Contracts + work-packages + resource claims | Multi-agent DAG via coordinator |
 | **Local parallel** | No coordinator, complex feature | Contracts + work-packages (no claims) | DAG via built-in Agent parallelism |
-| **Sequential** | Simple feature | Tasks.md + contracts + work-packages (single package) | Single-agent sequential |
+| **Sequential** | Simple feature | tasks.md + contracts + work-packages (single package) | Single-agent sequential |
 
 ```
 /explore-feature [focus-area] (optional)               → Candidate shortlist for next work
@@ -37,6 +40,9 @@ Validation is automatic: `/implement-feature` runs environment-safe checks (spec
 Old `linear-*` and `parallel-*` prefixed names are accepted as trigger aliases (e.g., "parallel plan feature" triggers `/plan-feature` with at least local-parallel tier).
 
 ## Infrastructure Skills
+
+- **`ownership-runtime`** resolves owners and projects `CODEOWNERS`.
+- **`project-context-runtime`** defines the records used by **`project-context-refresh`** to generate and check documentation and contracts.
 
 - **`coordination-bridge`** — Coordinator detection (`check_coordinator.py`) and HTTP fallback bridge
 - **`parallel-infrastructure`** — Shared parallel execution scripts: DAG scheduler, review dispatcher, consensus synthesizer, scope checker. Also carries the deterministic review-preprocessing pipeline ported from alibaba/open-code-review (Apache-2.0): five-gate file selection, path-glob rule groups, ingest-time line resolution, per-vendor coverage scoring, a diff-grounded fact-check pass, and an optional `ocr-local` reviewer vendor — see the skill's own SKILL.md and openspec change `add-deterministic-review-preprocessing`

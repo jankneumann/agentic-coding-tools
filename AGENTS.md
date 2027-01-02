@@ -1,79 +1,68 @@
-
 # Project Guidelines
 
-This is a multi-agent coordination system. Each section below links to its full guide.
+## Worktree Management
+
+Start in the shared checkout for inspection. For local edits, use a managed worktree
+from the current `origin/main`. Keep user settings, credentials and unrelated work
+out of commits. [Worktree management](docs/guides/worktree-management.md) covers
+isolated cloud runs, agent branches and sync-point exceptions.
 
 ## Workflow
 
-Unified skills with tiered execution (coordinated / local-parallel / sequential). Skills auto-select tier at startup based on coordinator availability and feature complexity.
-See [full workflow guide](docs/guides/workflow.md) for skill commands, infrastructure skills, and observability frontends.
+Choose a [skill](docs/skills-catalogue.md) by task. The [workflow guide](docs/guides/workflow.md)
+covers feature and roadmap approval gates, coordinated execution, local parallel
+work and sequential runs. Check which coordinator tools are available before
+registering a server. [MCP setup](docs/cross-repo-setup.md#mcp-server-access)
+distinguishes project settings from changes that affect other repositories.
 
 ## Sub-Agent Authorization (standing grant)
 
-**The user has pre-authorized sub-agent dispatch for this repository.** Invoking any
-orchestrator skill here — `autopilot`, `autopilot-roadmap`, `plan-feature`,
-`implement-feature`, `validate-feature`, `iterate-on-*`, `parallel-review-*`,
-`prototype-feature`, `fix-scrub` — **constitutes the user's explicit request to spawn
-sub-agents**, because multi-agent dispatch is the defined execution model of those
-skills, not an optimization layered on top. The per-phase archetypes in
-`agent-coordinator` exist precisely to route those sub-agents to specific
-vendor/model/thinking tiers; a run that declines to dispatch does not produce a
-degraded version of the intended result, it produces a different and unintended one.
+Invoking `autopilot`, `autopilot-roadmap`, `plan-feature`, `implement-feature`,
+`validate-feature`, `iterate-on-*`, `parallel-review-*`, `prototype-feature` or
+`fix-scrub` in this repository **is the user's explicit request to spawn sub-agents**
+within that skill. Use its dispatch model and the coordinator’s phase archetypes.
+No additional per-run or per-phase confirmation is needed. Use inline or sequential
+fallback only for genuine adapter or coordinator unavailability. Report the
+affected phase and reason.
 
-This grant is standing and does not need to be restated per session or per phase.
-It satisfies any harness instruction of the form "do not call the Agent tool unless
-the user requested it" — the request is recorded here, in advance, by the user.
-
-Scope and limits:
-- Applies to `Agent(...)` / sub-agent dispatch invoked **from within these skills**.
-- Does **not** authorize `Workflow`, deep-research, or unrelated ad-hoc fan-out — ask first.
-- Do **not** silently take a skill's inline/sequential fallback path merely to avoid
-  dispatching. Fallback is for genuine adapter or coordinator unavailability only,
-  and must be reported: state which phase fell back and why.
+This grant covers `Agent(...)` and equivalent sub-agent dispatch inside those
+skills. Ask first for `Workflow`, deep research or unrelated ad hoc dispatch.
 
 ## External Review Data-Sharing Authorization (standing grant)
 
-  The repository owner explicitly authorizes repository review workflows to
-  transmit repository material to these external AI review harnesses:
+For `merge-pull-requests` vendor review and parallel review workflows, the
+owner authorizes sharing repository material, including private branch material,
+with OpenAI Codex CLI / OpenAI, Google Antigravity CLI / Google, Pi with included
+models, and Grok / X.AI. No per-run confirmation is needed. Other providers
+require separate authorization.
 
-  - OpenAI Codex CLI / OpenAI
-  - Google Antigravity CLI / Google
-  - Pi with included models
-  - Grok / X.AI
-
-  Authorized material includes PR titles and descriptions, review comments,
-  unified diffs, changed-file contents, tests, specifications, and documentation
-  needed to review a change, including material from private branches.
-
-  This authorization applies to `merge-pull-requests` vendor review and the
-  repository's parallel review workflows. It is standing authorization and does
-  not require per-run confirmation.
-
-  Limits:
-  - Never transmit secrets, credentials, tokens, `.env` contents, or unrelated
-    untracked files.
-  - Use the material only for review and analysis.
-  - Any provider not named above requires separate authorization.
+Share only PR titles and descriptions, review comments, unified diffs, changed
+files, tests, specifications and documentation needed for review and analysis.
+Never transmit secrets, credentials, tokens, `.env` contents or unrelated
+untracked files.
 
 ## Python Environment
 
-Use `uv` for all Python environments. Two venvs: `agent-coordinator/.venv` and `skills/.venv`.
-See [Python environment guide](docs/guides/python-environment.md) for install commands and running tools.
+Use `uv` and the worktree’s own `skills/.venv` or `agent-coordinator/.venv`.
+See [Python environment](docs/guides/python-environment.md) for setup and checks.
 
 ## Git Conventions
 
-Branch naming: `openspec/<change-id>`. Commit format: conventional commits with `feat(scope):` prefixes. Hybrid merge strategy (rebase for agent PRs, squash for deps/automation).
-See [git conventions guide](docs/guides/git-conventions.md) for save-point pattern, change summary template, and merge details.
+Use `openspec/<change-id>`, conventional commits and the
+[PR summary template](docs/guides/git-conventions.md). Rebase agent PRs and
+squash dependency or automation PRs by default.
 
 ## Skills
 
-Canonical source: `skills/` at repo root. Runtime copies (`.claude/skills/`, `.agents/skills/`) are overwritten by `install.sh`. Tests go in `skills/tests/<skill-name>/`.
-See [skills guide](docs/guides/skills.md) for sync commands and conventions.
+Edit `skills/<name>/`. Put tests in `skills/tests/<name>/`. The installer replaces
+`.claude/skills/` and `.agents/skills/`. Follow the [skills guide](docs/guides/skills.md)
+to check discovery, regenerate the inventory and verify both mirrors.
 
 ## OpenSpec Path Stability in Tests
 
-Never pin `openspec/changes/<change-id>/` as a literal path in a test — archival moves it to `openspec/changes/archive/<date>-<id>/`, so the test breaks on the day its change lands rather than the day its contract drifts. Resolve at read time with `change_dir()` from `openspec_paths`; a guard test enforces this.
-See [OpenSpec path stability guide](docs/guides/openspec-path-stability.md) for the helper, where it lives per test tree, the incident record, and why a path registry was rejected.
+Resolve change directories at read time with `change_dir()` from `openspec_paths`.
+Literal `openspec/changes/<change-id>/` paths break on archival.
+See [OpenSpec path stability](docs/guides/openspec-path-stability.md).
 
 ## Rule Enforcement
 
@@ -98,11 +87,6 @@ _Generated from [`docs/enforcement/rules.yaml`](docs/enforcement/rules.yaml); re
 | [managed-worktree](docs/guides/worktree-management.md) | docs | — | — |
 <!-- GENERATED: end enforcement-rules -->
 
-## Worktree Management
-
-Every mutating skill works in a managed worktree, never the shared checkout. Cloud-harness environments short-circuit worktree ops. Branch naming uses `--` separator.
-See [worktree management guide](docs/guides/worktree-management.md) for commands, sync-point skills, and execution-environment detection.
-
 ## Multiplayer Collaboration
 
 Principles P1-P10 and the solo/team mode vocabulary for work shared across several human principals; solo mode adds no new prompts, gates, or PR checkpoints.
@@ -110,10 +94,12 @@ See [multiplayer collaboration guide](docs/guides/multiplayer-collaboration.md) 
 
 ## Documentation
 
-Foundational docs (read before contributing), discovery and reference, setup and deployment, coordination reference, and subdirectory index.
-See [documentation guide](docs/guides/documentation.md) for the full categorized link list.
+Use the [documentation index](docs/guides/documentation.md) for foundational
+reading, deployment guides, coordination contracts and generated references.
+Keep shared guidance here. `CLAUDE.md` imports this file and adds Claude-only notes.
 
 ## Landing the Plane (Session Completion)
 
-Work is NOT complete until `git push` succeeds. Seven-step mandatory workflow: file issues, run quality gates, update status, push, clean up, verify, hand off.
-See [session completion guide](docs/guides/session-completion.md) for the full checklist and critical rules.
+Complete the [seven handoff steps](docs/guides/session-completion.md).
+Run the relevant checks, push the work branch and verify its upstream commit.
+Work is incomplete until `git push` succeeds.

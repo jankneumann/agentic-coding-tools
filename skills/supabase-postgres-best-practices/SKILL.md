@@ -1,6 +1,6 @@
 ---
 name: supabase-postgres-best-practices
-description: Postgres performance optimization and best practices from Supabase. Use this skill when writing, reviewing, or optimizing Postgres queries, schema designs, or database configurations.
+description: Apply Supabase’s Postgres performance guidance when reviewing SQL, schema design, indexing, connections or database settings.
 license: MIT
 metadata:
   author: supabase

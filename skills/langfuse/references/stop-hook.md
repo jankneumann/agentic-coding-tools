@@ -4,13 +4,17 @@ Wire the Claude Code Stop hook to send each session's transcript to Langfuse as 
 
 ## What the hook does
 
-After every assistant turn, the hook:
+The wrapper checks `LANGFUSE_ENABLED=true` before looking up credentials.
+A registered MCP server or available project keys alone leave tracing off.
+Enable it only for sessions whose content may be sent to that project.
+Sanitization cannot guarantee removal of every sensitive value.
 
-1. Reads the session transcript file (Claude Code writes JSONL transcripts under `~/.claude/transcripts/`).
+After each enabled turn, the hook performs these steps.
+
+1. Reads the session transcript file from the path supplied by Claude Code.
 2. Diffs against a per-session state file in `~/.claude/state/` so only **new** turns are sent.
 3. Sends each new turn as a Langfuse trace with nested spans for every tool invocation.
 4. Sanitizes well-known secret patterns before upload.
-5. Silently no-ops when `LANGFUSE_ENABLED != "true"` — safe to register unconditionally.
 
 ## Reference implementation
 
@@ -22,7 +26,7 @@ The script is self-contained — single Python file, no internal imports beyond 
 
 | Variable | Required | Notes |
 |---|---|---|
-| `LANGFUSE_ENABLED` | Yes (must equal `"true"`) | Master gate. Hook returns immediately if unset. The `run_stop_hook.sh` wrapper sets this for you when credentials are present. |
+| `LANGFUSE_ENABLED` | Yes (must equal `"true"`) | Master gate. Hook returns immediately if unset. Set this in the shell launching Claude Code. |
 | `LANGFUSE_PUBLIC_KEY` | Yes | `pk-lf-...` |
 | `LANGFUSE_SECRET_KEY` | Yes | `sk-lf-...` |
 | `LANGFUSE_HOST` | Yes | `https://cloud.langfuse.com`, regional variant, or self-hosted |
@@ -51,7 +55,7 @@ preserves all existing Stop hooks, and `--remove` cleanly uninstalls.
 2. Bails (exit 0) if credentials are still missing — Stop hooks must never fail noisily.
 3. Uses `uv run --with 'langfuse>=4.14,<5.0' python` when available, then
    falls back to `python3` when Langfuse is already installed.
-4. Sets `LANGFUSE_ENABLED=true` and executes the co-installed `langfuse_hook.py`.
+4. Executes the co-installed `langfuse_hook.py`.
 
 ### Manual wiring (if you need a different shape)
 
@@ -61,11 +65,11 @@ If you cannot use the installer, invoke the wrapper from the installed layout:
 { "type": "command", "command": "bash \"$CLAUDE_PROJECT_DIR\"/.claude/skills/langfuse/scripts/run_stop_hook.sh" }
 ```
 
-These bypass `run_stop_hook.sh`, so you must export `LANGFUSE_*` and `LANGFUSE_ENABLED=true` yourself in the shell that launches Claude Code.
+The wrapper honors the same opt-in for manual and installed hooks.
 
 ## Verifying it works
 
-1. `export LANGFUSE_ENABLED=true LANGFUSE_PUBLIC_KEY=... LANGFUSE_SECRET_KEY=... LANGFUSE_HOST=...`
+1. Load the project credentials and host through your secret manager and run `export LANGFUSE_ENABLED=true` for the test session.
 2. Start a Claude Code session, send one prompt, wait for the response.
 3. Check the Langfuse UI — a new trace should appear under the project, named after the session.
 4. If nothing appears, set `LANGFUSE_DEBUG=true` and re-run; check `~/.claude/state/langfuse_hook.log`.

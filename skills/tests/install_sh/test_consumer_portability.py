@@ -181,7 +181,7 @@ def test_check_detects_shared_reference_and_manifest_drift_in_both_runtimes(
 def test_cross_repo_setup_checks_the_explicit_consumer_target() -> None:
     guide = (SKILLS_ROOT.parent / "docs/cross-repo-setup.md").read_text()
     verification = guide.split("After syncing, verify", 1)[1].split("```", 2)[1]
-    assert "--target ~/Coding/<your-repo>" in verification
+    assert '--target "$HOME/Coding/your-repo"' in verification
     assert "--check" in verification
 
 def _import_file(path: Path) -> subprocess.CompletedProcess[str]:

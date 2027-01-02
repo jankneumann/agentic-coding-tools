@@ -1,11 +1,18 @@
 ---
 name: neon-postgres
-description: Guides and best practices for working with Neon Serverless Postgres. Covers getting started, local development with Neon, choosing a connection method, Neon features, authentication (@neondatabase/auth), PostgREST-style data API (@neondatabase/neon-js), Neon CLI, and Neon's Platform API/SDKs. Use for any Neon-related questions.
+description: Choose a Neon Postgres connection, configure local development or manage Neon branching, autoscaling and recovery via CLI, API or MCP.
 ---
 
 # Neon Serverless Postgres
 
 Neon is a serverless Postgres platform that separates compute and storage to offer autoscaling, branching, instant restore, and scale-to-zero. It's fully compatible with Postgres and works with any language, framework, or ORM that supports Postgres.
+
+## Optional Neon MCP
+
+The bundled [.mcp/mcp.json](.mcp/mcp.json) uses [read-only access](https://neon.com/docs/ai/neon-mcp-server#read-only-mode).
+Merge its server entry into your client only when needed. Append `&projectId=<project-id>` to restrict it to one project.
+For a requested migration or branch creation, use a separately authorized write connection.
+Leave the inspection template read-only.
 
 ## Neon Documentation
 

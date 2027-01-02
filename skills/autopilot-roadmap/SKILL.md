@@ -1,6 +1,6 @@
 ---
 name: autopilot-roadmap
-description: "Execute roadmap items iteratively with policy-aware vendor routing and learning feedback"
+description: Execute an approved roadmap in dependency order, applying vendor policy and carrying lessons between changes.
 category: Automation
 tags: [roadmap, execution, autopilot, multi-vendor]
 triggers:

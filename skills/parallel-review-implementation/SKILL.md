@@ -1,6 +1,6 @@
 ---
 name: parallel-review-implementation
-description: Per-package implementation review producing structured findings per review-findings.schema.json
+description: Review implementation packages independently and return structured findings using review-findings.schema.json.
 category: Git Workflow
 tags: [openspec, review, implementation, parallel, quality]
 triggers:

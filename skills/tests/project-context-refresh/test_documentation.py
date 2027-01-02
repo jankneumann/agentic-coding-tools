@@ -133,3 +133,14 @@ def test_custom_block_config_via_fixture(tmp_path: Path):
     out = (tmp_path / target_rel).read_text()
     assert "intro prose" in out and "tail prose" in out
     assert "`solo`" in out and "stale" not in out
+
+
+def test_implicit_public_default_requires_valid_skill_metadata(repo: Path):
+    for name, metadata in (("legacy", "name: legacy\ndescription: Direct skill"), ("broken", "[")):
+        directory = repo / "skills" / name
+        directory.mkdir()
+        (directory / "SKILL.md").write_text(f"---\n{metadata}\n---\n")
+    _producer().run("generate", repo, FULL_SHA)
+    text = _target(repo).read_text()
+    assert "| `legacy` | yes |" in text
+    assert "| `broken` | no |" in text

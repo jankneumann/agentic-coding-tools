@@ -1,6 +1,6 @@
 ---
 name: prototype-feature
-description: Dispatch N parallel variant agents to produce competing working skeletons from an approved proposal, score them via cheap validation phases, and capture human pick-and-choose feedback for convergence-aware refinement
+description: Build parallel variants from an approved proposal, score each with lightweight checks and let the operator select what to keep.
 category: Git Workflow
 tags: [openspec, prototyping, divergence, parallel, planning]
 triggers:

@@ -1,6 +1,6 @@
 ---
 name: gen-eval-scenario
-description: Create gen-eval scenario YAML files interactively
+description: Guide an operator through authoring a gen-eval scenario in YAML before a live service evaluation.
 category: Testing
 tags: [testing, gen-eval, scenarios, authoring, yaml]
 triggers:

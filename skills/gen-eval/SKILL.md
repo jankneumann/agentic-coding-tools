@@ -1,6 +1,6 @@
 ---
 name: gen-eval
-description: Run generator-evaluator testing against live services
+description: Run behavioral scenarios against live HTTP, MCP or CLI services and report evaluation findings.
 category: Testing
 tags: [testing, gen-eval, evaluation, scenarios, generator, evaluator]
 triggers:

@@ -1,16 +1,15 @@
 ---
 name: use-railway
-description: >
-  Operate Railway infrastructure: create projects, provision services and
-  databases, manage object storage buckets, deploy code, configure environments
-  and variables, manage domains, troubleshoot failures, check status and metrics,
-  and query Railway docs. Use this skill whenever the user mentions Railway,
-  deployments, services, environments, buckets, object storage, build failures,
-  or infrastructure operations, even if they don't say "Railway" explicitly.
+description: Operate Railway projects, services, databases, buckets, environments, domains and deployments. Use for Railway logs, metrics and troubleshooting.
 allowed-tools: Bash(railway:*), Bash(which:*), Bash(command:*), Bash(npm:*), Bash(npx:*), Bash(curl:*), Bash(python3:*)
 ---
 
 # Use Railway
+
+When a Railway MCP connection is available, use its tools for supported operations.
+Use the CLI steps below for missing operations or when the user asks for the CLI.
+Confirm the target project, environment and service before changing resources.
+Avoid printing variable values in status reports.
 
 ## Railway resource model
 

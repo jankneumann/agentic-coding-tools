@@ -1,6 +1,6 @@
 ---
 name: plan-feature
-description: "Create OpenSpec proposal with tiered execution (coordinated / local-parallel / sequential)"
+description: Turn a feature request into an OpenSpec proposal with tasks, contracts, work packages and approval gates.
 category: Git Workflow
 tags: [openspec, planning, proposal, contracts, work-packages]
 triggers:

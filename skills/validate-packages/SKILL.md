@@ -1,9 +1,10 @@
 ---
 name: validate-packages
-description: "Validation scripts for work packages, parallel zones, and work results"
+description: Validate work package definitions, parallel execution zones and worker results before integration.
 category: Infrastructure
 tags: [validation, packages, parallel, infrastructure]
 user_invocable: false
+user-invocable: false
 ---
 
 # Validate Packages Infrastructure Skill

@@ -1,27 +1,16 @@
 # Landing the Plane (Session Completion)
 
-**When ending a work session**, you MUST complete ALL steps below. Work is NOT complete until `git push` succeeds.
-
-**MANDATORY WORKFLOW:**
-
-1. **File issues for remaining work** - Create issues for anything that needs follow-up
-2. **Run quality gates** (if code changed) - Tests, linters, builds
-3. **Update issue status** - Close finished work, update in-progress items
-4. **PUSH TO REMOTE** - This is MANDATORY:
-   ```bash
-   git pull --rebase
-   git push
-   git status  # MUST show "up to date with origin"
-   ```
-5. **Clean up** - Clear stashes, prune remote branches
-6. **Verify** - All changes committed AND pushed
-7. **Hand off** - Provide context for next session
-
-**CRITICAL RULES:**
-- Work is NOT complete until `git push` succeeds
-- NEVER stop before pushing - that leaves work stranded locally
-- NEVER say "ready to push when you are" - YOU must push
-- If push fails, resolve and retry until it succeeds
+1. Record issues for outstanding work.
+2. Run the affected tests, linters and builds. Document any checks that could not run.
+3. Update tracked issues and commit the intended changes.
+4. Push the work branch. A new worktree can initially track `origin/main`.
+   Check `git status --short --branch`, fetch the base and confirm you are on the
+   intended feature branch. For its first push, use `git push --set-upstream origin HEAD`.
+   On later pushes, integrate any upstream changes to that branch before `git push`.
+   Resolve failures and retry. Work remains incomplete until the push succeeds.
+5. Clean up only temporary files, stashes and branches owned by this session.
+6. Verify a clean `git status` and matching `git rev-parse HEAD` and `git rev-parse '@{upstream}'`.
+7. Hand off the branch or PR, checks and remaining decisions. Keep draft PRs open for review.
 
 ## Pending promotion: `context-drift-gate` is not a required status check
 

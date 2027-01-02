@@ -1,6 +1,6 @@
 ---
 name: explain-code
-description: Answers a narrow question about how a specific piece of code works or connects with the smallest visual form that makes the point — grounded in the architecture graph when fresh. Use when the user asks how code flows or relates; use codebase-atlas for whole-repository views.
+description: Explains how specific code works or connects using a small inline diagram, tree, diff or why chain. Use codebase-atlas for repository-wide views.
 category: Architecture
 tags: [architecture, visualization, explanation, mermaid, grounding]
 user_invocable: true
